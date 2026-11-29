@@ -23,7 +23,7 @@ TW_WARRANT_ISSUERS = (
 )
 
 CONFIG = {
-    "SCHEMA_VERSION": 2,
+    "SCHEMA_VERSION": 3,
     "FINMIND_TOKEN": os.getenv("FINMIND_TOKEN", "").strip(),
     "FINMIND_URL": "https://api.finmindtrade.com/api/v4/data",
 
@@ -106,17 +106,16 @@ def safe_resample(df: pd.DataFrame, rule: str) -> pd.DataFrame:
 
 
 # ==============================================================================
-# 2. 官方免費 OpenAPI：個股成交值快篩 ＋ 同批解析全市場權證認購/認售動能
+# 2. 官方免費 OpenAPI：個股官方開高低收快篩 ＋ 同批解析全市場權證大單雷達
 # ==============================================================================
 def aggregate_warrants_from_rows(warrant_rows: list[dict], name_to_id: dict[str, str]) -> dict[str, dict]:
     """
-    從 TWSE / TPEx 當日全市場報價清單直接加總各標的之認購／認售權證成交金額。
-    0 額外 API 請求，精準比對台灣權證命名格式（標的簡稱 + 券商簡稱 + 期別 + 購/售 + 序號）。
+    從 TWSE / TPEx 當日全市場報價清單直接解析所有認購／認售權證，
+    加總各標的之成交金額、認購占比、極端大單與前 3 大熱門權證明細。
     """
     if not warrant_rows or not name_to_id:
         return {}
 
-    # 依名稱長度由長到短排序，避免短名稱誤匹配長名稱標的
     sorted_names = sorted(name_to_id.keys(), key=len, reverse=True)
     agg: dict[str, dict] = {}
 
@@ -135,14 +134,20 @@ def aggregate_warrants_from_rows(warrant_rows: list[dict], name_to_id: dict[str,
             if not w_name.startswith(stock_name):
                 continue
             rest = w_name[len(stock_name):]
-            if len(rest) >= 4 and (rest[:2] in TW_WARRANT_ISSUERS or re.match(r"^[\u4e00-\u9fff]{2}[0-9A-Z]{2}(購|售)\d{2}$", rest)):
+            if len(rest) >= 4 and (
+                rest[:2] in TW_WARRANT_ISSUERS
+                or re.match(r"^[\u4e00-\u9fff]{2}[0-9A-Z]{2}(購|售)\d{2}$", rest)
+            ):
                 matched_sid = name_to_id[stock_name]
                 break
 
         if not matched_sid:
             continue
 
-        bucket = agg.setdefault(matched_sid, {"callVal": 0.0, "putVal": 0.0, "callCnt": 0, "putCnt": 0})
+        bucket = agg.setdefault(
+            matched_sid,
+            {"callVal": 0.0, "putVal": 0.0, "callCnt": 0, "putCnt": 0, "contracts": []},
+        )
         if w_type == "購":
             bucket["callVal"] += tval
             bucket["callCnt"] += 1
@@ -150,10 +155,20 @@ def aggregate_warrants_from_rows(warrant_rows: list[dict], name_to_id: dict[str,
             bucket["putVal"] += tval
             bucket["putCnt"] += 1
 
+        bucket["contracts"].append([
+            row["code"],
+            w_name,
+            w_type,
+            round(tval / 10_000.0, 1),
+            row.get("close", 0.0),
+        ])
+
     result = {}
     for sid, b in agg.items():
         total_val = b["callVal"] + b["putVal"]
         call_ratio = round((b["callVal"] / total_val) * 100.0, 1) if total_val > 0 else 0.0
+        top_contracts = sorted(b["contracts"], key=lambda x: x[3], reverse=True)[:3]
+        max_single_wan = top_contracts[0][3] if top_contracts else 0.0
         result[sid] = {
             "totalWan": round(total_val / 10_000.0, 1),
             "callWan": round(b["callVal"] / 10_000.0, 1),
@@ -161,6 +176,8 @@ def aggregate_warrants_from_rows(warrant_rows: list[dict], name_to_id: dict[str,
             "callRatio": call_ratio,
             "callCnt": b["callCnt"],
             "putCnt": b["putCnt"],
+            "maxSingleWan": max_single_wan,
+            "topContracts": top_contracts,
         }
     return result
 
@@ -178,12 +195,14 @@ def fetch_liquid_stocks_and_warrants(
         clean_name = name.strip()
         if len(clean_name) >= 2:
             name_to_id[clean_name] = sid
-            # 常見權證簡稱會去掉 "-KY" 或 "*"
             alias = clean_name.replace("-KY", "").replace("*", "").strip()
             if len(alias) >= 2 and alias not in name_to_id:
                 name_to_id[alias] = sid
 
-    # 1) TWSE 上市
+    def _clean_px(v: float, fallback: float) -> float:
+        return round(v, 2) if (not np.isnan(v) and v > 0) else round(fallback, 2)
+
+    # 1) TWSE 上市（官方收盤價含 13:30 最後一盤撮合價）
     resp_twse = requests.get(CONFIG["TWSE_OPENAPI_URL"], headers=headers, timeout=25)
     resp_twse.raise_for_status()
     for row in resp_twse.json():
@@ -197,19 +216,34 @@ def fetch_liquid_stocks_and_warrants(
 
         if ORDINARY_STOCK_RE.match(sid):
             _register_stock_name(sid, name)
-            if not np.isnan(trade_val) and not np.isnan(close_px) and trade_val >= min_money:
+            if not np.isnan(trade_val) and not np.isnan(close_px) and close_px > 0 and trade_val >= min_money:
+                open_px = parse_number(get_any(row, ["OpeningPrice", "開盤價"]))
+                high_px = parse_number(get_any(row, ["HighestPrice", "最高價"]))
+                low_px = parse_number(get_any(row, ["LowestPrice", "最低價"]))
+                chg_val = parse_number(get_any(row, ["Change", "漲跌價差"]))
+                vol_shares = parse_number(get_any(row, ["TradeVolume", "成交股數"]))
                 records.append({
                     "id": sid,
                     "name": name,
                     "market": "twse",
                     "valYi": round(trade_val / 1e8, 2),
+                    "openapiOpen": _clean_px(open_px, close_px),
+                    "openapiHigh": _clean_px(high_px, close_px),
+                    "openapiLow": _clean_px(low_px, close_px),
                     "openapiClose": round(close_px, 2),
+                    "openapiChange": None if np.isnan(chg_val) else round(chg_val, 2),
+                    "openapiVolShares": 0.0 if np.isnan(vol_shares) else vol_shares,
                     "openapiDate": d_str,
                 })
         elif WARRANT_CODE_RE.match(sid) and WARRANT_TYPE_RE.search(name):
-            warrant_rows.append({"code": sid, "name": name, "tradeVal": trade_val})
+            warrant_rows.append({
+                "code": sid,
+                "name": name,
+                "tradeVal": trade_val,
+                "close": 0.0 if np.isnan(close_px) else round(close_px, 2),
+            })
 
-    # 2) TPEx 上櫃
+    # 2) TPEx 上櫃（官方收盤價含 13:30 最後一盤撮合價）
     resp_tpex = requests.get(CONFIG["TPEX_OPENAPI_URL"], headers=headers, timeout=25)
     resp_tpex.raise_for_status()
     for row in resp_tpex.json():
@@ -219,21 +253,36 @@ def fetch_liquid_stocks_and_warrants(
         if d_str and d_str > market_dates["tpex"]:
             market_dates["tpex"] = d_str
         trade_val = parse_number(get_any(row, ["TransactionAmount", "成交金額(元)"]))
-        close_px = parse_number(get_any(row, ["Close", "收盤"], ""))
+        close_px = parse_number(get_any(row, ["Close", "收盤"]))
 
         if ORDINARY_STOCK_RE.match(sid):
             _register_stock_name(sid, name)
-            if not np.isnan(trade_val) and not np.isnan(close_px) and trade_val >= min_money:
+            if not np.isnan(trade_val) and not np.isnan(close_px) and close_px > 0 and trade_val >= min_money:
+                open_px = parse_number(get_any(row, ["Open", "開盤"]))
+                high_px = parse_number(get_any(row, ["High", "最高"]))
+                low_px = parse_number(get_any(row, ["Low", "最低"]))
+                chg_val = parse_number(get_any(row, ["Change", "漲跌"]))
+                vol_shares = parse_number(get_any(row, ["TradingShares", "成交股數"]))
                 records.append({
                     "id": sid,
                     "name": name,
                     "market": "tpex",
                     "valYi": round(trade_val / 1e8, 2),
+                    "openapiOpen": _clean_px(open_px, close_px),
+                    "openapiHigh": _clean_px(high_px, close_px),
+                    "openapiLow": _clean_px(low_px, close_px),
                     "openapiClose": round(close_px, 2),
+                    "openapiChange": None if np.isnan(chg_val) else round(chg_val, 2),
+                    "openapiVolShares": 0.0 if np.isnan(vol_shares) else vol_shares,
                     "openapiDate": d_str,
                 })
         elif WARRANT_CODE_RE.match(sid) and WARRANT_TYPE_RE.search(name):
-            warrant_rows.append({"code": sid, "name": name, "tradeVal": trade_val})
+            warrant_rows.append({
+                "code": sid,
+                "name": name,
+                "tradeVal": trade_val,
+                "close": 0.0 if np.isnan(close_px) else round(close_px, 2),
+            })
 
     warrant_map = aggregate_warrants_from_rows(warrant_rows, name_to_id)
     records.sort(key=lambda x: x["valYi"], reverse=True)
@@ -317,7 +366,7 @@ def fetch_official_margin_map() -> dict[str, dict]:
 
 
 # ==============================================================================
-# 4. FinMind 免費 API 客戶端（拆分外資／投信／自營自行／自營避險）
+# 4. FinMind 免費 API 客戶端（拆分外資／投信／自營自行／自營避險＋連買天數）
 # ==============================================================================
 class FinMindFreeClient:
     def __init__(self, token: str, url: str):
@@ -366,97 +415,24 @@ def fetch_industry_map(client: FinMindFreeClient) -> dict:
     return {}
 
 
-# ==============================================================================
-# 5. 多週期 K 線轉換與緊湊序列化
-# ==============================================================================
-def daily_to_weekly(df_daily: pd.DataFrame) -> pd.DataFrame:
-    df = df_daily.copy()
-    df["dt"] = pd.to_datetime(df["date"])
-    df = df.set_index("dt").sort_index()
-    weekly = safe_resample(df, "W-FRI").dropna(subset=["close"]).reset_index()
-    weekly["date"] = weekly["dt"].dt.strftime("%Y-%m-%d")
-    return weekly
-
-
-def daily_to_monthly(df_daily: pd.DataFrame) -> pd.DataFrame:
-    df = df_daily.copy()
-    df["dt"] = pd.to_datetime(df["date"])
-    df = df.set_index("dt").sort_index()
-    monthly = safe_resample(df, "ME").dropna(subset=["close"]).reset_index()
-    monthly["date"] = monthly["dt"].dt.strftime("%Y-%m-%d")
-    return monthly
-
-
-def df_daily_to_compact_bars(df: pd.DataFrame, keep_n: int) -> tuple[list, list]:
-    """輸出 [[ts_ms, open, high, low, close, volume_lots], ...] 與對應 YYYY-MM-DD 清單"""
-    sub = df.tail(keep_n).copy()
-    bars = []
-    dates = []
-    for _, r in sub.iterrows():
-        d_str = str(r["date"])[:10]
-        dt = datetime.strptime(d_str, "%Y-%m-%d").replace(hour=13, minute=30, tzinfo=TW_TZ)
-        ts_ms = int(dt.timestamp() * 1000)
-        vol_raw = float(r["volume"])
-        vol_lots = int(round(vol_raw / 1000.0)) if vol_raw > 50000 else int(round(vol_raw))
-        bars.append([
-            ts_ms,
-            round(float(r["open"]), 2),
-            round(float(r["high"]), 2),
-            round(float(r["low"]), 2),
-            round(float(r["close"]), 2),
-            max(0, vol_lots),
-        ])
-        dates.append(d_str)
-    return bars, dates
-
-
-def fetch_yfinance_intraday_compact(stock_id: str, market: str, freq: str, keep_n: int) -> list:
-    suffix = ".TWO" if market == "tpex" else ".TW"
-    interval = "30m" if freq == "30m" else "60m"
-    period = "1mo" if freq == "30m" else "2mo"
-    try:
-        hist = yf.Ticker(f"{stock_id}{suffix}").history(period=period, interval=interval, auto_adjust=False)
-        if hist.empty:
-            return []
-        if isinstance(hist.columns, pd.MultiIndex):
-            hist.columns = hist.columns.get_level_values(0)
-        hist = hist.reset_index()
-        time_col = "Datetime" if "Datetime" in hist.columns else hist.columns[0]
-        hist = hist.rename(columns={
-            time_col: "dt", "Open": "open", "High": "high",
-            "Low": "low", "Close": "close", "Volume": "volume",
-        })
-        dt_series = pd.to_datetime(hist["dt"])
-        if dt_series.dt.tz is None:
-            dt_series = dt_series.dt.tz_localize(TW_TZ)
+def compute_signed_streak(values: list[float]) -> int:
+    """正數=連續買超天數、負數=連續賣超天數、0=無買賣"""
+    if not values:
+        return 0
+    last = values[-1]
+    if last == 0:
+        return 0
+    sign = 1 if last > 0 else -1
+    streak = 0
+    for v in reversed(values):
+        if (sign > 0 and v > 0) or (sign < 0 and v < 0):
+            streak += 1
         else:
-            dt_series = dt_series.dt.tz_convert(TW_TZ)
-        hist["dt"] = dt_series
-        hist = hist.dropna(subset=["close"])
-        hist = hist[hist["close"] > 0].sort_values("dt").tail(keep_n)
-
-        bars = []
-        for _, r in hist.iterrows():
-            ts_ms = int(r["dt"].timestamp() * 1000)
-            vol_lots = int(round(float(r["volume"]) / 1000.0))
-            bars.append([
-                ts_ms,
-                round(float(r["open"]), 2),
-                round(float(r["high"]), 2),
-                round(float(r["low"]), 2),
-                round(float(r["close"]), 2),
-                max(0, vol_lots),
-            ])
-        return bars
-    except Exception:
-        return []
+            break
+    return sign * streak
 
 
 def parse_institutional_df(df: pd.DataFrame, daily_dates: list[str]) -> dict:
-    """
-    將 FinMind 三大法人表拆分為 4 欄：[外資 F, 投信 T, 自營自行 DS, 自營避險 DH]
-    其中自營避險 (Dealer_Hedging) 為權證認購大單所觸發之券商現貨避險核心指標。
-    """
     empty_series = [[0, 0, 0, 0] for _ in daily_dates]
     default_out = {
         "instDaily": empty_series,
@@ -468,6 +444,7 @@ def parse_institutional_df(df: pd.DataFrame, daily_dates: list[str]) -> dict:
         "dealerSelf5dLots": 0,
         "hedge5dLots": 0,
         "dealer5dLots": 0,
+        "foreignDays": 0,
         "trustDays": 0,
     }
     if df.empty or not daily_dates:
@@ -516,12 +493,8 @@ def parse_institutional_df(df: pd.DataFrame, daily_dates: list[str]) -> dict:
     ds5 = int(round(last5["DS"].sum())) if not last5.empty else 0
     dh5 = int(round(last5["DH"].sum())) if not last5.empty else 0
 
-    trust_streak = 0
-    for d in reversed(valid_dates):
-        if piv.loc[d, "T"] > 0:
-            trust_streak += 1
-        else:
-            break
+    foreign_days = compute_signed_streak([float(piv.loc[d, "F"]) for d in valid_dates])
+    trust_days = compute_signed_streak([float(piv.loc[d, "T"]) for d in valid_dates])
 
     return {
         "instDaily": aligned,
@@ -533,7 +506,8 @@ def parse_institutional_df(df: pd.DataFrame, daily_dates: list[str]) -> dict:
         "dealerSelf5dLots": ds5,
         "hedge5dLots": dh5,
         "dealer5dLots": ds5 + dh5,
-        "trustDays": trust_streak,
+        "foreignDays": foreign_days,
+        "trustDays": trust_days,
     }
 
 
@@ -551,7 +525,286 @@ def fetch_institutional_series(
 
 
 # ==============================================================================
-# 6. 快取與滾動 5 日紀錄更新（融資與權證皆自動累積多日趨勢，0 額外 API）
+# 5. 多週期 K 線轉換、官方收盤價校正與日/週/法人動能計算引擎
+# ==============================================================================
+def daily_to_weekly(df_daily: pd.DataFrame) -> pd.DataFrame:
+    df = df_daily.copy()
+    df["dt"] = pd.to_datetime(df["date"])
+    df = df.set_index("dt").sort_index()
+    weekly = safe_resample(df, "W-FRI").dropna(subset=["close"]).reset_index()
+    weekly["date"] = weekly["dt"].dt.strftime("%Y-%m-%d")
+    return weekly
+
+
+def daily_to_monthly(df_daily: pd.DataFrame) -> pd.DataFrame:
+    df = df_daily.copy()
+    df["dt"] = pd.to_datetime(df["date"])
+    df = df.set_index("dt").sort_index()
+    monthly = safe_resample(df, "ME").dropna(subset=["close"]).reset_index()
+    monthly["date"] = monthly["dt"].dt.strftime("%Y-%m-%d")
+    return monthly
+
+
+def df_daily_to_compact_bars(df: pd.DataFrame, keep_n: int) -> tuple[list, list]:
+    sub = df.tail(keep_n).copy()
+    bars = []
+    dates = []
+    for _, r in sub.iterrows():
+        d_str = str(r["date"])[:10]
+        dt = datetime.strptime(d_str, "%Y-%m-%d").replace(hour=13, minute=30, tzinfo=TW_TZ)
+        ts_ms = int(dt.timestamp() * 1000)
+        vol_raw = float(r["volume"])
+        vol_lots = int(round(vol_raw / 1000.0)) if vol_raw > 50000 else int(round(vol_raw))
+        bars.append([
+            ts_ms,
+            round(float(r["open"]), 2),
+            round(float(r["high"]), 2),
+            round(float(r["low"]), 2),
+            round(float(r["close"]), 2),
+            max(0, vol_lots),
+        ])
+        dates.append(d_str)
+    return bars, dates
+
+
+def resolve_official_price_and_calibrate(
+    item: dict,
+    bars_d: list,
+    bars_w: list,
+    bars_m: list,
+    bars_30m: list,
+    bars_60m: list,
+) -> tuple[float, float]:
+    """
+    核心報價校正邏輯：
+    1. 若官方 OpenAPI 日期 == 日線最後一根日期，強制以證交所／櫃買官方收盤價（含 13:30 最後一盤）為準，
+       同步校正日/週/月線及同日最後一根 30m/60m K 棒收盤價。
+    2. 僅在盤中新交易日（yfinance 30m 日期嚴格大於官方日線日期）時，採用 yfinance 盤中即時價。
+    """
+    last_d_dt = datetime.fromtimestamp(bars_d[-1][0] / 1000.0, tz=TW_TZ).strftime("%Y-%m-%d")
+    oa_date = item.get("openapiDate") or ""
+    oa_close = float(item.get("openapiClose") or 0.0)
+    oa_open = float(item.get("openapiOpen") or oa_close)
+    oa_high = float(item.get("openapiHigh") or oa_close)
+    oa_low = float(item.get("openapiLow") or oa_close)
+    oa_chg = item.get("openapiChange")
+
+    if oa_close > 0 and oa_date == last_d_dt:
+        bars_d[-1][1] = oa_open
+        bars_d[-1][2] = max(oa_high, oa_open, oa_close)
+        bars_d[-1][3] = min(oa_low, oa_open, oa_close)
+        bars_d[-1][4] = oa_close
+        if bars_w:
+            bars_w[-1][4] = oa_close
+            bars_w[-1][2] = max(bars_w[-1][2], oa_close)
+            bars_w[-1][3] = min(bars_w[-1][3], oa_close)
+        if bars_m:
+            bars_m[-1][4] = oa_close
+            bars_m[-1][2] = max(bars_m[-1][2], oa_close)
+            bars_m[-1][3] = min(bars_m[-1][3], oa_close)
+
+    latest_daily_close = bars_d[-1][4]
+    prev_daily_close = bars_d[-2][4] if len(bars_d) >= 2 else latest_daily_close
+
+    if oa_close > 0 and oa_date == last_d_dt and oa_chg is not None:
+        calc_prev = round(oa_close - float(oa_chg), 2)
+        if calc_prev > 0:
+            prev_daily_close = calc_prev
+
+    latest_price = latest_daily_close
+    prev_close = prev_daily_close
+
+    if bars_30m:
+        last_30m_dt = datetime.fromtimestamp(bars_30m[-1][0] / 1000.0, tz=TW_TZ).strftime("%Y-%m-%d")
+        if last_30m_dt > last_d_dt:
+            latest_price = bars_30m[-1][4]
+            prev_close = latest_daily_close
+        elif last_30m_dt == last_d_dt and oa_close > 0 and oa_date == last_d_dt:
+            bars_30m[-1][4] = oa_close
+            bars_30m[-1][2] = max(bars_30m[-1][2], oa_close)
+            bars_30m[-1][3] = min(bars_30m[-1][3], oa_close)
+
+    if bars_60m and oa_close > 0 and oa_date == last_d_dt:
+        last_60m_dt = datetime.fromtimestamp(bars_60m[-1][0] / 1000.0, tz=TW_TZ).strftime("%Y-%m-%d")
+        if last_60m_dt == last_d_dt:
+            bars_60m[-1][4] = oa_close
+            bars_60m[-1][2] = max(bars_60m[-1][2], oa_close)
+            bars_60m[-1][3] = min(bars_60m[-1][3], oa_close)
+
+    return round(latest_price, 2), round(prev_close, 2)
+
+
+def compute_momentum_metrics(
+    bars_d: list, bars_w: list, inst_info: dict, val_yi: float, inst_5d_yi: float
+) -> dict:
+    """
+    計算台股動能三軸指標（對應動能節奏看板）：
+    - 日動能 (daily, dailyDelta, strongStreak, weakStreak)
+    - 週動能 (weekly, weeklyDelta)
+    - 法人動能 (inst, foreignDays, trustDays)
+    """
+    def _bar_mom_series(bars: list, short_w: int = 5, long_w: int = 20) -> list[float]:
+        n = len(bars)
+        if n < long_w + 1:
+            return []
+        closes = np.array([b[4] for b in bars], dtype=float)
+        vols = np.array([b[5] for b in bars], dtype=float)
+        scores = []
+        start_i = max(long_w, n - 12)
+        for i in range(start_i, n):
+            c0 = closes[i]
+            r1 = ((c0 / closes[i - 1]) - 1.0) * 100.0 if closes[i - 1] > 0 else 0.0
+            r3 = ((c0 / closes[i - 3]) - 1.0) * 100.0 if i >= 3 and closes[i - 3] > 0 else r1
+            r5 = ((c0 / closes[i - 5]) - 1.0) * 100.0 if i >= 5 and closes[i - 5] > 0 else r3
+            ma_s = float(np.mean(closes[i - short_w + 1:i + 1]))
+            ma_l = float(np.mean(closes[i - long_w + 1:i + 1]))
+            bias_s = ((c0 / ma_s) - 1.0) * 100.0 if ma_s > 0 else 0.0
+            bias_l = ((c0 / ma_l) - 1.0) * 100.0 if ma_l > 0 else 0.0
+            v_ma5 = float(np.mean(vols[max(0, i - 4):i + 1]))
+            v_ratio = min(3.5, max(0.3, (vols[i] / v_ma5) if v_ma5 > 0 else 1.0))
+            v_boost = 0.9 * (v_ratio - 1.0) * (1.0 if r1 >= 0 else -1.0)
+            # 強勢鎖漲停/急拉常因提早鎖單而量縮，不倒扣量能分數
+            if r1 >= 6.5 and v_boost < 0:
+                v_boost = 0.0
+            elif r1 <= -6.5 and v_boost > 0:
+                v_boost = 0.0
+            score = 0.38 * r1 + 0.20 * r3 + 0.12 * r5 + 0.22 * bias_s + 0.12 * bias_l + v_boost
+            scores.append(round(float(score), 2))
+        return scores
+
+    d_scores = _bar_mom_series(bars_d, 5, 20)
+    w_scores = _bar_mom_series(bars_w, 5, 20)
+
+    d_val = d_scores[-1] if d_scores else 0.0
+    d_delta = round(d_scores[-1] - d_scores[-2], 2) if len(d_scores) >= 2 else 0.0
+
+    # 計算強勢動能連榜天數（>= 6.0 觸發「新」上榜）與弱勢連榜天數（<= -6.0）
+    strong_streak = 0
+    for s in reversed(d_scores):
+        if s >= 6.0:
+            strong_streak += 1
+        else:
+            break
+
+    weak_streak = 0
+    for s in reversed(d_scores):
+        if s <= -6.0:
+            weak_streak += 1
+        else:
+            break
+
+    w_val = w_scores[-1] if w_scores else 0.0
+    w_delta = round(w_scores[-1] - w_scores[-2], 2) if len(w_scores) >= 2 else 0.0
+
+    # 法人動能：外資連買/連賣 + 投信連買 + 5日法人買超佔成交值力道 + 自營避險
+    f_days = int(inst_info.get("foreignDays", 0))
+    t_days = int(inst_info.get("trustDays", 0))
+    hedge_1d = int(inst_info.get("hedge1dLots", 0))
+    inst_ratio = (inst_5d_yi / max(1.0, val_yi)) * 10.0
+    inst_ratio = max(-8.0, min(8.0, inst_ratio))
+    inst_mom = (
+        max(-5.0, min(5.0, f_days * 1.1))
+        + max(-5.0, min(6.0, t_days * 1.4))
+        + inst_ratio
+        + (1.2 if hedge_1d >= 50 else (-1.2 if hedge_1d <= -50 else 0.0))
+    )
+
+    return {
+        "daily": round(d_val, 1),
+        "dailyDelta": d_delta,
+        "strongStreak": strong_streak,
+        "weakStreak": weak_streak,
+        "weekly": round(w_val, 1),
+        "weeklyDelta": w_delta,
+        "inst": round(float(inst_mom), 1),
+    }
+
+
+def build_market_weather(stocks: list[dict]) -> list[dict]:
+    """
+    彙整高量池近 5 個交易日的市場多空氣象（☀ 偏多 / ☁ 震盪 / 🌧 偏空）
+    """
+    by_date: dict[str, dict] = {}
+    for s in stocks:
+        bars = s.get("bars", {}).get("D", [])
+        if len(bars) < 6:
+            continue
+        for i in range(len(bars) - 5, len(bars)):
+            dt_str = datetime.fromtimestamp(bars[i][0] / 1000.0, tz=TW_TZ).strftime("%m/%d")
+            prev_c = bars[i - 1][4]
+            c = bars[i][4]
+            if prev_c <= 0:
+                continue
+            b = by_date.setdefault(dt_str, {"up": 0, "down": 0, "sumPct": 0.0, "n": 0})
+            pct = ((c / prev_c) - 1.0) * 100.0
+            b["sumPct"] += pct
+            b["n"] += 1
+            if pct > 0.15:
+                b["up"] += 1
+            elif pct < -0.15:
+                b["down"] += 1
+
+    # 依時間排序取近 5 日
+    recent = list(by_date.items())[-5:]
+    weather = []
+    for dt_str, b in reversed(recent):
+        n = max(1, b["n"])
+        up_ratio = round((b["up"] / n) * 100.0, 1)
+        avg_pct = round(b["sumPct"] / n, 2)
+        if up_ratio >= 55 or avg_pct >= 0.6:
+            mood = "sun"
+        elif up_ratio <= 40 or avg_pct <= -0.6:
+            mood = "rain"
+        else:
+            mood = "cloud"
+        weather.append({"date": dt_str, "mood": mood, "upRatio": up_ratio, "avgPct": avg_pct})
+    return weather
+
+
+def fetch_yfinance_intraday_compact(stock_id: str, market: str, freq: str, keep_n: int) -> list:
+    suffix = ".TWO" if market == "tpex" else ".TW"
+    interval = "30m" if freq == "30m" else "60m"
+    period = "1mo" if freq == "30m" else "2mo"
+    try:
+        hist = yf.Ticker(f"{stock_id}{suffix}").history(period=period, interval=interval, auto_adjust=False)
+        if hist.empty:
+            return []
+        if isinstance(hist.columns, pd.MultiIndex):
+            hist.columns = hist.columns.get_level_values(0)
+        hist = hist.reset_index()
+        time_col = "Datetime" if "Datetime" in hist.columns else hist.columns[0]
+        hist = hist.rename(columns={
+            time_col: "dt", "Open": "open", "High": "high",
+            "Low": "low", "Close": "close", "Volume": "volume",
+        })
+        dt_series = pd.to_datetime(hist["dt"])
+        if dt_series.dt.tz is None:
+            dt_series = dt_series.dt.tz_localize(TW_TZ)
+        else:
+            dt_series = dt_series.dt.tz_convert(TW_TZ)
+        hist["dt"] = dt_series
+        hist = hist.dropna(subset=["close"])
+        hist = hist[hist["close"] > 0].sort_values("dt").tail(keep_n)
+
+        bars = []
+        for _, r in hist.iterrows():
+            ts_ms = int(r["dt"].timestamp() * 1000)
+            vol_lots = int(round(float(r["volume"]) / 1000.0))
+            bars.append([
+                ts_ms,
+                round(float(r["open"]), 2),
+                round(float(r["high"]), 2),
+                round(float(r["low"]), 2),
+                round(float(r["close"]), 2),
+                max(0, vol_lots),
+            ])
+        return bars
+    except Exception:
+        return []
+
+
+# ==============================================================================
+# 6. 快取與滾動 5 日紀錄更新（融資與權證皆累積跨日延續天數）
 # ==============================================================================
 def load_existing_cache(filepath: str) -> dict:
     if not os.path.exists(filepath):
@@ -568,13 +821,11 @@ def update_rolling_margin(prev_rec: dict | None, latest_margin: dict | None, mar
     prev_m = (prev_rec or {}).get("margin", {})
 
     if latest_margin:
-        # 依日期覆蓋或附加最新一天
         hist = [h for h in prev_hist if h and h[0] != market_date]
         hist.append([market_date, latest_margin["bal"], latest_margin["chg"]])
         hist = hist[-5:]
 
         chg_5d = sum(h[2] for h in hist)
-        # 計算融資連續減少天數
         dec_streak = 0
         for h in reversed(hist):
             if h[2] < 0:
@@ -605,7 +856,11 @@ def update_rolling_margin(prev_rec: dict | None, latest_margin: dict | None, mar
 
 def update_rolling_warrant(prev_rec: dict | None, latest_w: dict | None, market_date: str, val_yi: float) -> dict:
     prev_hist = list((prev_rec or {}).get("warrant", {}).get("hist", []))
-    w = latest_w or {"totalWan": 0.0, "callWan": 0.0, "putWan": 0.0, "callRatio": 0.0, "callCnt": 0, "putCnt": 0}
+    w = latest_w or {
+        "totalWan": 0.0, "callWan": 0.0, "putWan": 0.0,
+        "callRatio": 0.0, "callCnt": 0, "putCnt": 0,
+        "maxSingleWan": 0.0, "topContracts": [],
+    }
 
     hist = [h for h in prev_hist if h and h[0] != market_date]
     hist.append([market_date, w["totalWan"]])
@@ -615,6 +870,14 @@ def update_rolling_warrant(prev_rec: dict | None, latest_w: dict | None, market_
     vol_ratio = round(w["totalWan"] / avg_wan, 2) if avg_wan > 0 else (1.0 if w["totalWan"] > 0 else 0.0)
     to_stock_pct = round((w["totalWan"] / (val_yi * 10000.0)) * 100.0, 2) if val_yi > 0 else 0.0
 
+    # 計算權證跨日延續活躍天數（單日成交額 >= 300 萬元）
+    hot_streak = 0
+    for h in reversed(hist):
+        if h[1] >= 300.0:
+            hot_streak += 1
+        else:
+            break
+
     return {
         "totalWan": w["totalWan"],
         "callWan": w["callWan"],
@@ -622,17 +885,20 @@ def update_rolling_warrant(prev_rec: dict | None, latest_w: dict | None, market_
         "callRatio": w["callRatio"],
         "callCnt": w["callCnt"],
         "putCnt": w["putCnt"],
+        "maxSingleWan": w.get("maxSingleWan", 0.0),
+        "topContracts": w.get("topContracts", []),
         "volRatio": vol_ratio,
         "toStockPct": to_stock_pct,
+        "hotStreak": hot_streak,
         "hist": hist,
     }
 
 
 def main():
     now_tw = datetime.now(TW_TZ)
-    print("=" * 74)
-    print(f"🚀 開始更新台股多週期布林 × 法人 × 融資 × 權證資料 v2 ({now_tw.strftime('%Y-%m-%d %H:%M:%S CST')})")
-    print("=" * 74)
+    print("=" * 76)
+    print(f"🚀 開始更新台股布林 × 動能節奏 × 權證大單 × 籌碼資料 v3 ({now_tw.strftime('%Y-%m-%d %H:%M:%S CST')})")
+    print("=" * 76)
 
     liquid_stocks, market_dates, warrant_map = fetch_liquid_stocks_and_warrants(
         min_money=CONFIG["FETCH_MIN_TRADING_MONEY"],
@@ -660,7 +926,7 @@ def main():
     )
 
     if not is_same_schema and prev_by_id:
-        print("🆕 偵測到舊版 data.json，執行完整升級更新以補齊月線、融資、自營商避險與權證資料...")
+        print("🆕 偵測到舊版 data.json，執行 v3 升級更新（補齊動能指標、外資連買天數與熱門權證合約）...")
 
     if can_reuse_daily:
         prev_ts = existing.get("meta", {}).get("updatedAt", "")
@@ -668,7 +934,7 @@ def main():
             print("🕓 已過 16:00 法人揭露時間，執行完整更新補齊最新三大法人與自營商避險...")
             can_reuse_daily = False
         else:
-            print(f"⚡ 盤中快取命中 (日期 {latest_market_date} 未變動)：重用月/週/日線與法人，刷新分K/融資/權證！")
+            print(f"⚡ 快取命中 (日期 {latest_market_date})：重用歷史日線與法人，重算官方收盤校正、動能與權證！")
 
     client = FinMindFreeClient(CONFIG["FINMIND_TOKEN"], CONFIG["FINMIND_URL"])
     industry_map = {} if can_reuse_daily else fetch_industry_map(client)
@@ -685,11 +951,11 @@ def main():
         prev_rec = prev_by_id.get(sid)
 
         try:
-            # --- A. 取得或重用月線、週線、日線與三大法人（含自營避險） ---
+            # --- A. 取得或重用月/週/日線與法人 ---
             if can_reuse_daily and prev_rec and prev_rec.get("bars", {}).get("M"):
-                bars_m = prev_rec["bars"]["M"]
-                bars_w = prev_rec["bars"]["W"]
-                bars_d = prev_rec["bars"]["D"]
+                bars_m = [list(b) for b in prev_rec["bars"]["M"]]
+                bars_w = [list(b) for b in prev_rec["bars"]["W"]]
+                bars_d = [list(b) for b in prev_rec["bars"]["D"]]
                 sector = prev_rec.get("sector", market.upper())
                 inst_info = {
                     "instDaily": prev_rec.get("instDaily", []),
@@ -701,6 +967,7 @@ def main():
                     "dealerSelf5dLots": prev_rec.get("dealerSelf5dLots", 0),
                     "hedge5dLots": prev_rec.get("hedge5dLots", 0),
                     "dealer5dLots": prev_rec.get("dealer5dLots", 0),
+                    "foreignDays": prev_rec.get("foreignDays", 0),
                     "trustDays": prev_rec.get("trustDays", 0),
                 }
             else:
@@ -723,15 +990,23 @@ def main():
                     continue
 
                 last_fm_date = str(df_d.iloc[-1]["date"])[:10]
-                if item["openapiDate"] and item["openapiDate"] > last_fm_date and item["openapiClose"] > 0:
-                    df_d = pd.concat([df_d, pd.DataFrame([{
-                        "date": item["openapiDate"],
-                        "open": item["openapiClose"],
-                        "high": item["openapiClose"],
-                        "low": item["openapiClose"],
-                        "close": item["openapiClose"],
-                        "volume": 0,
-                    }])], ignore_index=True)
+                if item["openapiDate"] and item["openapiClose"] > 0:
+                    if item["openapiDate"] > last_fm_date:
+                        df_d = pd.concat([df_d, pd.DataFrame([{
+                            "date": item["openapiDate"],
+                            "open": item["openapiOpen"],
+                            "high": item["openapiHigh"],
+                            "low": item["openapiLow"],
+                            "close": item["openapiClose"],
+                            "volume": item["openapiVolShares"],
+                        }])], ignore_index=True)
+                    elif item["openapiDate"] == last_fm_date:
+                        df_d.loc[df_d.index[-1], "open"] = item["openapiOpen"]
+                        df_d.loc[df_d.index[-1], "high"] = item["openapiHigh"]
+                        df_d.loc[df_d.index[-1], "low"] = item["openapiLow"]
+                        df_d.loc[df_d.index[-1], "close"] = item["openapiClose"]
+                        if item["openapiVolShares"] > 0:
+                            df_d.loc[df_d.index[-1], "volume"] = item["openapiVolShares"]
 
                 df_w = daily_to_weekly(df_d)
                 df_m = daily_to_monthly(df_d)
@@ -743,30 +1018,21 @@ def main():
 
                 inst_info = fetch_institutional_series(client, sid, daily_dates, inst_start, query_end)
 
-            # --- B. 即時刷新 yfinance 30m / 60m 分K ---
+            # --- B. 刷新分K並校正官方收盤價 ---
             bars_30m = fetch_yfinance_intraday_compact(sid, market, "30m", CONFIG["KEEP_BARS_30M"])
             time.sleep(CONFIG["YFINANCE_SLEEP_SEC"])
             bars_60m = fetch_yfinance_intraday_compact(sid, market, "60m", CONFIG["KEEP_BARS_60M"])
             time.sleep(CONFIG["YFINANCE_SLEEP_SEC"])
 
-            latest_daily_close = bars_d[-1][4]
-            prev_daily_close = bars_d[-2][4] if len(bars_d) >= 2 else latest_daily_close
-            latest_price = latest_daily_close
-            prev_close = prev_daily_close
-
-            if bars_30m:
-                last_30m_dt = datetime.fromtimestamp(bars_30m[-1][0] / 1000.0, tz=TW_TZ).strftime("%Y-%m-%d")
-                last_d_dt = datetime.fromtimestamp(bars_d[-1][0] / 1000.0, tz=TW_TZ).strftime("%Y-%m-%d")
-                if last_30m_dt > last_d_dt:
-                    latest_price = bars_30m[-1][4]
-                    prev_close = latest_daily_close
-                elif last_30m_dt == last_d_dt:
-                    latest_price = bars_30m[-1][4]
+            latest_price, prev_close = resolve_official_price_and_calibrate(
+                item, bars_d, bars_w, bars_m, bars_30m, bars_60m
+            )
 
             total_5d_lots = inst_info["foreign5dLots"] + inst_info["trust5dLots"] + inst_info["dealer5dLots"]
             inst_5d_yi = round((total_5d_lots * 1000.0 * latest_price) / 1e8, 2)
 
-            # --- C. 整合官方免費融資融券與權證動能 ---
+            # --- C. 計算日/週/法人動能、融資與權證大單 ---
+            mom_obj = compute_momentum_metrics(bars_d, bars_w, inst_info, item["valYi"], inst_5d_yi)
             margin_obj = update_rolling_margin(prev_rec, margin_map.get(sid), latest_market_date)
             warrant_obj = update_rolling_warrant(prev_rec, warrant_map.get(sid), latest_market_date, item["valYi"])
 
@@ -786,9 +1052,11 @@ def main():
                 "dealerSelf5dLots": inst_info["dealerSelf5dLots"],
                 "hedge5dLots": inst_info["hedge5dLots"],
                 "dealer5dLots": inst_info["dealer5dLots"],
-                "inst5dYi": inst_5d_yi,
+                "foreignDays": inst_info["foreignDays"],
                 "trustDays": inst_info["trustDays"],
+                "inst5dYi": inst_5d_yi,
                 "instDaily": inst_info["instDaily"],
+                "momentum": mom_obj,
                 "margin": margin_obj,
                 "warrant": warrant_obj,
                 "bars": {
@@ -806,6 +1074,8 @@ def main():
         if idx % 25 == 0 or idx == len(liquid_stocks):
             print(f"   進度: {idx}/{len(liquid_stocks)} | 成功寫入: {len(output_stocks)} 檔 | FinMind 請求: {client.request_count}")
 
+    market_weather = build_market_weather(output_stocks)
+
     payload = {
         "meta": {
             "schemaVersion": CONFIG["SCHEMA_VERSION"],
@@ -816,7 +1086,8 @@ def main():
             "stockCount": len(output_stocks),
             "marginCount": len(margin_map),
             "warrantUnderlyingCount": len(warrant_map),
-            "source": "TWSE/TPEx OpenAPI (報價/融資/權證) + FinMind (月週日/法人避險) + yfinance (分K)",
+            "marketWeather": market_weather,
+            "source": "TWSE/TPEx 官方收盤/融資/權證大單 + FinMind (月週日/法人避險) + yfinance (分K)",
             "finmindRequests": client.request_count,
             "reusedDailyCache": can_reuse_daily,
         },
@@ -827,9 +1098,9 @@ def main():
         json.dump(payload, f, ensure_ascii=False, separators=(",", ":"))
 
     size_kb = os.path.getsize(CONFIG["OUTPUT_FILE"]) / 1024.0
-    print("=" * 74)
-    print(f"✅ 已產出 {CONFIG['OUTPUT_FILE']} v2 ({size_kb:.1f} KB, 共 {len(output_stocks)} 檔真實台股)")
-    print("=" * 74)
+    print("=" * 76)
+    print(f"✅ 已產出 {CONFIG['OUTPUT_FILE']} v3 ({size_kb:.1f} KB, 共 {len(output_stocks)} 檔真實台股)")
+    print("=" * 76)
 
 
 if __name__ == "__main__":
