@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-<title>台股布林 × 動能節奏 × 權證雷達 v3</title>
+<title>台股布林 × 動能節奏 × 權證雷達 v3.1</title>
 <style>
   :root {
     --bg: #121212;
@@ -131,6 +131,128 @@
   }
   .notice-box.show { display: block; }
   .notice-actions { margin-top: 8px; display: flex; gap: 8px; flex-wrap: wrap; }
+
+
+  /* Pinned Strong Momentum Dedicated Box (強勢動能集中一格) */
+  .strong-mom-box {
+    margin: 0 14px 12px;
+    background: linear-gradient(180deg, rgba(251, 146, 60, 0.11) 0%, rgba(29, 29, 33, 0.98) 42%);
+    border: 1px solid rgba(251, 146, 60, 0.42);
+    border-radius: var(--radius);
+    padding: 12px;
+  }
+  .smb-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    flex-wrap: wrap;
+    margin-bottom: 9px;
+  }
+  .smb-title {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 14px;
+    font-weight: 800;
+    color: #fdba74;
+  }
+  .smb-actions {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    flex-wrap: wrap;
+  }
+  .smb-btn {
+    border: 1px solid rgba(251, 146, 60, 0.35);
+    background: rgba(24, 24, 29, 0.85);
+    color: #fed7aa;
+    padding: 4px 8px;
+    border-radius: 7px;
+    font-size: 11px;
+    font-weight: 600;
+    cursor: pointer;
+  }
+  .smb-btn:hover { border-color: var(--gold); color: var(--gold); }
+  .smb-tabs {
+    display: flex;
+    gap: 6px;
+    overflow-x: auto;
+    padding-bottom: 8px;
+    scrollbar-width: none;
+  }
+  .smb-tabs::-webkit-scrollbar { display: none; }
+  .smb-tab {
+    flex-shrink: 0;
+    border: 1px solid #343440;
+    background: #1a1a20;
+    color: #d1d5db;
+    padding: 4.5px 9px;
+    border-radius: 999px;
+    font-size: 11.5px;
+    font-weight: 600;
+    cursor: pointer;
+  }
+  .smb-tab.active {
+    background: rgba(251, 146, 60, 0.22);
+    border-color: #fb923c;
+    color: #fdba74;
+  }
+  .smb-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+  @media (min-width: 720px) { .smb-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+  @media (min-width: 1024px) { .smb-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+  .smb-item {
+    background: #141418;
+    border: 1px solid #2b2b34;
+    border-radius: 10px;
+    padding: 8px 9px;
+    cursor: pointer;
+    transition: border-color 0.15s, background 0.15s;
+  }
+  .smb-item:hover { border-color: #fb923c; background: #1c1c23; }
+  .smb-item-top {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 4px;
+  }
+  .smb-item-name {
+    font-size: 13px;
+    font-weight: 700;
+    color: #fff;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .smb-item-mid {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: 4px;
+    margin: 5px 0 4px;
+    font-family: ui-monospace, monospace;
+  }
+  .smb-item-bot {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 4px;
+    font-size: 10.5px;
+    font-family: ui-monospace, monospace;
+  }
+  .smb-empty {
+    text-align: center;
+    padding: 16px 10px;
+    font-size: 12px;
+    color: var(--text-sub);
+    background: #141418;
+    border-radius: 9px;
+    border: 1px dashed #32323c;
+  }
 
   /* Card Grid */
   .card-grid {
@@ -763,6 +885,8 @@
     momDir: "strong",     // strong | weak
     momMode: "daily",     // daily | weekly | inst
     momOnlyNew: false,
+    momBoxTab: "all",     // all | dual | fresh | sa
+    momBoxExpanded: false,
     momMin: 6.0,
     momDeltaMin: 3.0,
     chkNearWeekGrace: true,
@@ -1444,6 +1568,7 @@
 
     if (cfg.nav === "hot") {
       if (cfg.chip === "sa_high") list = list.filter(x => x.grade === "S" || x.grade === "A");
+      else if (cfg.chip === "mom_strong") list = list.filter(x => x.momentum.daily >= cfg.momMin);
       else if (cfg.chip === "mom_new") list = list.filter(x => x.buyD || (x.passMoney && x.momFresh));
       else if (cfg.chip === "buy_a") list = list.filter(x => x.buyA);
       else if (cfg.chip === "buy_b") list = list.filter(x => x.buyB);
@@ -1458,7 +1583,7 @@
     const q = cfg.search.trim().toLowerCase();
     if (q) list = list.filter(x => `${x.id} ${x.name} ${x.sector}`.toLowerCase().includes(q));
 
-    const sortKey = cfg.sort;
+    const sortKey = (cfg.nav === "hot" && cfg.chip === "mom_strong" && cfg.sort === "score") ? "momDaily" : cfg.sort;
     list.sort((a, b) => {
       let va, vb, asc = false;
       if (sortKey === "score") { va = a.score; vb = b.score; }
@@ -1483,6 +1608,7 @@
     const pool = EVALUATED.filter(x => x.passMoney);
     const items = [
       { id: "sa_high", label: "🏆 S/A高分", cnt: pool.filter(x => x.grade === "S" || x.grade === "A").length },
+      { id: "mom_strong", label: `⚡ 強勢動能 ≥${cfg.momMin}`, cnt: pool.filter(x => x.momentum.daily >= cfg.momMin).length },
       { id: "mom_new", label: "🚀 動能新點火", cnt: pool.filter(x => x.buyD || x.momFresh).length },
       { id: "buy_a", label: "🔥 開口點火", cnt: pool.filter(x => x.buyA).length },
       { id: "buy_b", label: "🛡 順大回測", cnt: pool.filter(x => x.buyB).length },
@@ -1495,6 +1621,91 @@
     wrap.innerHTML = items.map(it =>
       `<button class="chip-pill ${cfg.chip === it.id ? "active" : ""}" data-chip="${it.id}">${it.label} <span class="chip-cnt">${it.cnt}</span></button>`
     ).join("");
+  }
+
+  function getStrongMomBoxList() {
+    const q = cfg.search.trim().toLowerCase();
+    let pool = EVALUATED.filter(x => x.passMoney && x.momentum.daily >= cfg.momMin);
+    if (q) pool = pool.filter(x => `${x.id} ${x.name} ${x.sector}`.toLowerCase().includes(q));
+
+    if (cfg.momBoxTab === "dual") {
+      pool = pool.filter(x => x.momentum.weekly >= 4.0);
+    } else if (cfg.momBoxTab === "fresh") {
+      pool = pool.filter(x => x.strongStreak === 1 || x.momentum.dailyDelta >= cfg.momDeltaMin);
+    } else if (cfg.momBoxTab === "sa") {
+      pool = pool.filter(x => x.grade === "S" || x.grade === "A");
+    }
+
+    pool.sort((a, b) => b.momentum.daily - a.momentum.daily);
+    return pool;
+  }
+
+  function renderStrongMomentumBox() {
+    if (!ALL_STOCKS.length) return "";
+    const baseStrong = EVALUATED.filter(x => x.passMoney && x.momentum.daily >= cfg.momMin);
+    const dualCnt = baseStrong.filter(x => x.momentum.weekly >= 4.0).length;
+    const freshCnt = baseStrong.filter(x => x.strongStreak === 1 || x.momentum.dailyDelta >= cfg.momDeltaMin).length;
+    const saCnt = baseStrong.filter(x => x.grade === "S" || x.grade === "A").length;
+
+    const list = getStrongMomBoxList();
+    const limit = cfg.momBoxExpanded ? list.length : 8;
+    const shown = list.slice(0, limit);
+
+    const tabs = [
+      { id: "all", label: `全部強動能 (${baseStrong.length})` },
+      { id: "dual", label: `🔥 日+週雙強 (${dualCnt})` },
+      { id: "fresh", label: `✨ 首日新轉強 (${freshCnt})` },
+      { id: "sa", label: `🏆 動能×S/A (${saCnt})` }
+    ];
+
+    return `
+      <section class="strong-mom-box">
+        <div class="smb-head">
+          <div class="smb-title">
+            <span>⚡ 強勢動能專區</span>
+            <span class="pill-tag t-orange">日動能 ≥ ${cfg.momMin} · 共 ${list.length} 檔</span>
+          </div>
+          <div class="smb-actions">
+            <button class="smb-btn" id="btnCopyStrongMom">📋 複製代號</button>
+            ${list.length > 8 ? `<button class="smb-btn" id="btnToggleMomBox">${cfg.momBoxExpanded ? "收合" : `展開全部 (${list.length})`}</button>` : ""}
+            <button class="smb-btn" id="btnGoMomentumTab">完整動能榜 →</button>
+          </div>
+        </div>
+        <div class="smb-tabs">
+          ${tabs.map(t => `<button class="smb-tab ${cfg.momBoxTab === t.id ? "active" : ""}" data-smb-tab="${t.id}">${t.label}</button>`).join("")}
+        </div>
+        ${shown.length ? `
+          <div class="smb-grid">
+            ${shown.map(st => {
+              const pxCls = st.chgPct > 0 ? "c-up" : (st.chgPct < 0 ? "c-down" : "c-flat");
+              const streakTag = st.strongStreak === 1
+                ? `<span class="badge-new" style="width:20px;height:18px;font-size:10px;">新</span>`
+                : `<span class="badge-day" style="width:auto;height:18px;padding:0 5px;font-size:10px;">${st.strongStreak}天</span>`;
+              return `
+                <div class="smb-item" data-id="${st.id}">
+                  <div class="smb-item-top">
+                    <div style="display:flex;align-items:center;gap:4px;min-width:0;">
+                      ${streakTag}
+                      <span class="smb-item-name">${st.name}</span>
+                      <span style="font-size:10px;color:var(--text-muted);">${st.id}</span>
+                    </div>
+                    <span class="score-pill sc-${st.grade}" style="font-size:10px;padding:1px 5px;">${st.grade}${st.score}</span>
+                  </div>
+                  <div class="smb-item-mid">
+                    <span class="${pxCls}" style="font-size:14px;font-weight:800;">${st.price.toFixed(st.price >= 1000 ? 0 : 1)}</span>
+                    <span class="${pxCls}" style="font-size:11px;font-weight:700;">${st.chgPct >= 0 ? "+" : ""}${st.chgPct.toFixed(2)}%</span>
+                  </div>
+                  <div class="smb-item-bot">
+                    <span style="color:#fdba74;font-weight:700;">日動 ${st.momentum.daily.toFixed(1)} (${st.momentum.dailyDelta >= 0 ? "+" : ""}${st.momentum.dailyDelta.toFixed(1)})</span>
+                    <span style="color:var(--text-sub);">週 ${st.momentum.weekly.toFixed(1)}</span>
+                  </div>
+                </div>
+              `;
+            }).join("")}
+          </div>
+        ` : `<div class="smb-empty">此分類目前無符合強勢動能標的（可點右上角 ☰ 調整日動能門檻）</div>`}
+      </section>
+    `;
   }
 
   function renderCardsHtml(list) {
@@ -1878,7 +2089,8 @@
     const warns = EVALUATED.filter(x => x.retailKnife || x.warrantDump);
     const aboveM = EVALUATED.filter(x => x.tfState.M.valid && x.tfState.M.aboveMid).length;
     const aboveW = EVALUATED.filter(x => x.tfState.W.valid && x.tfState.W.aboveMid).length;
-    const strongMomCnt = EVALUATED.filter(x => x.momentum.daily >= cfg.momMin).length;
+    const strongMomList = EVALUATED.filter(x => x.passMoney && x.momentum.daily >= cfg.momMin).sort((a, b) => b.momentum.daily - a.momentum.daily);
+    const strongMomCnt = strongMomList.length;
 
     const pills = arr => arr.length
       ? arr.map(s => `<button class="chip-pill" data-open="${s.id}" style="margin:3px;">${s.id} ${s.name} <span class="chip-cnt">${s.grade}${s.score} · 動${s.momentum.daily}</span></button>`).join("")
@@ -1895,6 +2107,7 @@
             <div class="stat-box"><div class="stat-l">站上週線中軌</div><div class="stat-v" style="color:var(--cyan);">${((aboveW / n) * 100).toFixed(0)}%</div></div>
           </div>
         </div>
+        <div class="info-card" style="border-color:rgba(251,146,60,0.45);"><h3>⚡ 強勢動能總匯（日動能 ≥ ${cfg.momMin}，依強度排序，${strongMomList.length} 檔）</h3><div>${pills(strongMomList)}</div></div>
         <div class="info-card"><h3>🚀 買點 D：動能新點火（華通／楠梓電／事欣科型，${dBuy.length} 檔）</h3><div>${pills(dBuy)}</div></div>
         <div class="info-card"><h3>🏆 S 級多週期×籌碼共振（${sList.length} 檔）</h3><div>${pills(sList)}</div></div>
         <div class="info-card"><h3>🔥 買點 A：趨勢開口點火（${aBuy.length} 檔）</h3><div>${pills(aBuy)}</div></div>
@@ -1927,7 +2140,8 @@
     if (cfg.nav === "hot" || cfg.nav === "fav") {
       const list = getFilteredList();
       document.getElementById("countLabel").textContent = `${list.length} 檔`;
-      main.innerHTML = renderCardsHtml(list);
+      const topMomBox = (cfg.nav === "hot") ? renderStrongMomentumBox() : "";
+      main.innerHTML = topMomBox + renderCardsHtml(list);
     } else if (cfg.nav === "momentum") {
       main.innerHTML = renderMomentumView();
     } else if (cfg.nav === "warrant") {
@@ -2346,6 +2560,23 @@ if condition_big and (condition_buyA or condition_buyC) then ret = 1;`;
   });
 
   document.getElementById("mainView").addEventListener("click", e => {
+    // Pinned Strong Momentum Box controls
+    const smbTab = e.target.closest("[data-smb-tab]");
+    if (smbTab) { cfg.momBoxTab = smbTab.dataset.smbTab; cfg.momBoxExpanded = false; renderApp(); return; }
+    if (e.target.closest("#btnToggleMomBox")) { cfg.momBoxExpanded = !cfg.momBoxExpanded; renderApp(); return; }
+    if (e.target.closest("#btnGoMomentumTab")) {
+      cfg.nav = "momentum";
+      document.querySelectorAll("#bottomNav .nav-item").forEach(b => b.classList.toggle("active", b.dataset.nav === "momentum"));
+      renderApp(); window.scrollTo({ top: 0, behavior: "smooth" }); return;
+    }
+    if (e.target.closest("#btnCopyStrongMom")) {
+      const codes = getStrongMomBoxList().map(x => x.id).join(", ");
+      if (!codes) { showToast("目前強勢動能區無個股"); return; }
+      navigator.clipboard.writeText(codes);
+      showToast(`已複製 ${getStrongMomBoxList().length} 檔強勢動能股代號`);
+      return;
+    }
+
     // Momentum tab controls
     const mDir = e.target.closest("[data-mom-dir]");
     if (mDir) { cfg.momDir = mDir.dataset.momDir; renderApp(); return; }
