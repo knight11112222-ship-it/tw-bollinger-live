@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-<title>台股布林 × 市場過熱恐慌溫度計 × 護眼雙引擎 v4.6</title>
+<title>台股布林 × 美股追蹤畫圖 × 市場溫度計 v4.7</title>
 <style>
   :root {
     --bg: #121212;
@@ -739,12 +739,32 @@
     border-top: 1px solid #26262f; display: flex; justify-content: center;
     padding-bottom: env(safe-area-inset-bottom, 0px);
   }
-  .bottom-nav-inner { width: 100%; max-width: 1220px; display: grid; grid-template-columns: repeat(6, 1fr); }
+  .bottom-nav-inner { width: 100%; max-width: 1220px; display: grid; grid-template-columns: repeat(7, 1fr); }
   .nav-item {
     border: none; background: transparent; color: #8b8f99;
     display: flex; flex-direction: column; align-items: center; justify-content: center;
-    gap: 3px; font-size: 11px; font-weight: 600; cursor: pointer; position: relative;
+    gap: 3px; font-size: 10.5px; font-weight: 600; cursor: pointer; position: relative;
   }
+  .us-idx-grid {
+    display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px;
+  }
+  @media (min-width: 720px) { .us-idx-grid { grid-template-columns: repeat(4, 1fr); } }
+  .us-idx-card {
+    background: var(--bg-card); border: 1px solid var(--border); border-radius: 12px;
+    padding: 9px 11px; cursor: pointer; transition: border-color 0.15s, background 0.15s;
+  }
+  .us-idx-card:hover { background: var(--bg-card-hover); border-color: var(--gold); }
+  .us-add-bar {
+    display: flex; gap: 7px; align-items: center; flex-wrap: wrap;
+    background: var(--bg-elev); border: 1px solid var(--border);
+    border-radius: 12px; padding: 8px 10px;
+  }
+  .us-add-input {
+    flex: 1; min-width: 150px; background: var(--bg-sub); border: 1px solid var(--border);
+    color: var(--text-strong); padding: 7px 10px; border-radius: 8px;
+    font-size: 12.5px; font-family: ui-monospace, monospace; text-transform: uppercase; outline: none;
+  }
+  .us-add-input:focus { border-color: var(--gold); }
   .nav-item.active { color: #fff; }
   .nav-item.active::after {
     content: ""; position: absolute; bottom: 0; left: 14%; right: 14%;
@@ -1475,6 +1495,10 @@
       <svg viewBox="0 0 24 24" fill="currentColor"><path d="M13.5 2.5c.3 2.7-1.4 4.5-2.6 5.9-1.4 1.6-2.4 3.1-2.4 5.1 0 2.5 1.8 4.5 4.2 4.5 2.6 0 4.8-2.2 4.8-5.3 0-2.5-1.1-4.8-2.5-6.6 2.8 1.3 5 4.4 5 8.1 0 4.6-3.6 8.3-8 8.3s-8-3.7-8-8.3c0-4.9 3.6-8.9 9.5-11.7z"/></svg>
       <span>熱門</span>
     </button>
+    <button class="nav-item" data-nav="us">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M3.6 9h16.8M3.6 15h16.8M12 3a14 14 0 010 18M12 3a14 14 0 000 18"/></svg>
+      <span>美股</span>
+    </button>
     <button class="nav-item" data-nav="momentum">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 17l6-6 4 4 8-8"/><path d="M14 7h7v7"/></svg>
       <span>動能</span>
@@ -1866,8 +1890,20 @@
   let RAW_META = null;
   let ALL_STOCKS = [];
   let EVALUATED = [];
+  let US_STOCKS = [];
+  let US_EVALUATED = [];
   let FAVORITES = new Set();
   let BRANCH_RECORDS = [];
+  let CUSTOM_US_TICKERS = [];
+
+  try {
+    const savedUs = JSON.parse(localStorage.getItem("tw_bb_custom_us_v47") || "[]");
+    if (Array.isArray(savedUs)) CUSTOM_US_TICKERS = savedUs.map(x => String(x).trim().toUpperCase()).filter(Boolean);
+  } catch (_) {}
+
+  function saveCustomUsTickers() {
+    try { localStorage.setItem("tw_bb_custom_us_v47", JSON.stringify(CUSTOM_US_TICKERS)); } catch (_) {}
+  }
 
   try {
     const saved = JSON.parse(localStorage.getItem("tw_bb_favs_v2") || localStorage.getItem("tw_bb_favs") || "[]");
@@ -1880,7 +1916,8 @@
   } catch (_) {}
 
   const cfg = {
-    nav: "hot",           // hot | momentum | sector | warrant | fav | events
+    nav: "hot",           // hot | us | momentum | sector | warrant | fav | events
+    usChip: "all",        // all | ai_semi | cloud | custom
     eventsSubTab: "events", // events | rank
     // Sector 4-Quadrant Bubble Chart sub-state (v4)
     secGroup: "theme",    // theme | sector | fav
@@ -2389,6 +2426,42 @@
         _baseBarsD: bars.D.map(b => ({ ...b })),
         _baseBarsW: bars.W.map(b => ({ ...b })),
         _baseBarsM: bars.M.map(b => ({ ...b }))
+      };
+    }).filter(s => s.id && s.price > 0);
+
+    US_STOCKS = (payload.usStocks || []).map(st => {
+      const bars = {
+        M: normBars(st.bars && st.bars.M),
+        W: normBars(st.bars && st.bars.W),
+        D: normBars(st.bars && st.bars.D),
+        "60m": normBars(st.bars && st.bars["60m"]),
+        "30m": normBars(st.bars && st.bars["30m"])
+      };
+      const dSeries = calcBarMomSeriesJs(bars.D);
+      const wSeries = calcBarMomSeriesJs(bars.W);
+      const rawMom = st.momentum || {};
+      const momDaily = dSeries.length ? +dSeries[dSeries.length - 1].toFixed(1) : (rawMom.daily != null ? Number(rawMom.daily) : 0);
+      const momDailyDelta = dSeries.length >= 2 ? +(dSeries[dSeries.length - 1] - dSeries[dSeries.length - 2]).toFixed(2) : (rawMom.dailyDelta != null ? Number(rawMom.dailyDelta) : 0);
+      const momWeekly = wSeries.length ? +wSeries[wSeries.length - 1].toFixed(1) : (rawMom.weekly != null ? Number(rawMom.weekly) : 0);
+      const momWeeklyDelta = wSeries.length >= 2 ? +(wSeries[wSeries.length - 1] - wSeries[wSeries.length - 2]).toFixed(2) : (rawMom.weeklyDelta != null ? Number(rawMom.weeklyDelta) : 0);
+      return {
+        id: String(st.id || ""),
+        name: String(st.name || st.id || ""),
+        market: String(st.market || "NASDAQ"),
+        sector: String(st.sector || st.theme || "美股科技"),
+        theme: String(st.theme || st.sector || "美股科技"),
+        isUS: true,
+        valYi: Number(st.valYi) || 0,
+        price: Number(st.price) || 0,
+        prevClose: Number(st.prevClose) || Number(st.price) || 0,
+        foreign1dLots: 0, trust1dLots: 0, hedge1dLots: 0,
+        foreign5dLots: 0, trust5dLots: 0, dealerSelf5dLots: 0, hedge5dLots: 0, dealer5dLots: 0,
+        foreignDays: 0, trustDays: 0, inst5dYi: 0, instDaily: [],
+        dMomSeries: dSeries,
+        momentum: { daily: momDaily, dailyDelta: momDailyDelta, weekly: momWeekly, weeklyDelta: momWeeklyDelta, inst: 0 },
+        margin: { bal: 0, chg: 0, chg5d: 0, decDays: 0, limit: 0, usage: 0, shortBal: 0, shortRatio: 0 },
+        warrant: { totalWan: 0, callWan: 0, putWan: 0, callRatio: 0, callCnt: 0, putCnt: 0, maxSingleWan: 0, topContracts: [], volRatio: 0, toStockPct: 0, hotStreak: 0 },
+        bars
       };
     }).filter(s => s.id && s.price > 0);
 
@@ -3166,6 +3239,160 @@
         }
       };
     });
+
+    US_EVALUATED = US_STOCKS.map(st => {
+      const bbM = calcBB(st.bars.M, cfg.bbLen, cfg.bbStd);
+      const bbW = calcBB(st.bars.W, cfg.bbLen, cfg.bbStd);
+      const bbD = calcBB(st.bars.D, cfg.bbLen, cfg.bbStd);
+      const bb60 = calcBB(st.bars["60m"], cfg.bbLen, cfg.bbStd);
+      const bb30 = calcBB(st.bars["30m"], cfg.bbLen, cfg.bbStd);
+      const bbMap = { M: bbM, W: bbW, D: bbD, "60m": bb60, "30m": bb30 };
+
+      const mSt = analyzeTfState(st.bars.M, bbM, st.price);
+      const wSt = analyzeTfState(st.bars.W, bbW, st.price);
+      const dSt = analyzeTfState(st.bars.D, bbD, st.price);
+      const k60St = analyzeTfState(st.bars["60m"], bb60, null);
+      const k30St = analyzeTfState(st.bars["30m"], bb30, null);
+
+      const ld = st.bars.D.length - 1;
+      const d0 = ld >= 0 ? bbD[ld] : null;
+      const bd0 = ld >= 0 ? st.bars.D[ld] : null;
+      const chgPct = st.prevClose > 0 ? +(((st.price - st.prevClose) / st.prevClose) * 100).toFixed(2) : 0;
+      const dBias = (dSt.valid && dSt.mid) ? +(((st.price / dSt.mid) - 1) * 100).toFixed(2) : null;
+      const wBias = (wSt.valid && wSt.mid) ? +(((st.price / wSt.mid) - 1) * 100).toFixed(2) : null;
+      const above8MA = !!(d0 && d0.ma8 != null && st.price >= d0.ma8);
+
+      let strongStreak = 0, weakStreak = 0;
+      const ds = st.dMomSeries || [];
+      if (ds.length) {
+        for (let i = ds.length - 1; i >= 0; i--) { if (ds[i] >= cfg.momMin) strongStreak++; else break; }
+        for (let i = ds.length - 1; i >= 0; i--) { if (ds[i] <= -cfg.momMin) weakStreak++; else break; }
+      }
+
+      const r30 = evalIntradayPullback(st, dSt, st.bars["30m"], bb30);
+      const r60 = evalIntradayPullback(st, dSt, st.bars["60m"], bb60);
+      const bigTrendBull = (!wSt.valid || wSt.aboveMid) && (!mSt.valid || mSt.aboveMid);
+      const dailyBreakout = dSt.valid && dSt.aboveMid && dSt.opening && (dBias != null && dBias <= 18) && (dSt.pb >= 0.52);
+      const buyA = bigTrendBull && dailyBreakout;
+      const buyB = r30.pass || r60.pass;
+      let buyC = false;
+      if (wSt.valid && dSt.valid && bd0) {
+        const wOk = wSt.aboveMid && (!cfg.chkBigMidUp || wSt.midUp);
+        const inPb = dSt.pb >= cfg.pbLow && dSt.pb <= cfg.pbHigh;
+        const wick = cfg.chkWickTouch && (bd0.low <= dSt.dn * 1.005) && (bd0.close >= dSt.dn * 0.99);
+        buyC = wOk && (inPb || wick);
+      }
+      const momStrong = st.momentum.daily >= cfg.momMin;
+      const momFresh = momStrong && (strongStreak === 1 || st.momentum.dailyDelta >= cfg.momDeltaMin);
+      const buyD = momFresh && dSt.valid && dSt.aboveMid && (!wSt.valid || wSt.aboveMid || (wBias != null && wBias >= -3.0));
+
+      let scM = mSt.valid ? ((mSt.aboveMid ? 20 : 0) + (mSt.midUp ? 5 : 0) + (mSt.opening && mSt.aboveMid ? 3 : 0)) : 16;
+      let scW = wSt.valid ? ((wSt.aboveMid ? 20 : 0) + (wSt.midUp ? 6 : 0) + (wSt.aboveMid && wSt.opening ? 6 : 0)) : 16;
+      let scD = 12;
+      if (buyA && buyD) scD = 40;
+      else if (buyA || buyB) scD = 38;
+      else if (buyD || buyC) scD = 36;
+      else if (dSt.valid && dSt.aboveMid && momStrong) scD = 34;
+      else if (dSt.valid && dSt.aboveMid) scD = 25;
+      else scD = 11;
+      const techScore = Math.max(0, Math.min(100, Math.round(scM + scW + scD)));
+
+      const mdVal = st.momentum.daily, mdDel = st.momentum.dailyDelta, mwVal = st.momentum.weekly;
+      let mDailyPts = mdVal <= -6 ? 0 : (mdVal < 0 ? ((mdVal + 6) / 6) * 18 : (mdVal < cfg.momMin ? 18 + (mdVal / Math.max(1, cfg.momMin)) * 18 : Math.min(48, 36 + ((mdVal - cfg.momMin) / 6) * 12)));
+      let mDeltaPts = (mdDel >= cfg.momDeltaMin || (strongStreak === 1 && mdVal >= cfg.momMin)) ? 20 : (mdDel > 0 ? 10 + (mdDel / Math.max(0.5, cfg.momDeltaMin)) * 10 : Math.max(0, 10 + mdDel * 3));
+      let mWeekPts = mwVal <= -4 ? 0 : (mwVal < 0 ? ((mwVal + 4) / 4) * 8 : (mwVal < 8 ? 8 + (mwVal / 8) * 14 : 22));
+      let mRhythmPts = (above8MA ? 4 : 0) + (strongStreak >= 1 ? 6 : (mdVal > 0 && mwVal > 0 ? 3 : 0));
+      const momScore = Math.max(0, Math.min(100, Math.round(mDailyPts + mDeltaPts + mWeekPts + mRhythmPts)));
+
+      let rawScore = techScore * 0.55 + momScore * 0.45;
+      if (wSt.valid && !wSt.aboveMid && rawScore > 68) rawScore = 68;
+      const score = Math.max(0, Math.min(100, Math.round(rawScore)));
+      const grade = score >= 85 ? "S" : (score >= 70 ? "A" : (score >= 55 ? "B" : "C"));
+
+      let buyTag = "觀察整理", buyTagCls = "t-muted";
+      let primaryTf = "D", primaryPb = dSt.valid ? dSt.pb : 9.9;
+      if (buyD && buyA) { buyTag = "🚀 開口×動能"; buyTagCls = "t-red"; }
+      else if (buyD) { buyTag = "🚀 動能新點火"; buyTagCls = "t-orange"; }
+      else if (buyA) { buyTag = "🔥 開口點火"; buyTagCls = "t-red"; }
+      else if (buyB) { buyTag = "🛡 順大回測"; buyTagCls = "t-green"; primaryTf = r30.pass ? "30m" : "60m"; primaryPb = r30.pass ? r30.pb : r60.pb; }
+      else if (buyC) { buyTag = "💎 區間低接"; buyTagCls = "t-purple"; }
+      else if (dSt.valid && dSt.aboveMid) { buyTag = dSt.label; buyTagCls = "t-cyan"; }
+      else if (wSt.valid && !wSt.aboveMid) { buyTag = "破週中軌"; buyTagCls = "t-muted"; }
+
+      return {
+        ...st,
+        bbMap,
+        tfState: { M: mSt, W: wSt, D: dSt, "60m": k60St, "30m": k30St },
+        chgPct, dBias, wBias, above8MA,
+        strongStreak, weakStreak,
+        passMoney: true, bothBuy: false, marginClean: false, warrantHot: false,
+        buyA, buyB, buyC, buyD, momStrong, momFresh, retailKnife: false, warrantDump: false, marginOverheat: false,
+        buyTag, buyTagCls,
+        actionHint: `美股追蹤標的（${st.market}:${st.id}）：布林格局 ${techScore} 分、動能評分 ${momScore} 分，可直接切換「畫圖引擎（含FRVP）」或「TradingView 官方原版圖」畫線分析。`,
+        primaryTf, primaryPb,
+        techScore, momScore, chipScore: 50, sectorScore: 50,
+        sectorQuad: "watching", sectorFlowX: 0, sectorFlowY: 0,
+        score, grade, penalties: [],
+        dim4: [
+          { label: "📐 布林格局", wt: "55%", val: techScore, color: "#38bdf8", note: dSt.valid ? `日中軌 ${dSt.mid.toFixed(1)} · %b ${dSt.pb.toFixed(2)}` : "資料不足" },
+          { label: "🚀 動能評分", wt: "45%", val: momScore, color: "#fb923c", note: `日動 ${mdVal.toFixed(1)} · 週 ${mwVal.toFixed(1)}` },
+          { label: "📏 20MA乖離", wt: "參考", val: dBias != null ? Math.max(0, Math.min(100, Math.round(50 + dBias * 3))) : 50, color: "#10b981", note: `日乖離 ${dBias != null ? (dBias >= 0 ? "+" : "") + dBias + "%" : "-"}` },
+          { label: "🌐 市場交易所", wt: "美股", val: 80, color: "#f5b82e", note: `${st.market} · ${st.theme}` }
+        ],
+        breakdown: {
+          M: { val: scM, max: 28, label: "月線格局", note: mSt.label, color: "#f5b82e" },
+          W: { val: scW, max: 32, label: "週線格局", note: wSt.label, color: "#38bdf8" },
+          D: { val: scD, max: 40, label: "日分K型態", note: dSt.label, color: "#fb923c" }
+        }
+      };
+    });
+  }
+
+  function buildCustomUsPlaceholder(rawSym) {
+    const sym = String(rawSym || "").trim().toUpperCase();
+    if (!sym) return null;
+    const emptyTf = { valid: false, mid: null, up: null, dn: null, pb: null, aboveMid: false, midUp: false, opening: false, converging: false, label: "TV官方圖檢視" };
+    return {
+      id: sym,
+      name: `${sym} (自訂美股)`,
+      market: "NASDAQ",
+      sector: "美股自訂",
+      theme: "美股自訂",
+      isUS: true,
+      isCustomOnly: true,
+      valYi: 0,
+      price: 0,
+      prevClose: 0,
+      chgPct: 0,
+      dBias: null,
+      wBias: null,
+      above8MA: false,
+      strongStreak: 0,
+      weakStreak: 0,
+      instDaily: [],
+      momentum: { daily: 0, dailyDelta: 0, weekly: 0, weeklyDelta: 0, inst: 0 },
+      margin: { bal: 0, chg: 0, chg5d: 0, decDays: 0, limit: 0, usage: 0, shortBal: 0, shortRatio: 0 },
+      warrant: { totalWan: 0, callWan: 0, putWan: 0, callRatio: 0, callCnt: 0, putCnt: 0, maxSingleWan: 0, topContracts: [], volRatio: 0, toStockPct: 0, hotStreak: 0 },
+      bars: { M: [], W: [], D: [], "60m": [], "30m": [] },
+      bbMap: { M: [], W: [], D: [], "60m": [], "30m": [] },
+      tfState: { M: emptyTf, W: emptyTf, D: emptyTf, "60m": emptyTf, "30m": emptyTf },
+      buyTag: "TV 官方原版圖",
+      buyTagCls: "t-cyan",
+      actionHint: `自訂美股代號 ${sym}：已為您開啟 TradingView 官方原版互動圖表，可直接使用左側官方畫圖工具與指標。`,
+      primaryTf: "D",
+      primaryPb: 0.5,
+      techScore: 50, momScore: 50, chipScore: 50, sectorScore: 50,
+      sectorQuad: "watching", sectorFlowX: 0, sectorFlowY: 0,
+      score: 50, grade: "B", penalties: [],
+      dim4: [],
+      breakdown: {}
+    };
+  }
+
+  function findAnyStock(stockId) {
+    return EVALUATED.find(x => x.id === stockId)
+      || US_EVALUATED.find(x => x.id === stockId)
+      || (CUSTOM_US_TICKERS.includes(stockId) ? buildCustomUsPlaceholder(stockId) : null);
   }
 
   // ==========================================================================
@@ -3274,7 +3501,12 @@
 
       list = applyScreenerSubFilters(list);
     } else if (cfg.nav === "fav") {
-      list = list.filter(x => FAVORITES.has(x.id));
+      const twFavs = EVALUATED.filter(x => FAVORITES.has(x.id));
+      const usFavs = US_EVALUATED.filter(x => FAVORITES.has(x.id));
+      const customFavs = CUSTOM_US_TICKERS
+        .filter(sym => FAVORITES.has(sym) && !usFavs.some(u => u.id === sym))
+        .map(sym => buildCustomUsPlaceholder(sym));
+      list = [...twFavs, ...usFavs, ...customFavs];
     }
 
     const q = cfg.search.trim().toLowerCase();
@@ -4557,6 +4789,135 @@
     `;
   }
 
+  // ==========================================================================
+  // 5B. US Watchlist & K-Line Drawing View (v4.7)
+  // ==========================================================================
+  function renderUsView() {
+    const q = cfg.search.trim().toLowerCase();
+    const idxIds = ["^SOX", "^IXIC", "^GSPC", "TSM"];
+    const idxCards = idxIds.map(id => US_EVALUATED.find(x => x.id === id)).filter(Boolean);
+
+    // Merge backend US_EVALUATED with any user-added CUSTOM_US_TICKERS not in US_EVALUATED
+    const extraCustom = CUSTOM_US_TICKERS
+      .filter(sym => !US_EVALUATED.some(u => u.id === sym))
+      .map(sym => buildCustomUsPlaceholder(sym));
+
+    let list = [...US_EVALUATED.filter(x => !x.id.startsWith("^")), ...extraCustom];
+
+    if (cfg.usChip === "ai_semi") {
+      list = list.filter(x => /AI|GPU|ASIC|晶圓|CPU|記憶體|IP|伺服器/.test(x.theme));
+    } else if (cfg.usChip === "cloud") {
+      list = list.filter(x => /雲端|軟體|電動車/.test(x.theme));
+    } else if (cfg.usChip === "custom") {
+      list = list.filter(x => CUSTOM_US_TICKERS.includes(x.id));
+    }
+
+    if (q) {
+      list = list.filter(x => `${x.id} ${x.name} ${x.theme} ${x.market}`.toLowerCase().includes(q));
+    }
+
+    document.getElementById("countLabel").textContent = `${list.length} 檔美股`;
+
+    const usChips = [
+      { id: "all", label: "🇺🇸 全部美股" },
+      { id: "ai_semi", label: "🔥 AI / 半導體" },
+      { id: "cloud", label: "☁️ 雲端 CSP / 軟體" },
+      { id: "custom", label: `⭐ 自訂代號 (${CUSTOM_US_TICKERS.length})` }
+    ];
+
+    const missingDataBanner = US_STOCKS.length === 0 ? `
+      <div class="notice-box show" style="margin:0;">
+        <strong>尚未載入美股歷史 K 線（需跑一次 v4.7 <code>update_data.py</code>）</strong><br/>
+        覆蓋新版 <code>update_data.py</code> 並執行 GitHub Actions 後，以下 18 檔美股與費半／那指即會顯示完整布林走勢圖與自建畫圖引擎；<strong>現在直接點任一張卡片，也可立即開啟「TradingView 官方原版圖」看圖畫線！</strong>
+      </div>
+    ` : "";
+
+    const fallbackList = US_STOCKS.length === 0
+      ? ["NVDA", "TSM", "AVGO", "MRVL", "AMD", "TSLA", "MU", "SMCI", "ARM", "AAPL", "MSFT", "AMZN", "GOOGL", "META", "PLTR", ...CUSTOM_US_TICKERS.filter(s => !["NVDA","TSM","AVGO","MRVL","AMD","TSLA","MU","SMCI","ARM","AAPL","MSFT","AMZN","GOOGL","META","PLTR"].includes(s))].map(s => buildCustomUsPlaceholder(s))
+      : list;
+
+    return `
+      <div class="panel-wrap">
+        ${missingDataBanner}
+
+        <div class="us-add-bar">
+          <span style="font-size:12px;font-weight:700;color:var(--gold);">🇺🇸 美股代號：</span>
+          <input type="text" class="us-add-input" id="inpCustomUsSym" placeholder="輸入美股代號如 NVDA、ASML、QCOM、RKLB..." />
+          <button class="btn btn-gold" id="btnAddCustomUs">＋ 加入追蹤</button>
+        </div>
+
+        ${idxCards.length ? `
+          <div class="us-idx-grid">
+            ${idxCards.map(ix => {
+              const pc = ix.chgPct >= 0 ? "c-up" : "c-down";
+              const biasTxt = ix.dBias != null ? `20MA ${ix.dBias >= 0 ? "+" : ""}${ix.dBias}%` : "";
+              return `
+                <div class="us-idx-card" data-id="${ix.id}">
+                  <div style="display:flex;justify-content:space-between;align-items:center;gap:4px;">
+                    <strong style="font-size:12.5px;color:var(--text-strong);">${ix.name}</strong>
+                    <span style="font-size:10px;color:var(--text-muted);font-family:ui-monospace,monospace;">${ix.id}</span>
+                  </div>
+                  <div style="display:flex;justify-content:space-between;align-items:baseline;margin-top:5px;font-family:ui-monospace,monospace;">
+                    <strong class="${pc}" style="font-size:16px;">${ix.price.toLocaleString(undefined, { minimumFractionDigits: ix.price >= 1000 ? 0 : 2, maximumFractionDigits: 2 })}</strong>
+                    <span class="${pc}" style="font-size:11.5px;font-weight:700;">${ix.chgPct >= 0 ? "+" : ""}${ix.chgPct.toFixed(2)}%</span>
+                  </div>
+                  <div style="font-size:10.5px;color:var(--text-sub);margin-top:3px;font-family:ui-monospace,monospace;">${biasTxt} · 點擊看圖</div>
+                </div>
+              `;
+            }).join("")}
+          </div>
+        ` : ""}
+
+        <div class="chips-scroll" style="padding:2px 0;">
+          ${usChips.map(c => `<button class="chip-pill ${cfg.usChip === c.id ? "active" : ""}" data-us-chip="${c.id}">${c.label}</button>`).join("")}
+        </div>
+      </div>
+
+      <div class="card-grid" style="margin-top:8px;">
+        ${fallbackList.map(st => {
+          const isFav = FAVORITES.has(st.id);
+          const isCustom = CUSTOM_US_TICKERS.includes(st.id);
+          const pxCls = st.chgPct > 0 ? "c-up" : (st.chgPct < 0 ? "c-down" : "c-flat");
+          const chgTxt = st.price > 0 ? `${st.chgPct > 0 ? "+" : ""}${st.chgPct.toFixed(2)}%` : "TV原版圖";
+          const scCls = v => v >= 78 ? "cs-hi" : (v >= 62 ? "cs-mid" : (v < 45 ? "cs-bad" : "cs-low"));
+          const biasStr = st.dBias != null ? `乖${st.dBias >= 0 ? "+" : ""}${st.dBias.toFixed(1)}%` : "乖-";
+
+          return `
+            <article class="stock-card grade-${st.grade}" data-id="${st.id}">
+              <div class="card-top">
+                <div style="min-width:0;">
+                  <div class="card-name">${st.id}</div>
+                  <div class="card-code">${st.name} · ${st.theme}</div>
+                </div>
+                <div class="card-top-right">
+                  ${st.price > 0 ? `<span class="score-pill sc-${st.grade}">${st.grade} ${st.score}</span>` : ""}
+                  <button class="fav-btn ${isFav ? "active" : ""}" data-fav="${st.id}">${isFav ? "♥" : "♡"}</button>
+                  ${isCustom ? `<button class="fav-btn" data-del-us="${st.id}" title="移除自訂美股" style="font-size:13px;">✕</button>` : ""}
+                </div>
+              </div>
+              <div class="card-price-row">
+                <span class="card-price ${pxCls}">${st.price > 0 ? "$" + st.price.toFixed(2) : "開啟K線"}</span>
+                <span class="card-chg ${pxCls}">${chgTxt}</span>
+              </div>
+              ${st.price > 0 ? `
+                <div class="card-subscores">
+                  <span class="${scCls(st.techScore)}">布${st.techScore}</span>
+                  <span class="${scCls(st.momScore)}">動${st.momScore}</span>
+                  <span class="${st.dBias != null && Math.abs(st.dBias) >= 15 ? "cs-bad" : "cs-low"}">${biasStr}</span>
+                </div>
+                <div class="mini-svg-wrap">${buildMiniSvg(st)}</div>
+              ` : `<div style="height:64px;display:flex;align-items:center;justify-content:center;font-size:11.5px;color:var(--text-sub);border:1px dashed var(--border);border-radius:8px;margin:4px 0;">點擊直開 TradingView 畫圖</div>`}
+              <div class="card-tags">
+                <span class="pill-tag ${st.buyTagCls}">${st.buyTag}</span>
+                <span class="pill-tag t-muted">${st.valYi > 0 ? st.valYi.toFixed(1) + "億美元" : st.market}</span>
+              </div>
+            </article>
+          `;
+        }).join("")}
+      </div>
+    `;
+  }
+
   function renderRankView(list) {
     if (!list.length) return `<div class="panel-wrap"><div class="empty-state">尚無排行資料</div></div>`;
     return `<div class="panel-wrap">` + list.slice(0, 80).map((st, idx) => {
@@ -4646,14 +5007,14 @@
   }
 
   function renderApp() {
-    const titles = { hot: "熱門看板", momentum: "動能節奏", sector: "板塊資金泡泡", warrant: "權證雙核雷達", fav: "我的自選", events: "事件與排行" };
+    const titles = { hot: "熱門看板", us: "美股追蹤看板", momentum: "動能節奏", sector: "板塊資金泡泡", warrant: "權證雙核雷達", fav: "我的自選", events: "事件與排行" };
     document.getElementById("pageTitle").textContent = titles[cfg.nav] || "熱門看板";
     const alertCnt = EVALUATED.filter(x => x.passMoney && (x.buyA || x.buyB || x.buyC || x.buyD || x.grade === "S")).length;
     document.getElementById("bellCount").textContent = alertCnt;
 
     renderChips();
     const sortSel = document.getElementById("sortSelect");
-    sortSel.style.display = (cfg.nav === "momentum" || cfg.nav === "sector" || cfg.nav === "warrant" || (cfg.nav === "events" && cfg.eventsSubTab === "events")) ? "none" : "inline-block";
+    sortSel.style.display = (cfg.nav === "us" || cfg.nav === "momentum" || cfg.nav === "sector" || cfg.nav === "warrant" || (cfg.nav === "events" && cfg.eventsSubTab === "events")) ? "none" : "inline-block";
 
     const main = document.getElementById("mainView");
     if (cfg.nav === "hot" || cfg.nav === "fav") {
@@ -4663,6 +5024,8 @@
       const screenerBox = (cfg.nav === "hot") ? renderScreenerPanel() : "";
       const topMomBox = (cfg.nav === "hot") ? renderStrongMomentumBox() : "";
       main.innerHTML = thermoBox + screenerBox + topMomBox + renderCardsHtml(list);
+    } else if (cfg.nav === "us") {
+      main.innerHTML = renderUsView();
     } else if (cfg.nav === "momentum") {
       main.innerHTML = renderMomentumView();
     } else if (cfg.nav === "sector") {
@@ -4731,11 +5094,14 @@
   }
 
   function openDetail(stockId) {
-    const st = EVALUATED.find(x => x.id === stockId);
+    const st = findAnyStock(stockId);
     if (!st) return;
     cfg.detailId = stockId;
     cfg.detailTf = st.primaryTf || "D";
     if (!st.bars[cfg.detailTf] || st.bars[cfg.detailTf].length < 5) cfg.detailTf = "D";
+    if (st.isCustomOnly) {
+      tvState.engine = "official";
+    }
 
     tvState.viewBars = cfg.detailTf === "M" ? 36 : 58;
     tvState.panOffset = 0;
@@ -4752,7 +5118,7 @@
   }
 
   function renderDetailContent() {
-    const st = EVALUATED.find(x => x.id === cfg.detailId);
+    const st = findAnyStock(cfg.detailId);
     if (!st) return;
 
     const pxCls = st.chgPct >= 0 ? "c-up" : "c-down";
@@ -4779,7 +5145,8 @@
         secQuadStr = ` ｜ ${qm.dot} ${st.theme}(${qm.label})`;
       }
     }
-    document.getElementById("dMeta").textContent = `${st.sector}${secQuadStr} ｜ 成交值 ${st.valYi.toFixed(1)} 億 ｜ 日動能 ${st.momentum.daily} (${st.momentum.dailyDelta >= 0 ? "+" : ""}${st.momentum.dailyDelta})`;
+    const valUnit = st.isUS ? "億美元" : "億";
+    document.getElementById("dMeta").textContent = `${st.sector}${secQuadStr} ｜ 成交值 ${st.valYi.toFixed(1)} ${valUnit} ｜ 日動能 ${st.momentum.daily} (${st.momentum.dailyDelta >= 0 ? "+" : ""}${st.momentum.dailyDelta})`;
     document.getElementById("dFavBtn").textContent = FAVORITES.has(st.id) ? "♥ 已自選" : "♡ 自選";
     document.getElementById("dBbSettingLbl").textContent = `T${cfg.bbLen} · ${cfg.bbStd.toFixed(1)}σ`;
 
@@ -4860,6 +5227,8 @@
         <tr><td><strong>5日合計</strong></td><td class="r">${cNum(st.foreign5dLots)}</td><td class="r">${cNum(st.trust5dLots)}</td><td class="r">${cNum(st.dealerSelf5dLots)}</td><td class="r"><strong>${cNum(st.hedge5dLots)}</strong></td><td class="r"><strong>${st.inst5dYi >= 0 ? "+" : ""}${st.inst5dYi}億</strong></td></tr>
       </tbody>
     `;
+    const instCardEl = document.getElementById("dInstTbl").closest(".info-card");
+    if (instCardEl) instCardEl.style.display = st.isUS ? "none" : "block";
 
     syncTvEngineUi(st);
     if (tvState.engine === "canvas") {
@@ -5391,6 +5760,13 @@
   }
 
   function getTvSymbol(st) {
+    if (st.isUS) {
+      if (st.id === "^SOX") return "NASDAQ:SOX";
+      if (st.id === "^IXIC") return "NASDAQ:IXIC";
+      if (st.id === "^GSPC") return "SP:SPX";
+      const ex = (st.market && st.market !== "INDEX") ? st.market : "NASDAQ";
+      return `${ex}:${st.id}`;
+    }
     const ex = st.market === "tpex" ? "TPEX" : "TWSE";
     return `${ex}:${st.id}`;
   }
@@ -5759,6 +6135,33 @@ if condition_big and (condition_buyA or condition_buyC) then ret = 1;`;
       return;
     }
 
+    // US Watchlist tab controls (v4.7)
+    const usChipBtn = e.target.closest("[data-us-chip]");
+    if (usChipBtn) { cfg.usChip = usChipBtn.dataset.usChip; renderApp(); return; }
+    if (e.target.closest("#btnAddCustomUs")) {
+      const inp = document.getElementById("inpCustomUsSym");
+      const sym = (inp ? inp.value : "").trim().toUpperCase().replace(/[^A-Z0-9.^=-]/g, "");
+      if (!sym) { showToast("請輸入美股代號（如 NVDA、ASML）"); return; }
+      if (!CUSTOM_US_TICKERS.includes(sym)) {
+        CUSTOM_US_TICKERS.unshift(sym);
+        saveCustomUsTickers();
+      }
+      renderApp();
+      openDetail(sym);
+      showToast(`已加入並開啟美股：${sym}`);
+      return;
+    }
+    const delUsBtn = e.target.closest("[data-del-us]");
+    if (delUsBtn) {
+      e.stopPropagation();
+      const sym = delUsBtn.dataset.delUs;
+      CUSTOM_US_TICKERS = CUSTOM_US_TICKERS.filter(x => x !== sym);
+      saveCustomUsTickers();
+      renderApp();
+      showToast(`已移除自訂美股 ${sym}`);
+      return;
+    }
+
     // Events / Rank sub-tab switch
     const evSub = e.target.closest("[data-ev-sub]");
     if (evSub) { cfg.eventsSubTab = evSub.dataset.evSub; renderApp(); return; }
@@ -5795,6 +6198,14 @@ if condition_big and (condition_buyA or condition_buyC) then ret = 1;`;
     if (openEl) { openDetail(openEl.dataset.open); return; }
     const card = e.target.closest("[data-id]");
     if (card) openDetail(card.dataset.id);
+  });
+
+  document.getElementById("mainView").addEventListener("keydown", e => {
+    if (e.key === "Enter" && e.target && e.target.id === "inpCustomUsSym") {
+      e.preventDefault();
+      const btn = document.getElementById("btnAddCustomUs");
+      if (btn) btn.click();
+    }
   });
 
   document.getElementById("mainView").addEventListener("change", e => {
@@ -5889,7 +6300,7 @@ if condition_big and (condition_buyA or condition_buyC) then ret = 1;`;
     const b = e.target.closest("[data-tv-engine]"); if (!b) return;
     tvState.engine = b.dataset.tvEngine;
     saveTvUi();
-    const st = EVALUATED.find(x => x.id === cfg.detailId);
+    const st = findAnyStock(cfg.detailId);
     syncTvEngineUi(st);
     if (tvState.engine === "canvas" && st) {
       requestAnimationFrame(() => drawDetailChart(st));
@@ -6402,7 +6813,7 @@ if condition_big and (condition_buyA or condition_buyC) then ret = 1;`;
     // Redraw all visible themed views & canvases
     renderApp();
     if (document.getElementById("detailSheet").classList.contains("open")) {
-      const st = EVALUATED.find(x => x.id === cfg.detailId);
+      const st = findAnyStock(cfg.detailId);
       if (st) {
         if (tvState.engine === "official") mountOfficialTvWidget(st);
         else drawDetailChart(st);
