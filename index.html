@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-<title>台股布林 × 護眼四主題 × TradingView 雙引擎 v4.5</title>
+<title>台股布林 × 護眼四主題 × TradingView 雙引擎 v4.5.1</title>
 <style>
   :root {
     --bg: #121212;
@@ -1529,7 +1529,7 @@
         <div class="worker-status" id="lblWorkerStatus">尚未設定 Worker 網址（目前使用 data.json 排程報價）</div>
       </div>
 
-      <div style="display:flex;gap:7px;align-items:center;margin-bottom:12px;padding:9px;background:#131317;border-radius:10px;border:1px solid #26262f;">
+      <div style="display:flex;gap:7px;align-items:center;margin-bottom:12px;padding:9px;background:var(--bg-sub);border-radius:10px;border:1px solid var(--border);">
         <span style="font-size:12px;color:var(--text-sub);margin-right:auto;">布林期數一鍵對齊：</span>
         <button class="tf-btn active" id="btnPresetT20">T20（標準）</button>
         <button class="tf-btn" id="btnPresetT22">T22（對齊券商APP）</button>
@@ -5903,61 +5903,7 @@ if condition_big and (condition_buyA or condition_buyC) then ret = 1;`;
     saveLiveCfg();
     stopLivePolling();
     syncLiveUiControls();
-    // ==========================================================================
-  // 10. Eye-Care Theme Switcher Controller (v4.5)
-  // ==========================================================================
-  function syncThemeButtonsUi() {
-    const tp = getTP();
-    const btn = document.getElementById("btnThemeMenu");
-    if (btn) {
-      btn.textContent = tp.icon;
-      btn.title = `目前主題：${tp.name}（點擊切換）`;
-    }
-    document.querySelectorAll("[data-set-theme]").forEach(el => {
-      el.classList.toggle("active", el.dataset.setTheme === CURRENT_THEME);
-    });
-  }
-
-  function applyTheme(themeId, silent = false) {
-    if (!THEME_PALETTES[themeId]) return;
-    CURRENT_THEME = themeId;
-    document.documentElement.setAttribute("data-theme", themeId);
-    try { localStorage.setItem("tw_bb_theme_v45", themeId); } catch (_) {}
-    syncThemeButtonsUi();
-
-    // Redraw all visible themed views & canvases
-    renderApp();
-    if (document.getElementById("detailSheet").classList.contains("open")) {
-      const st = EVALUATED.find(x => x.id === cfg.detailId);
-      if (st) {
-        if (tvState.engine === "official") mountOfficialTvWidget(st);
-        else drawDetailChart(st);
-      }
-    }
-    if (!silent) {
-      showToast(`${THEME_PALETTES[themeId].icon} 已切換為「${THEME_PALETTES[themeId].name}」`);
-    }
-  }
-
-  const themePop = document.getElementById("themePopover");
-  document.getElementById("btnThemeMenu").onclick = e => {
-    e.stopPropagation();
-    themePop.classList.toggle("open");
-  };
-  document.addEventListener("click", e => {
-    if (themePop.classList.contains("open") && !e.target.closest("#themePopover") && !e.target.closest("#btnThemeMenu")) {
-      themePop.classList.remove("open");
-    }
-  });
-  document.addEventListener("click", e => {
-    const tBtn = e.target.closest("[data-set-theme]");
-    if (!tBtn) return;
-    applyTheme(tBtn.dataset.setTheme, false);
-    themePop.classList.remove("open");
-  });
-
-  syncThemeButtonsUi();
-  loadLiveData();
+    loadLiveData();
     showToast("已清除 Worker 網址並恢復 data.json 報價");
   };
 
@@ -6054,6 +6000,63 @@ if condition_big and (condition_buyA or condition_buyC) then ret = 1;`;
     if (cfg.nav === "sector") drawSectorBubbleChart();
   });
 
+  // ==========================================================================
+  // 10. Eye-Care Theme Switcher Controller (v4.5.1 Fixed Top-Level Binding)
+  // ==========================================================================
+  function syncThemeButtonsUi() {
+    const tp = getTP();
+    const btn = document.getElementById("btnThemeMenu");
+    if (btn) {
+      btn.textContent = tp.icon;
+      btn.title = `目前主題：${tp.name}（點擊切換）`;
+    }
+    document.querySelectorAll("[data-set-theme]").forEach(el => {
+      el.classList.toggle("active", el.dataset.setTheme === CURRENT_THEME);
+    });
+  }
+
+  function applyTheme(themeId, silent = false) {
+    if (!THEME_PALETTES[themeId]) return;
+    CURRENT_THEME = themeId;
+    document.documentElement.setAttribute("data-theme", themeId);
+    try { localStorage.setItem("tw_bb_theme_v45", themeId); } catch (_) {}
+    syncThemeButtonsUi();
+
+    // Redraw all visible themed views & canvases
+    renderApp();
+    if (document.getElementById("detailSheet").classList.contains("open")) {
+      const st = EVALUATED.find(x => x.id === cfg.detailId);
+      if (st) {
+        if (tvState.engine === "official") mountOfficialTvWidget(st);
+        else drawDetailChart(st);
+      }
+    }
+    if (!silent) {
+      showToast(`${THEME_PALETTES[themeId].icon} 已切換為「${THEME_PALETTES[themeId].name}」`);
+    }
+  }
+
+  const themePop = document.getElementById("themePopover");
+  const btnThemeMenu = document.getElementById("btnThemeMenu");
+  if (btnThemeMenu && themePop) {
+    btnThemeMenu.onclick = e => {
+      e.stopPropagation();
+      themePop.classList.toggle("open");
+    };
+  }
+  document.addEventListener("click", e => {
+    if (themePop && themePop.classList.contains("open") && !e.target.closest("#themePopover") && !e.target.closest("#btnThemeMenu")) {
+      themePop.classList.remove("open");
+    }
+    const tBtn = e.target.closest("[data-set-theme]");
+    if (tBtn) {
+      e.stopPropagation();
+      applyTheme(tBtn.dataset.setTheme, false);
+      if (themePop) themePop.classList.remove("open");
+    }
+  });
+
+  syncThemeButtonsUi();
   loadLiveData();
 })();
 </script>
