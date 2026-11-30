@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-<title>台股布林 × 護眼四主題 × TradingView 雙引擎 v4.5.1</title>
+<title>台股布林 × 市場過熱恐慌溫度計 × 護眼雙引擎 v4.6</title>
 <style>
   :root {
     --bg: #121212;
@@ -1210,6 +1210,133 @@
   [data-theme="paper"] .btn-gold, [data-theme="paper"] .tf-btn.active, [data-theme="paper"] .mom-mode-btn.active, [data-theme="paper"] .pill-sw-btn.gold-active.active { color: #ffffff; }
   [data-theme="paper"] .badge-new { color: #ffffff; }
 
+
+  /* ==========================================================================
+     v4.6 Market Overheat / Fear Thermometer (市場過熱／恐慌溫度計)
+     ========================================================================== */
+  .thermo-card {
+    margin: 0 14px 11px;
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    padding: 11px 13px;
+    transition: border-color 0.2s;
+  }
+  .thermo-card.zone-hot { border-color: rgba(224, 102, 102, 0.55); }
+  .thermo-card.zone-warm { border-color: rgba(224, 142, 85, 0.48); }
+  .thermo-card.zone-cold { border-color: rgba(91, 176, 220, 0.48); }
+  .thermo-card.zone-panic { border-color: rgba(77, 182, 150, 0.58); }
+  .thermo-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    flex-wrap: wrap;
+    cursor: pointer;
+    user-select: none;
+  }
+  .thermo-left {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  .thermo-deg {
+    font-size: 21px;
+    font-weight: 800;
+    font-family: ui-monospace, SFMono-Regular, monospace;
+    line-height: 1;
+  }
+  .thermo-zone-badge {
+    font-size: 11.5px;
+    font-weight: 800;
+    padding: 3px 8px;
+    border-radius: 999px;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+  }
+  .thermo-bar-wrap {
+    position: relative;
+    margin: 9px 0 6px;
+    padding: 4px 0;
+  }
+  .thermo-bar {
+    width: 100%;
+    height: 10px;
+    border-radius: 999px;
+    background: linear-gradient(90deg, #1f8a68 0%, #38bdf8 26%, #ddb04b 52%, #e08e55 76%, #d94c4c 100%);
+    opacity: 0.88;
+    position: relative;
+  }
+  .thermo-needle {
+    position: absolute;
+    top: 50%;
+    transform: translate(-50%, -50%);
+    width: 18px;
+    height: 18px;
+    border-radius: 50%;
+    background: var(--bg-card);
+    border: 3px solid var(--text-strong);
+    box-shadow: 0 0 0 2px rgba(0, 0, 0, 0.32), 0 2px 6px rgba(0, 0, 0, 0.45);
+    transition: left 0.35s ease;
+  }
+  .thermo-ticks {
+    display: flex;
+    justify-content: space-between;
+    font-size: 10px;
+    color: var(--text-muted);
+    font-family: ui-monospace, monospace;
+    margin-top: 3px;
+  }
+  .thermo-pills {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 6px;
+    margin-top: 8px;
+  }
+  @media (min-width: 720px) { .thermo-pills { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+  .thermo-pill {
+    background: var(--bg-sub);
+    border: 1px solid var(--border);
+    border-radius: 9px;
+    padding: 6px 8px;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+  .thermo-pill-l { font-size: 10px; color: var(--text-sub); }
+  .thermo-pill-v { font-size: 12.5px; font-weight: 800; font-family: ui-monospace, monospace; color: var(--text-strong); }
+  .thermo-detail {
+    margin-top: 10px;
+    padding-top: 10px;
+    border-top: 1px dashed var(--border);
+    display: flex;
+    flex-direction: column;
+    gap: 9px;
+  }
+  .thermo-advice {
+    background: var(--bg-sub);
+    border-left: 3px solid var(--gold);
+    border-radius: 6px;
+    padding: 7px 10px;
+    font-size: 11.5px;
+    color: var(--text);
+    line-height: 1.5;
+  }
+  .thermo-sub-grid {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    gap: 7px;
+  }
+  @media (min-width: 720px) { .thermo-sub-grid { grid-template-columns: repeat(4, 1fr); } }
+  .thermo-bias-list {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 5px;
+    align-items: center;
+  }
+
   /* Header Quick Theme Picker Popover & Settings Theme Grid */
   .theme-btn-badge {
     width: 36px; height: 36px; border-radius: 10px; border: none;
@@ -1762,6 +1889,7 @@
     secSelected: null,    // selected bubble name (or stock id in fav mode)
     secReplayIdx: -1,     // -1 means latest date
     // Multi-Dimensional Screener Filters (v4.1: 泡泡球象限/族群 + 動能分 + 籌碼分)
+    thermoExpanded: false,
     fltPanelOpen: true,
     fltQuad: "all",       // all | inflow | rising | rotating | watching | ebbing
     fltTheme: "all",      // all | specific theme name
@@ -3197,6 +3325,250 @@
     ).join("");
   }
 
+  // ==========================================================================
+  // 5A. Market Overheat / Fear Thermometer Engine (v4.6)
+  // ==========================================================================
+  function computeMarketThermometer() {
+    const pool = EVALUATED.length ? EVALUATED : [];
+    const n = pool.length;
+    const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+
+    if (!n) {
+      return {
+        temp: 50, zoneKey: "neutral", zoneLabel: "等待資料", icon: "🌡️", color: "var(--gold)",
+        advice: "載入個股資料後將自動計算市場過熱與恐慌溫度。",
+        above20Pct: 0, aboveWPct: 0, avgBias: 0,
+        extremeHot: [], extremeCold: [],
+        hotCount: 0, coldCount: 0,
+        vix: null, vixChg: null, vix3m: null, vixTermRatio: null, vixInverted: false,
+        taiex: null, taiexChgPct: null, taiexBias20: null,
+        marginChgYi: 0, marginIsOfficial: false,
+        sunStreak: 0, rainStreak: 0,
+        alerts: [], dims: []
+      };
+    }
+
+    // 1) Market Breadth (30%): % above 20MA (Daily mid) & Weekly mid
+    let validD = 0, aboveD = 0, validW = 0, aboveW = 0;
+    let biasSum = 0, biasN = 0;
+    const hotBias = [], coldBias = [], extremeHot = [], extremeCold = [];
+    let strongMom = 0, weakMom = 0, poolMarginChgYi = 0;
+
+    pool.forEach(s => {
+      if (s.tfState.D.valid) { validD++; if (s.tfState.D.aboveMid) aboveD++; }
+      if (s.tfState.W.valid) { validW++; if (s.tfState.W.aboveMid) aboveW++; }
+      if (s.dBias != null && Number.isFinite(s.dBias)) {
+        biasSum += s.dBias; biasN++;
+        if (s.dBias >= 12) hotBias.push(s);
+        if (s.dBias <= -12) coldBias.push(s);
+        if (s.dBias >= 15) extremeHot.push(s);
+        if (s.dBias <= -15) extremeCold.push(s);
+      }
+      if (s.momentum.daily >= cfg.momMin) strongMom++;
+      if (s.momentum.daily <= -cfg.momMin) weakMom++;
+      if (s.margin && s.margin.chg) {
+        poolMarginChgYi += (s.margin.chg * 1000 * s.price) / 1e8;
+      }
+    });
+
+    extremeHot.sort((a, b) => b.dBias - a.dBias);
+    extremeCold.sort((a, b) => a.dBias - b.dBias);
+
+    const above20Pct = validD ? +((aboveD / validD) * 100).toFixed(1) : 50;
+    const aboveWPct = validW ? +((aboveW / validW) * 100).toFixed(1) : above20Pct;
+    const breadthTemp = Math.round(clamp(above20Pct * 0.65 + aboveWPct * 0.35, 0, 100));
+
+    // 2) Stock Bias Heat (30%): average 20MA bias + hot/cold tail imbalance
+    const avgBias = biasN ? +(biasSum / biasN).toFixed(2) : 0;
+    const hotPct = (hotBias.length / Math.max(1, biasN)) * 100;
+    const coldPct = (coldBias.length / Math.max(1, biasN)) * 100;
+    const biasTemp = Math.round(clamp(50 + avgBias * 5.2 + (hotPct - coldPct) * 1.1, 0, 100));
+
+    // 3) Volatility / VIX & Term Structure (25% when available in v5 data.json)
+    const macro = (RAW_META && RAW_META.marketMacro) || {};
+    const vix = macro.vix != null ? Number(macro.vix) : null;
+    const vixChg = macro.vixChg != null ? Number(macro.vixChg) : null;
+    const vix3m = macro.vix3m != null ? Number(macro.vix3m) : null;
+    const vixTermRatio = macro.vixTermRatio != null ? Number(macro.vixTermRatio) : (vix && vix3m ? +(vix / vix3m).toFixed(3) : null);
+    const hasVix = vix != null && vix > 0;
+    const vixInverted = vixTermRatio != null && vixTermRatio >= 1.0;
+
+    let vixTemp = 50;
+    if (hasVix) {
+      vixTemp = clamp(100 - ((vix - 11) / 24) * 100, 0, 100);
+      if (vixTermRatio != null) {
+        if (vixTermRatio >= 1.0) vixTemp -= Math.min(25, (vixTermRatio - 0.98) * 120);
+        else if (vixTermRatio <= 0.85) vixTemp += 6;
+      }
+      vixTemp = Math.round(clamp(vixTemp, 0, 100));
+    }
+
+    // 4) Momentum Breadth + Margin Leverage + Weather Streak (15%)
+    const weather = (RAW_META && RAW_META.marketWeather) || [];
+    let sunStreak = 0, rainStreak = 0;
+    for (let i = 0; i < weather.length; i++) {
+      if (weather[i].mood === "sun") sunStreak++; else break;
+    }
+    for (let i = 0; i < weather.length; i++) {
+      if (weather[i].mood === "rain") rainStreak++; else break;
+    }
+
+    const marginIsOfficial = macro.twseMarginChgYi != null && Number.isFinite(Number(macro.twseMarginChgYi));
+    const marginChgYi = marginIsOfficial ? Number(macro.twseMarginChgYi) : +poolMarginChgYi.toFixed(1);
+    const momNetPct = ((strongMom - weakMom) / Math.max(1, n)) * 100;
+    const marginAdj = clamp((marginChgYi / 25) * 10, -15, 15);
+    const levTemp = Math.round(clamp(50 + momNetPct * 1.4 + (sunStreak - rainStreak) * 3.5 + marginAdj, 0, 100));
+
+    // Composite 0–100 Temperature
+    const rawTemp = hasVix
+      ? (breadthTemp * 0.30 + biasTemp * 0.30 + vixTemp * 0.25 + levTemp * 0.15)
+      : (breadthTemp * 0.38 + biasTemp * 0.38 + levTemp * 0.24);
+    const temp = Math.round(clamp(rawTemp, 0, 100));
+
+    // Zone & Actionable Guidance
+    let zoneKey = "neutral", zoneLabel = "健康中性", icon = "🌤️", color = "var(--gold)", badgeCls = "t-gold";
+    let advice = "市場溫度適中、類股健康輪動，依「漲潮板塊 × 布林買點 × 籌碼共振」正常布局。";
+    if (temp >= 80) {
+      zoneKey = "hot"; zoneLabel = "極度過熱"; icon = "🚨"; color = "var(--up)"; badgeCls = "t-warn";
+      advice = "多數個股遠離月線且氣氛偏亢奮，短線切忌追高；改採分批停利、嚴守 8MA／日中軌移動防守。";
+    } else if (temp >= 65) {
+      zoneKey = "warm"; zoneLabel = "偏熱升溫"; icon = "🔥"; color = "var(--orange)"; badgeCls = "t-orange";
+      advice = "多頭情緒升溫、正乖離個股增加；順勢操作不追噴出長紅，改等 30/60 分回測下軌再承接。";
+    } else if (temp <= 20) {
+      zoneKey = "panic"; zoneLabel = "極度恐慌"; icon = "🥶"; color = "var(--down)"; badgeCls = "t-green";
+      advice = "市場進入超賣恐慌區，切勿接第一刀；待 VIX 留長上影線回落且融資大減肥時，留意波段低點。";
+    } else if (temp <= 35) {
+      zoneKey = "cold"; zoneLabel = "偏冷警戒"; icon = "❄️"; color = "var(--cyan)"; badgeCls = "t-cyan";
+      advice = "空方主導、多數個股跌破月線，降低整體持股水位並靜待領漲主流站回週／日中軌。";
+    }
+
+    const alerts = [];
+    if (vixInverted) alerts.push({ txt: `⚡ VIX 逆價差 (${vixTermRatio})`, cls: "t-warn" });
+    else if (hasVix && vix < 13) alerts.push({ txt: `⚠ VIX 低檔自滿 (${vix})`, cls: "t-orange" });
+    if (extremeHot.length >= Math.max(10, Math.round(n * 0.14))) alerts.push({ txt: `🔥 高乖離股 ${extremeHot.length} 檔`, cls: "t-red" });
+    if (extremeCold.length >= Math.max(10, Math.round(n * 0.14))) alerts.push({ txt: `🥶 深負乖離 ${extremeCold.length} 檔`, cls: "t-green" });
+    if (sunStreak >= 5) alerts.push({ txt: `☀️ 連${sunStreak}日偏多防鈍化`, cls: "t-gold" });
+    if (rainStreak >= 4) alerts.push({ txt: `🌧️ 連${rainStreak}日偏空留意見底`, cls: "t-cyan" });
+    if (macro.taiexBias20 != null && macro.taiexBias20 >= 6.0) alerts.push({ txt: `📈 加權月乖離 +${macro.taiexBias20}%`, cls: "t-orange" });
+
+    const dims = [
+      { label: "📊 市場廣度", wt: hasVix ? "30%" : "38%", val: breadthTemp, color: "var(--cyan)", note: `站20MA ${above20Pct}% · 週中軌 ${aboveWPct}%` },
+      { label: "📏 個股乖離", wt: hasVix ? "30%" : "38%", val: biasTemp, color: "var(--orange)", note: `均乖離 ${avgBias >= 0 ? "+" : ""}${avgBias}% · >15% ${extremeHot.length}檔` },
+      { label: "⚡ 波動情緒", wt: hasVix ? "25%" : "待更新", val: hasVix ? vixTemp : 50, color: "var(--purple)", note: hasVix ? `VIX ${vix} · 期限比 ${vixTermRatio != null ? vixTermRatio : "-"}` : "跑新版Actions補VIX" },
+      { label: "💳 動能融資", wt: hasVix ? "15%" : "24%", val: levTemp, color: "var(--gold)", note: `強/弱 ${strongMom}/${weakMom} · 資${marginChgYi >= 0 ? "+" : ""}${marginChgYi}億` }
+    ];
+
+    return {
+      temp, zoneKey, zoneLabel, icon, color, badgeCls, advice,
+      above20Pct, aboveWPct, avgBias,
+      extremeHot, extremeCold,
+      hotCount: hotBias.length, coldCount: coldBias.length,
+      vix, vixChg, vix3m, vixTermRatio, vixInverted, hasVix,
+      taiex: macro.taiex, taiexChgPct: macro.taiexChgPct, taiexBias20: macro.taiexBias20,
+      marginChgYi, marginIsOfficial, twseMarginBalYi: macro.twseMarginBalYi,
+      sunStreak, rainStreak, alerts, dims
+    };
+  }
+
+  function renderMarketThermometerCard(forceExpanded = false) {
+    if (!EVALUATED.length) return "";
+    const th = computeMarketThermometer();
+    const isExp = forceExpanded || cfg.thermoExpanded;
+    const vixTxt = th.hasVix
+      ? `${th.vix}${th.vixTermRatio != null ? ` (${th.vixTermRatio}${th.vixInverted ? "逆" : ""})` : ""}`
+      : "待跑v4.6補抓";
+    const marginLbl = th.marginIsOfficial ? "大盤融資增減" : "高量池融資估";
+    const marginTxt = `${th.marginChgYi >= 0 ? "+" : ""}${th.marginChgYi.toFixed(1)}億`;
+    const taiexTxt = th.taiex ? `加權 ${Math.round(th.taiex).toLocaleString()} (${th.taiexBias20 >= 0 ? "+" : ""}${th.taiexBias20}%)` : "";
+
+    return `
+      <section class="thermo-card zone-${th.zoneKey}">
+        <div class="thermo-head" ${forceExpanded ? "" : 'id="btnToggleThermo"'}>
+          <div class="thermo-left">
+            <span style="font-size:16px;">🌡️</span>
+            <strong style="font-size:13.5px;color:var(--text-strong);">市場溫度計</strong>
+            <span class="thermo-deg" style="color:${th.color};">${th.temp}°</span>
+            <span class="thermo-zone-badge ${th.badgeCls}">${th.icon} ${th.zoneLabel}</span>
+            ${th.alerts.slice(0, 2).map(a => `<span class="pill-tag ${a.cls}">${a.txt}</span>`).join("")}
+          </div>
+          <div style="display:flex;align-items:center;gap:7px;">
+            ${taiexTxt ? `<span style="font-size:11px;color:var(--text-sub);font-family:ui-monospace,monospace;">${taiexTxt}</span>` : ""}
+            ${forceExpanded ? "" : `<span style="font-size:11px;color:var(--text-muted);">${isExp ? "▲ 收合" : "▼ 詳情"}</span>`}
+          </div>
+        </div>
+
+        <div class="thermo-bar-wrap">
+          <div class="thermo-bar">
+            <div class="thermo-needle" style="left:${th.temp}%;"></div>
+          </div>
+          <div class="thermo-ticks">
+            <span>0° 恐慌</span>
+            <span>25° 偏冷</span>
+            <span>50° 中性</span>
+            <span>75° 偏熱</span>
+            <span>100° 過熱</span>
+          </div>
+        </div>
+
+        <div class="thermo-pills">
+          <div class="thermo-pill">
+            <span class="thermo-pill-l">站上 20MA 廣度</span>
+            <span class="thermo-pill-v" style="color:${th.above20Pct >= 75 ? "var(--up-text)" : (th.above20Pct <= 25 ? "var(--down-text)" : "var(--text-strong)")};">${th.above20Pct}% <span style="font-size:10px;color:var(--text-muted);">(週${th.aboveWPct}%)</span></span>
+          </div>
+          <div class="thermo-pill">
+            <span class="thermo-pill-l">高乖離 (≥±15%)</span>
+            <span class="thermo-pill-v">
+              <span class="c-up">+${th.extremeHot.length}</span> / <span class="c-down">-${th.extremeCold.length}</span>
+              <span style="font-size:10px;color:var(--text-muted);">均${th.avgBias >= 0 ? "+" : ""}${th.avgBias}%</span>
+            </span>
+          </div>
+          <div class="thermo-pill">
+            <span class="thermo-pill-l">美股 VIX / 期限比</span>
+            <span class="thermo-pill-v" style="color:${th.vixInverted ? "var(--up-text)" : (th.hasVix && th.vix < 13 ? "var(--orange)" : "var(--text-strong)")};">${vixTxt}</span>
+          </div>
+          <div class="thermo-pill">
+            <span class="thermo-pill-l">${marginLbl}</span>
+            <span class="thermo-pill-v ${th.marginChgYi >= 0 ? "c-up" : "c-down"}">${marginTxt} ${th.sunStreak >= 3 ? `<span style="font-size:10px;color:var(--gold);">☀${th.sunStreak}日</span>` : (th.rainStreak >= 3 ? `<span style="font-size:10px;color:var(--cyan);">🌧${th.rainStreak}日</span>` : "")}</span>
+          </div>
+        </div>
+
+        ${isExp ? `
+          <div class="thermo-detail">
+            <div class="thermo-advice"><strong>💡 操作節奏建議：</strong>${th.advice}</div>
+            <div class="thermo-sub-grid">
+              ${th.dims.map(d => `
+                <div class="sb-item">
+                  <div class="sb-head">
+                    <span style="color:var(--text);font-weight:700;">${d.label}</span>
+                    <strong style="font-family:ui-monospace,monospace;color:${d.color};">${d.val}° <span style="font-size:9.5px;color:var(--text-muted);">(${d.wt})</span></strong>
+                  </div>
+                  <div class="sb-track"><div class="sb-fill" style="width:${d.val}%;background:${d.color};"></div></div>
+                  <div class="sb-note" title="${d.note}">${d.note}</div>
+                </div>
+              `).join("")}
+            </div>
+            ${th.extremeHot.length ? `
+              <div>
+                <div style="font-size:11px;color:var(--up-text);font-weight:700;margin-bottom:5px;">🔥 日線正乖離 ≥ 15% 警戒名單（防追高，共 ${th.extremeHot.length} 檔，點股看圖）：</div>
+                <div class="thermo-bias-list">
+                  ${th.extremeHot.slice(0, 12).map(s => `<button class="chip-pill" data-open="${s.id}" style="padding:3.5px 8px;font-size:11px;">${s.name} <span class="chip-cnt c-up">+${s.dBias}%</span></button>`).join("")}
+                </div>
+              </div>
+            ` : ""}
+            ${th.extremeCold.length ? `
+              <div>
+                <div style="font-size:11px;color:var(--down-text);font-weight:700;margin-bottom:5px;">🥶 日線負乖離 ≤ -15% 超跌名單（等止跌，共 ${th.extremeCold.length} 檔）：</div>
+                <div class="thermo-bias-list">
+                  ${th.extremeCold.slice(0, 12).map(s => `<button class="chip-pill" data-open="${s.id}" style="padding:3.5px 8px;font-size:11px;">${s.name} <span class="chip-cnt c-down">${s.dBias}%</span></button>`).join("")}
+                </div>
+              </div>
+            ` : ""}
+          </div>
+        ` : ""}
+      </section>
+    `;
+  }
+
   function renderScreenerPanel() {
     if (!ALL_STOCKS.length) return "";
     const activeCnt = countActiveScreenerFilters();
@@ -4244,6 +4616,7 @@
     return `
       <div class="panel-wrap">
         ${evTabsHtml}
+        <div style="margin:0 -14px;">${renderMarketThermometerCard(true)}</div>
         <div class="info-card">
           <h3>📊 市場結構總覽（高量池 ${EVALUATED.length} 檔）</h3>
           <div class="stat-grid-4">
@@ -4286,9 +4659,10 @@
     if (cfg.nav === "hot" || cfg.nav === "fav") {
       const list = getFilteredList();
       document.getElementById("countLabel").textContent = `${list.length} 檔`;
+      const thermoBox = (cfg.nav === "hot") ? renderMarketThermometerCard(false) : "";
       const screenerBox = (cfg.nav === "hot") ? renderScreenerPanel() : "";
       const topMomBox = (cfg.nav === "hot") ? renderStrongMomentumBox() : "";
-      main.innerHTML = screenerBox + topMomBox + renderCardsHtml(list);
+      main.innerHTML = thermoBox + screenerBox + topMomBox + renderCardsHtml(list);
     } else if (cfg.nav === "momentum") {
       main.innerHTML = renderMomentumView();
     } else if (cfg.nav === "sector") {
@@ -5294,6 +5668,9 @@ if condition_big and (condition_buyA or condition_buyC) then ret = 1;`;
       e.stopPropagation();
       cfg.fltQuad = "all"; cfg.fltTheme = "all"; cfg.fltMinMomScore = 0; cfg.fltMinChipScore = 0;
       renderApp(); showToast("已清除複合選股濾網"); return;
+    }
+    if (e.target.closest("#btnToggleThermo")) {
+      cfg.thermoExpanded = !cfg.thermoExpanded; renderApp(); return;
     }
     if (e.target.closest("#btnToggleScreener")) {
       cfg.fltPanelOpen = !cfg.fltPanelOpen; renderApp(); return;

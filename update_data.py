@@ -23,7 +23,7 @@ TW_WARRANT_ISSUERS = (
 )
 
 CONFIG = {
-    "SCHEMA_VERSION": 4,
+    "SCHEMA_VERSION": 5,
     "FINMIND_TOKEN": os.getenv("FINMIND_TOKEN", "").strip(),
     "FINMIND_URL": "https://api.finmindtrade.com/api/v4/data",
 
@@ -31,6 +31,7 @@ CONFIG = {
     "TWSE_OPENAPI_URL": "https://openapi.twse.com.tw/v1/exchangeReport/STOCK_DAY_ALL",
     "TPEX_OPENAPI_URL": "https://www.tpex.org.tw/openapi/v1/tpex_mainboard_daily_close_quotes",
     "TWSE_MARGIN_URL": "https://openapi.twse.com.tw/v1/exchangeReport/MI_MARGN",
+    "TWSE_MARGIN_SUMMARY_URL": "https://www.twse.com.tw/rwd/zh/marginTrading/MI_MARGN",
     "TPEX_MARGIN_URL": "https://www.tpex.org.tw/openapi/v1/tpex_mainboard_margin_balance",
 
     # 官方免費權證每日成交資料（STOCK_DAY_ALL 不含權證，需走獨立權證端點＋MI_INDEX 備援）
@@ -1320,10 +1321,128 @@ def update_rolling_warrant(prev_rec: dict | None, latest_w: dict | None, market_
     }
 
 
+
+# ==============================================================================
+# 5C. 市場過熱／恐慌溫度計宏觀數據（^VIX、^VIX3M 期限結構、^TWII 加權乖離、大盤融資）
+# ==============================================================================
+def _yf_close_series(symbol: str, period: str = "6mo") -> pd.Series:
+    try:
+        hist = yf.Ticker(symbol).history(period=period, interval="1d", auto_adjust=False)
+        if hist is None or hist.empty:
+            return pd.Series(dtype=float)
+        if isinstance(hist.columns, pd.MultiIndex):
+            hist.columns = hist.columns.get_level_values(0)
+        s = pd.to_numeric(hist["Close"], errors="coerce").dropna()
+        return s[s > 0]
+    except Exception:
+        return pd.Series(dtype=float)
+
+
+def fetch_twse_total_margin_summary(latest_market_date: str = "") -> dict:
+    """
+    從證交所 RWD MI_MARGN?selectType=MS 抓取上市大盤「融資金額(千元)」今日餘額與前日餘額，
+    換算為億元與單日增減億元。失敗時安全回傳空 dict。
+    """
+    headers = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)"}
+    params = {"response": "json", "selectType": "MS"}
+    if latest_market_date:
+        params["date"] = latest_market_date.replace("-", "")
+    try:
+        resp = requests.get(CONFIG["TWSE_MARGIN_SUMMARY_URL"], params=params, headers=headers, timeout=20)
+        resp.raise_for_status()
+        payload = resp.json()
+        if not isinstance(payload, dict) or payload.get("stat") != "OK":
+            return {}
+        for tbl in (payload.get("tables") or []):
+            fields = [str(f).strip() for f in (tbl.get("fields") or [])]
+            data = tbl.get("data") or []
+            if not fields or not data:
+                continue
+            for r in data:
+                if not r:
+                    continue
+                label = str(r[0]).strip()
+                if "融資金額" in label:
+                    # 欄位通常為: 項目, 買進, 賣出, 現金償還, 前日餘額, 今日餘額 (單位: 千元)
+                    prev_k = parse_number(r[4]) if len(r) > 4 else np.nan
+                    today_k = parse_number(r[5]) if len(r) > 5 else np.nan
+                    if not np.isnan(today_k) and today_k > 0:
+                        bal_yi = round(today_k / 100_000.0, 2)
+                        chg_yi = round((today_k - prev_k) / 100_000.0, 2) if not np.isnan(prev_k) else 0.0
+                        return {"twseMarginBalYi": bal_yi, "twseMarginChgYi": chg_yi}
+    except Exception as e:
+        print(f"⚠️ 無法取得大盤融資金額總計 ({e})，將改用高量池融資估算")
+    return {}
+
+
+def fetch_market_thermometer_macro(
+    latest_market_date: str = "", prev_macro: dict | None = None
+) -> dict:
+    """
+    抓取全球與台股市場溫度計核心宏觀指標（0 FinMind 額度）：
+    - 美股 ^VIX、^VIX3M 與期限結構比 (VIX / VIX3M，> 1.0 為逆價差恐慌)
+    - 台股加權 ^TWII 最新指數、單日漲跌%、20MA/60MA 乖離率
+    - 上市大盤總融資餘額與單日增減（億元）
+    """
+    prev = dict(prev_macro or {})
+    out = {
+        "vix": prev.get("vix"),
+        "vixChg": prev.get("vixChg"),
+        "vix3m": prev.get("vix3m"),
+        "vixTermRatio": prev.get("vixTermRatio"),
+        "taiex": prev.get("taiex"),
+        "taiexChg": prev.get("taiexChg"),
+        "taiexChgPct": prev.get("taiexChgPct"),
+        "taiexBias20": prev.get("taiexBias20"),
+        "taiexBias60": prev.get("taiexBias60"),
+        "twseMarginBalYi": prev.get("twseMarginBalYi"),
+        "twseMarginChgYi": prev.get("twseMarginChgYi"),
+    }
+
+    s_vix = _yf_close_series("^VIX", period="2mo")
+    if len(s_vix) >= 1:
+        out["vix"] = round(float(s_vix.iloc[-1]), 2)
+        if len(s_vix) >= 2:
+            out["vixChg"] = round(float(s_vix.iloc[-1] - s_vix.iloc[-2]), 2)
+
+    s_vix3m = _yf_close_series("^VIX3M", period="2mo")
+    if len(s_vix3m) >= 1:
+        out["vix3m"] = round(float(s_vix3m.iloc[-1]), 2)
+
+    if out["vix"] and out["vix3m"] and out["vix3m"] > 0:
+        out["vixTermRatio"] = round(out["vix"] / out["vix3m"], 3)
+
+    s_twii = _yf_close_series("^TWII", period="6mo")
+    if len(s_twii) >= 2:
+        c0 = float(s_twii.iloc[-1])
+        c1 = float(s_twii.iloc[-2])
+        out["taiex"] = round(c0, 2)
+        out["taiexChg"] = round(c0 - c1, 2)
+        out["taiexChgPct"] = round(((c0 / c1) - 1.0) * 100.0, 2) if c1 > 0 else 0.0
+        if len(s_twii) >= 20:
+            ma20 = float(s_twii.tail(20).mean())
+            if ma20 > 0:
+                out["taiexBias20"] = round(((c0 / ma20) - 1.0) * 100.0, 2)
+        if len(s_twii) >= 60:
+            ma60 = float(s_twii.tail(60).mean())
+            if ma60 > 0:
+                out["taiexBias60"] = round(((c0 / ma60) - 1.0) * 100.0, 2)
+
+    ms = fetch_twse_total_margin_summary(latest_market_date)
+    if ms:
+        out.update(ms)
+
+    print(
+        f"🌡️ 市場溫度計宏觀: VIX={out['vix']} | VIX3M={out['vix3m']} | 期限比={out['vixTermRatio']} | "
+        f"加權={out['taiex']} (20MA乖離 {out['taiexBias20']}%) | 融資增減={out['twseMarginChgYi']}億"
+    )
+    return out
+
+
 def main():
     now_tw = datetime.now(TW_TZ)
     print("=" * 76)
-    print(f"🚀 開始更新台股布林 × 動能節奏 × 權證大單 × 板塊資金流 v4.1 ({now_tw.strftime('%Y-%m-%d %H:%M:%S CST')})")
+    print(f"🚀 開始更新台股布林 × 動能節奏 × 權證大單 × 板塊資金流 v4.6 ({now_tw.strftime('%Y-%m-%d %H:%M:%S CST')})")
     print("=" * 76)
 
     liquid_stocks, market_dates, warrant_map = fetch_liquid_stocks_and_warrants(
@@ -1506,6 +1625,10 @@ def main():
         "sector": build_sector_capital_flows(output_stocks, group_field="sector", replay_days=5),
         "theme": build_sector_capital_flows(output_stocks, group_field="theme", replay_days=5),
     }
+    market_macro = fetch_market_thermometer_macro(
+        latest_market_date=latest_market_date,
+        prev_macro=existing.get("meta", {}).get("marketMacro"),
+    )
 
     payload = {
         "meta": {
@@ -1518,8 +1641,9 @@ def main():
             "marginCount": len(margin_map),
             "warrantUnderlyingCount": len(warrant_map),
             "marketWeather": market_weather,
+            "marketMacro": market_macro,
             "sectorFlows": sector_flows,
-            "source": "TWSE/TPEx 官方收盤/融資/權證大單 + FinMind (月週日/法人避險) + yfinance (分K) + 板塊資金泡泡",
+            "source": "TWSE/TPEx 官方收盤/融資/權證大單 + FinMind (月週日/法人避險) + yfinance (分K/VIX/加權) + 市場溫度計",
             "finmindRequests": client.request_count,
             "reusedDailyCache": can_reuse_daily,
         },
@@ -1531,7 +1655,7 @@ def main():
 
     size_kb = os.path.getsize(CONFIG["OUTPUT_FILE"]) / 1024.0
     print("=" * 76)
-    print(f"✅ 已產出 {CONFIG['OUTPUT_FILE']} v4.1 ({size_kb:.1f} KB, 共 {len(output_stocks)} 檔真實台股)")
+    print(f"✅ 已產出 {CONFIG['OUTPUT_FILE']} v4.6 ({size_kb:.1f} KB, 共 {len(output_stocks)} 檔真實台股)")
     print("=" * 76)
 
 
