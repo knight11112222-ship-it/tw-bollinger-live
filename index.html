@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-<title>台股布林 × 動能節奏 × 權證雷達 v3.1</title>
+<title>台股布林 × 動能籌碼評分 × 板塊泡泡選股 v4.1</title>
 <style>
   :root {
     --bg: #121212;
@@ -132,6 +132,135 @@
   .notice-box.show { display: block; }
   .notice-actions { margin-top: 8px; display: flex; gap: 8px; flex-wrap: wrap; }
 
+
+
+  /* Multi-Dimensional Screener Bar (動能分 × 籌碼分 × 泡泡球族群選股) */
+  .screener-panel {
+    margin: 0 14px 11px;
+    background: #17171c;
+    border: 1px solid #2b2b36;
+    border-radius: 13px;
+    overflow: hidden;
+  }
+  .scr-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 9px 12px;
+    cursor: pointer;
+    user-select: none;
+    background: rgba(255, 255, 255, 0.02);
+  }
+  .scr-head:hover { background: rgba(255, 255, 255, 0.04); }
+  .scr-title {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 12.5px;
+    font-weight: 700;
+    color: #f3f4f6;
+  }
+  .scr-body {
+    padding: 9px 12px 11px;
+    border-top: 1px solid #25252f;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .scr-body.collapsed { display: none; }
+  .scr-row {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+  }
+  .scr-lbl {
+    font-size: 11px;
+    color: var(--text-sub);
+    font-weight: 600;
+    min-width: 56px;
+    flex-shrink: 0;
+  }
+  .scr-pill {
+    border: 1px solid #30303b;
+    background: #202028;
+    color: #d1d5db;
+    padding: 4px 8.5px;
+    border-radius: 999px;
+    font-size: 11px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: all 0.14s;
+  }
+  .scr-pill:hover { border-color: #525263; color: #fff; }
+  .scr-pill.active {
+    background: rgba(245, 184, 46, 0.20);
+    border-color: var(--gold);
+    color: var(--gold);
+  }
+  .scr-pill.active-orange {
+    background: rgba(251, 146, 60, 0.22);
+    border-color: #fb923c;
+    color: #fdba74;
+  }
+  .scr-pill.active-green {
+    background: rgba(16, 185, 129, 0.20);
+    border-color: #10b981;
+    color: #34d399;
+  }
+  .scr-select {
+    flex: 1;
+    min-width: 170px;
+    max-width: 280px;
+    background: #202028;
+    color: #f3f4f6;
+    border: 1px solid #343440;
+    border-radius: 8px;
+    padding: 5px 8px;
+    font-size: 11.5px;
+    outline: none;
+    cursor: pointer;
+  }
+  .scr-select:focus { border-color: var(--gold); }
+
+  /* Card 4-Dimension Mini Score Strip */
+  .card-subscores {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 4px;
+    margin: 3px 0 6px;
+    padding: 4px 5px;
+    background: #141418;
+    border: 1px solid #24242d;
+    border-radius: 8px;
+    font-size: 10px;
+    font-family: ui-monospace, monospace;
+    text-align: center;
+  }
+  .cs-hi { color: #fcd34d; font-weight: 800; }
+  .cs-mid { color: #34d399; font-weight: 700; }
+  .cs-low { color: #9ca3af; font-weight: 600; }
+  .cs-bad { color: #f87171; font-weight: 700; }
+
+  /* 4-Dimension Primary Score Grid in Detail Modal */
+  .dim4-grid {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    gap: 8px;
+    margin-bottom: 10px;
+  }
+  @media (min-width: 640px) { .dim4-grid { grid-template-columns: repeat(4, 1fr); } }
+  .dim4-card {
+    background: #121216;
+    border: 1px solid #272732;
+    border-radius: 10px;
+    padding: 8px 10px;
+  }
+  .dim4-top { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 4px; }
+  .dim4-lbl { font-size: 11px; color: #d1d5db; font-weight: 700; }
+  .dim4-wt { font-size: 10px; color: var(--text-muted); }
+  .dim4-val { font-size: 19px; font-weight: 800; font-family: ui-monospace, monospace; }
 
   /* Pinned Strong Momentum Dedicated Box (強勢動能集中一格) */
   .strong-mom-box {
@@ -447,6 +576,117 @@
     background: var(--bg-card); border: 1px dashed #32323c; border-radius: var(--radius); color: var(--text-sub);
   }
 
+
+  /* Sector 4-Quadrant Capital Flow Bubble Chart (v4) */
+  .quad-kpi-row {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 7px;
+  }
+  .quad-kpi {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: 11px;
+    padding: 8px 6px;
+    text-align: center;
+    cursor: pointer;
+    transition: all 0.15s;
+  }
+  .quad-kpi:hover { background: var(--bg-card-hover); }
+  .quad-kpi.active { border-color: var(--gold); box-shadow: 0 0 0 1px rgba(245, 184, 46, 0.35); }
+  .quad-kpi-lbl { font-size: 11px; color: var(--text-sub); font-weight: 600; }
+  .quad-kpi-val { font-size: 20px; font-weight: 800; font-family: ui-monospace, monospace; margin-top: 2px; }
+  .q-rising { color: #f87171; }
+  .q-rotating { color: #facc15; }
+  .q-watching { color: #cbd5e1; }
+  .q-ebbing { color: #34d399; }
+
+  .bubble-toolbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  .pill-switch {
+    display: inline-flex;
+    background: #17171c;
+    border: 1px solid #2b2b34;
+    border-radius: 999px;
+    padding: 3px;
+    gap: 2px;
+  }
+  .pill-sw-btn {
+    border: none;
+    background: transparent;
+    color: #9ca3af;
+    padding: 5px 10px;
+    border-radius: 999px;
+    font-size: 11.5px;
+    font-weight: 700;
+    cursor: pointer;
+    transition: all 0.15s;
+  }
+  .pill-sw-btn.active {
+    background: #2b2b35;
+    color: #fff;
+  }
+  .pill-sw-btn.gold-active.active {
+    background: var(--gold);
+    color: #121212;
+  }
+
+  .bubble-stage {
+    position: relative;
+    width: 100%;
+    height: 410px;
+    background: radial-gradient(circle at 50% 50%, #17171d 0%, #101014 100%);
+    border: 1px solid #2a2a34;
+    border-radius: 14px;
+    overflow: hidden;
+  }
+  @media (min-width: 760px) { .bubble-stage { height: 470px; } }
+  #sectorBubbleCanvas { width: 100%; height: 100%; display: block; cursor: pointer; touch-action: manipulation; }
+
+  .bubble-date-pill {
+    position: absolute;
+    top: 9px;
+    left: 10px;
+    background: rgba(18, 18, 22, 0.88);
+    border: 1px solid #30303b;
+    border-radius: 99px;
+    padding: 3px 9px;
+    font-size: 11px;
+    font-family: ui-monospace, monospace;
+    color: #e5e7eb;
+    pointer-events: none;
+  }
+  .bubble-tip {
+    position: absolute;
+    display: none;
+    pointer-events: none;
+    z-index: 15;
+    background: rgba(18, 18, 24, 0.96);
+    border: 1px solid #3f3f4d;
+    border-radius: 10px;
+    padding: 8px 10px;
+    font-size: 11.5px;
+    min-width: 195px;
+    max-width: 245px;
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+  }
+  .sector-row-item {
+    display: grid;
+    grid-template-columns: 1.25fr 0.72fr 0.72fr 0.72fr;
+    align-items: center;
+    gap: 6px;
+    padding: 9px 10px;
+    border-bottom: 1px solid #23232c;
+    cursor: pointer;
+  }
+  .sector-row-item:hover { background: #23232b; }
+  .sector-row-item.selected { background: rgba(245, 184, 46, 0.12); }
+
   /* Bottom Fixed Nav */
   .bottom-nav {
     position: fixed; left: 0; right: 0; bottom: 0; z-index: 50; height: var(--nav-h);
@@ -604,14 +844,16 @@
       <span id="countLabel">0 檔</span>
       <select class="sort-select" id="sortSelect">
         <option value="score">排序：100分綜合評分</option>
-        <option value="momDaily">排序：日動能由高到低</option>
+        <option value="momScore">排序：動能評分 (0-100)</option>
+        <option value="chipScore">排序：籌碼評分 (0-100)</option>
+        <option value="techScore">排序：布林格局分 (0-100)</option>
+        <option value="sectorScore">排序：板塊漲潮優先</option>
+        <option value="momDaily">排序：日動能原值</option>
         <option value="momDelta">排序：動能單日跳升</option>
-        <option value="momWeekly">排序：週動能由高到低</option>
         <option value="pb">排序：最貼下軌 %b</option>
         <option value="warrant">排序：權證成交額</option>
         <option value="hedge">排序：自營避險買超</option>
         <option value="valYi">排序：成交值由高到低</option>
-        <option value="marginDec">排序：融資大減優先</option>
       </select>
     </div>
   </div>
@@ -639,13 +881,13 @@
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 17l6-6 4 4 8-8"/><path d="M14 7h7v7"/></svg>
       <span>動能</span>
     </button>
+    <button class="nav-item" data-nav="sector">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="9" cy="9" r="4.5"/><circle cx="16.5" cy="15.5" r="3.5"/><circle cx="17" cy="7" r="2.2"/></svg>
+      <span>板塊</span>
+    </button>
     <button class="nav-item" data-nav="warrant">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
       <span>權證</span>
-    </button>
-    <button class="nav-item" data-nav="rank">
-      <svg viewBox="0 0 24 24" fill="currentColor"><rect x="4" y="12" width="4" height="8" rx="1"/><rect x="10" y="6" width="4" height="14" rx="1"/><rect x="16" y="10" width="4" height="10" rx="1"/></svg>
-      <span>排行</span>
     </button>
     <button class="nav-item" data-nav="fav">
       <svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/></svg>
@@ -700,9 +942,10 @@
 
       <div class="info-card" style="padding:11px;">
         <h3>
-          <span>🏆 100 分制「布林 × 動能 × 籌碼」評分拆解</span>
+          <span>🏆 100 分制四大評分（布林30% · 動能30% · 籌碼30% · 板塊10%）</span>
           <span id="dPenaltyWrap"></span>
         </h3>
+        <div class="dim4-grid" id="dDim4Grid"></div>
         <div class="score-breakdown" id="dScoreBars"></div>
         <div style="font-size:11.5px;color:#d1d5db;line-height:1.55;" id="dActionHint"></div>
       </div>
@@ -876,7 +1119,20 @@
   } catch (_) {}
 
   const cfg = {
-    nav: "hot",           // hot | momentum | warrant | rank | fav | events
+    nav: "hot",           // hot | momentum | sector | warrant | fav | events
+    eventsSubTab: "events", // events | rank
+    // Sector 4-Quadrant Bubble Chart sub-state (v4)
+    secGroup: "theme",    // theme | sector | fav
+    secFlow: "inst",      // inst | vol
+    secQuad: "all",       // all | rising | rotating | watching | ebbing
+    secSelected: null,    // selected bubble name (or stock id in fav mode)
+    secReplayIdx: -1,     // -1 means latest date
+    // Multi-Dimensional Screener Filters (v4.1: 泡泡球象限/族群 + 動能分 + 籌碼分)
+    fltPanelOpen: true,
+    fltQuad: "all",       // all | inflow | rising | rotating | watching | ebbing
+    fltTheme: "all",      // all | specific theme name
+    fltMinMomScore: 0,    // 0 | 60 | 70 | 80
+    fltMinChipScore: 0,   // 0 | 60 | 70 | 80
     chip: "sa_high",      // sa_high | mom_new | buy_a | buy_b | buy_c | warrant_hot | margin_dec | both_buy | pool
     sort: "score",
     sortReverse: false,
@@ -915,6 +1171,8 @@
 
   let hoverIdx = -1;
   let chartCache = null;
+  let bubbleLayoutCache = [];
+  let bubbleReplayTimer = null;
 
   function saveFavs() {
     try { localStorage.setItem("tw_bb_favs_v2", JSON.stringify(Array.from(FAVORITES))); } catch (_) {}
@@ -1024,6 +1282,126 @@
     });
   }
 
+  const HOT_THEME_MAP_JS = {
+    "2408":"記憶體/模組","2344":"記憶體/模組","2337":"記憶體/模組","8299":"記憶體/模組","3260":"記憶體/模組","4967":"記憶體/模組","5289":"記憶體/模組","8271":"記憶體/模組","3006":"記憶體/模組","8150":"記憶體/模組","6239":"記憶體/模組","5457":"PCB/CCL載板","8099":"軟體/資服AI","6214":"軟體/資服AI","3029":"軟體/資服AI",
+    "2382":"AI伺服器/散熱","3231":"AI伺服器/散熱","6669":"AI伺服器/散熱","2356":"AI伺服器/散熱","2317":"AI伺服器/散熱","2376":"AI伺服器/散熱","3017":"AI伺服器/散熱","3324":"AI伺服器/散熱","2421":"AI伺服器/散熱","3653":"AI伺服器/散熱","2059":"AI伺服器/散熱","8210":"AI伺服器/散熱","2308":"AI伺服器/散熱","2301":"AI伺服器/散熱","6805":"AI伺服器/散熱",
+    "2383":"PCB/CCL載板","6274":"PCB/CCL載板","6213":"PCB/CCL載板","2368":"PCB/CCL載板","3037":"PCB/CCL載板","8046":"PCB/CCL載板","3189":"PCB/CCL載板","2313":"PCB/CCL載板","2316":"PCB/CCL載板","4958":"PCB/CCL載板","3044":"PCB/CCL載板","1815":"PCB/CCL載板","5349":"PCB/CCL載板","6191":"PCB/CCL載板","5469":"PCB/CCL載板","8358":"PCB/CCL載板",
+    "2345":"網通/高速光模組","6442":"網通/高速光模組","3363":"網通/高速光模組","3163":"網通/高速光模組","4979":"網通/高速光模組","4908":"網通/高速光模組","3081":"網通/高速光模組","6451":"網通/高速光模組","3450":"網通/高速光模組","3105":"網通/高速光模組","2455":"網通/高速光模組","8086":"網通/高速光模組","3491":"網通/高速光模組","5388":"網通/高速光模組","6285":"網通/高速光模組","2332":"網通/高速光模組",
+    "2330":"半導體/IC設計","2454":"半導體/IC設計","3661":"半導體/IC設計","3443":"半導體/IC設計","3034":"半導體/IC設計","2379":"半導體/IC設計","3529":"半導體/IC設計","5269":"半導體/IC設計","2303":"半導體/IC設計","3711":"半導體/IC設計","2449":"半導體/IC設計","3131":"半導體/IC設計","3583":"半導體/IC設計","6187":"半導體/IC設計","2404":"半導體/IC設計","6139":"半導體/IC設計","3680":"半導體/IC設計","6640":"半導體/IC設計",
+    "1519":"重電/儲能系統","1513":"重電/儲能系統","1503":"重電/儲能系統","1514":"重電/儲能系統","1609":"重電/儲能系統","1605":"重電/儲能系統","6806":"重電/儲能系統","6781":"重電/儲能系統","3211":"重電/儲能系統",
+    "2603":"航運/航空","2609":"航運/航空","2615":"航運/航空","2618":"航運/航空","2610":"航運/航空","2606":"航運/航空","2637":"航運/航空",
+    "4916":"軍工/精密機構件","2634":"軍工/精密機構件","8033":"軍工/精密機構件","2208":"軍工/精密機構件","2049":"軍工/精密機構件","2359":"軍工/精密機構件","4562":"軍工/精密機構件","4576":"軍工/精密機構件","1590":"軍工/精密機構件","2354":"軍工/精密機構件","3019":"軍工/精密機構件","2374":"軍工/精密機構件"
+  };
+
+  function resolveThemeJs(sid, sector) {
+    if (HOT_THEME_MAP_JS[sid]) return HOT_THEME_MAP_JS[sid];
+    const s = String(sector || "");
+    if (s.includes("半導體")) return "半導體/IC設計";
+    if (s.includes("通信") || s.includes("網路")) return "網通/高速光模組";
+    if (s.includes("電腦") || s.includes("週邊")) return "AI伺服器/散熱";
+    if (s.includes("零組件")) return "PCB/CCL載板";
+    if (s.includes("光電")) return "光電/面板光學";
+    if (s.includes("航運")) return "航運/航空";
+    if (s.includes("電機") || s.includes("電器") || s.includes("綠能")) return "重電/儲能系統";
+    if (s.includes("金融") || s.includes("保險")) return "金融保險";
+    if (s.includes("生技") || s.includes("醫療")) return "生技醫療";
+    if (s.includes("塑膠") || s.includes("化學")) return "石化/特用化學";
+    if (s.includes("鋼鐵") || s.includes("建材") || s.includes("營造") || s.includes("水泥")) return "鋼鐵/營建傳產";
+    if (s.includes("資訊服務") || s.includes("數位")) return "軟體/資服AI";
+    return (s && s !== "上市" && s !== "上櫃") ? s : "其他熱門族群";
+  }
+
+  function classifyQuadJs(x, y) {
+    if (x > 0 && y >= 0) return "rising";
+    if (x > 0 && y < 0) return "rotating";
+    if (x <= 0 && y >= 0) return "watching";
+    return "ebbing";
+  }
+
+  function computeSectorFlowsJs(stocks, groupField) {
+    const allDatesSet = new Set();
+    const entries = [];
+    stocks.forEach(st => {
+      const bars = st.bars.D || [];
+      const inst = st.instDaily || [];
+      if (bars.length < 6) return;
+      const grp = (groupField === "fav") ? `${st.id} ${st.name}` : (st[groupField] || "其他");
+      const dmap = new Map();
+      const nB = bars.length, nI = inst.length;
+      const startI = Math.max(1, nB - 26);
+      for (let i = startI; i < nB; i++) {
+        const dt = fmtDate(bars[i].ts, "D");
+        const c = bars[i].close, p = bars[i - 1].close;
+        const pct = p > 0 ? ((c / p) - 1) * 100 : 0;
+        const tvYi = (bars[i].volume * 1000 * c) / 1e8;
+        const vFlow = tvYi * Math.max(-1, Math.min(1, pct / 3));
+        const iLots = (nI === nB && inst[i]) ? inst[i].total : 0;
+        const iFlow = (iLots * 1000 * c) / 1e8;
+        dmap.set(dt, [iFlow, vFlow, tvYi, pct]);
+        allDatesSet.add(dt);
+      }
+      if (dmap.size) entries.push({ grp, sid: st.id, name: st.name, valYi: st.valYi, dmap });
+    });
+
+    const sortedDates = Array.from(allDatesSet).sort();
+    if (sortedDates.length < 2) return { dates: [], snapshots: {} };
+    const targetDates = sortedDates.slice(-Math.min(5, sortedDates.length));
+
+    const groups = new Map();
+    entries.forEach(e => {
+      if (!groups.has(e.grp)) groups.set(e.grp, []);
+      groups.get(e.grp).push(e);
+    });
+
+    const snapshots = {};
+    targetDates.forEach(snapDt => {
+      const idx = sortedDates.indexOf(snapDt);
+      const win20 = sortedDates.slice(Math.max(0, idx - 19), idx + 1);
+      const k5 = Math.min(5, win20.length);
+      const bubbles = [];
+
+      groups.forEach((members, grp) => {
+        const instArr = [], volArr = [];
+        win20.forEach(d => {
+          let si = 0, sv = 0;
+          members.forEach(m => { const rec = m.dmap.get(d); if (rec) { si += rec[0]; sv += rec[1]; } });
+          instArr.push(si); volArr.push(sv);
+        });
+        const ix = instArr.slice(-k5).reduce((a, b) => a + b, 0);
+        const i1d = instArr[instArr.length - 1] || 0;
+        const iAvg = instArr.reduce((a, b) => a + b, 0) / Math.max(1, instArr.length);
+        const iy = i1d - iAvg;
+
+        const vx = volArr.slice(-k5).reduce((a, b) => a + b, 0);
+        const v1d = volArr[volArr.length - 1] || 0;
+        const vAvg = volArr.reduce((a, b) => a + b, 0) / Math.max(1, volArr.length);
+        const vy = v1d - vAvg;
+
+        let tv = 0, up = 0, tot = 0, pctSum = 0;
+        members.forEach(m => {
+          const rec = m.dmap.get(snapDt);
+          if (rec) { tv += rec[2]; pctSum += rec[3]; tot++; if (rec[3] > 0) up++; }
+        });
+        if (!tot) return;
+        const top = members.slice().sort((a, b) => b.valYi - a.valYi).slice(0, 3).map(m => m.name);
+        bubbles.push({
+          name: grp,
+          stockId: groupField === "fav" ? members[0].sid : null,
+          cnt: members.length,
+          tvYi: +tv.toFixed(1),
+          avgPct: +(pctSum / tot).toFixed(2),
+          upRatio: Math.round((up / tot) * 100),
+          ix: +ix.toFixed(2), iy: +iy.toFixed(2), i1d: +i1d.toFixed(2), iq: classifyQuadJs(ix, iy),
+          vx: +vx.toFixed(2), vy: +vy.toFixed(2), v1d: +v1d.toFixed(2), vq: classifyQuadJs(vx, vy),
+          top
+        });
+      });
+      bubbles.sort((a, b) => b.tvYi - a.tvYi);
+      snapshots[snapDt] = bubbles.slice(0, 18);
+    });
+    return { dates: targetDates, snapshots };
+  }
+
   function ingestPayload(payload) {
     RAW_META = payload.meta || {};
     ALL_STOCKS = (payload.stocks || []).map(st => {
@@ -1050,10 +1428,10 @@
       const inst5dYi = Number(st.inst5dYi) || 0;
       const hedge1dLots = st.hedge1dLots != null ? Number(st.hedge1dLots) : lastInst.hedge;
 
-      const momDaily = rawMom.daily != null ? Number(rawMom.daily) : (dSeries.length ? +dSeries[dSeries.length - 1].toFixed(1) : 0);
-      const momDailyDelta = rawMom.dailyDelta != null ? Number(rawMom.dailyDelta) : (dSeries.length >= 2 ? +(dSeries[dSeries.length - 1] - dSeries[dSeries.length - 2]).toFixed(2) : 0);
-      const momWeekly = rawMom.weekly != null ? Number(rawMom.weekly) : (wSeries.length ? +wSeries[wSeries.length - 1].toFixed(1) : 0);
-      const momWeeklyDelta = rawMom.weeklyDelta != null ? Number(rawMom.weeklyDelta) : (wSeries.length >= 2 ? +(wSeries[wSeries.length - 1] - wSeries[wSeries.length - 2]).toFixed(2) : 0);
+      const momDaily = dSeries.length ? +dSeries[dSeries.length - 1].toFixed(1) : (rawMom.daily != null ? Number(rawMom.daily) : 0);
+      const momDailyDelta = dSeries.length >= 2 ? +(dSeries[dSeries.length - 1] - dSeries[dSeries.length - 2]).toFixed(2) : (rawMom.dailyDelta != null ? Number(rawMom.dailyDelta) : 0);
+      const momWeekly = wSeries.length ? +wSeries[wSeries.length - 1].toFixed(1) : (rawMom.weekly != null ? Number(rawMom.weekly) : 0);
+      const momWeeklyDelta = wSeries.length >= 2 ? +(wSeries[wSeries.length - 1] - wSeries[wSeries.length - 2]).toFixed(2) : (rawMom.weeklyDelta != null ? Number(rawMom.weeklyDelta) : 0);
 
       let momInst = rawMom.inst;
       if (momInst == null) {
@@ -1071,6 +1449,7 @@
         name: String(st.name || ""),
         market: String(st.market || "twse"),
         sector: String(st.sector || ""),
+        theme: String(st.theme || resolveThemeJs(String(st.id || ""), String(st.sector || ""))),
         valYi,
         price: Number(st.price) || 0,
         prevClose: Number(st.prevClose) || Number(st.price) || 0,
@@ -1124,6 +1503,12 @@
     if (!RAW_META.marketWeather || !RAW_META.marketWeather.length) {
       RAW_META.marketWeather = buildFallbackWeather(ALL_STOCKS);
     }
+    if (!RAW_META.sectorFlows || !RAW_META.sectorFlows.theme || !RAW_META.sectorFlows.theme.dates || !RAW_META.sectorFlows.theme.dates.length) {
+      RAW_META.sectorFlows = {
+        sector: computeSectorFlowsJs(ALL_STOCKS, "sector"),
+        theme: computeSectorFlowsJs(ALL_STOCKS, "theme")
+      };
+    }
 
     document.getElementById("headerDot").className = "status-dot live";
     const badge = document.getElementById("modeBadge");
@@ -1133,10 +1518,10 @@
     badge.innerHTML = `<span>● 真實報價(${verTxt}) ${dtTxt}</span>`;
 
     const nb = document.getElementById("noticeBox");
-    if ((RAW_META.schemaVersion || 1) < 3) {
+    if ((RAW_META.schemaVersion || 1) < 4) {
       nb.innerHTML = `
-        <strong>已自動啟用前端動能計算，目前 <code>data.json</code> 為 ${verTxt}</strong><br/>
-        覆蓋新版 <code>update_data.py</code> 並到 GitHub <strong>Actions → Run workflow</strong> 跑一次，即可補齊<strong>官方收盤價校正</strong>與<strong>前 3 大熱門權證大單合約明細</strong>。
+        <strong>已自動啟用前端板塊泡泡與動能計算（目前 <code>data.json</code> 為 ${verTxt}）</strong><br/>
+        覆蓋新版 <code>update_data.py</code> 並到 GitHub <strong>Actions → Run workflow</strong> 跑一次，即可同步補齊<strong>官方獨立權證大單</strong>與預算板塊資金軌跡。
       `;
       nb.classList.add("show");
     } else {
@@ -1267,7 +1652,19 @@
     return { pass: bigOk && chanUp && (inPb || wick) && volOk, pb: +k0.pb.toFixed(3) };
   }
 
+  function getLatestThemeBubbleMap() {
+    const map = new Map();
+    const sf = RAW_META && RAW_META.sectorFlows && RAW_META.sectorFlows.theme;
+    if (!sf || !sf.dates || !sf.dates.length) return map;
+    const latestDt = sf.dates[sf.dates.length - 1];
+    const list = (sf.snapshots && sf.snapshots[latestDt]) || [];
+    list.forEach(b => map.set(b.name, b));
+    return map;
+  }
+
   function evaluateAll() {
+    const themeBubbleMap = getLatestThemeBubbleMap();
+
     EVALUATED = ALL_STOCKS.map(st => {
       const bbM = calcBB(st.bars.M, cfg.bbLen, cfg.bbStd);
       const bbW = calcBB(st.bars.W, cfg.bbLen, cfg.bbStd);
@@ -1288,8 +1685,9 @@
       const chgPct = st.prevClose > 0 ? +(((st.price - st.prevClose) / st.prevClose) * 100).toFixed(2) : 0;
       const dBias = (dSt.valid && dSt.mid) ? +(((st.price / dSt.mid) - 1) * 100).toFixed(2) : null;
       const wBias = (wSt.valid && wSt.mid) ? +(((st.price / wSt.mid) - 1) * 100).toFixed(2) : null;
+      const above8MA = !!(d0 && d0.ma8 != null && st.price >= d0.ma8);
 
-      // Dynamic streak recalculation based on user's cfg.momMin slider!
+      // Dynamic streak recalculation based on user's cfg.momMin slider
       let strongStreak = 0, weakStreak = 0;
       const ds = st.dMomSeries || [];
       if (ds.length) {
@@ -1302,16 +1700,16 @@
 
       const passMoney = st.valYi >= cfg.minMoney;
       const passBias15 = !cfg.chkBias15 || (dBias != null && Math.abs(dBias) <= 15);
-      const pass8MA = !cfg.chkAbove8MA || (d0 && d0.ma8 != null && st.price >= d0.ma8);
+      const pass8MA = !cfg.chkAbove8MA || above8MA;
       const baseOk = passMoney && passBias15 && pass8MA;
 
       const r30 = evalIntradayPullback(st, dSt, st.bars["30m"], bb30);
       const r60 = evalIntradayPullback(st, dSt, st.bars["60m"], bb60);
 
-      // 4 Buy Points (A: 開口點火, B: 順大回測, C: 區間低接, D: 動能新點火[華通/楠梓電/事欣科])
+      // 4 Buy Points (A: 開口點火, B: 順大回測, C: 區間低接, D: 動能新點火)
       const bigTrendBull = (!wSt.valid || wSt.aboveMid) && (!mSt.valid || mSt.aboveMid);
-      const dailyBreakout = dSt.valid && dSt.aboveMid && dSt.opening && (dBias != null && dBias <= 15) && (dSt.pb >= 0.55);
-      const buyA = baseOk && bigTrendBull && dailyBreakout && (st.inst5dYi > 0 || st.hedge1dLots > 0 || st.warrant.callRatio >= 70);
+      const dailyBreakout = dSt.valid && dSt.aboveMid && dSt.opening && (dBias != null && dBias <= 18) && (dSt.pb >= 0.52);
+      const buyA = baseOk && bigTrendBull && dailyBreakout && (st.inst5dYi > 0 || st.hedge1dLots > 0 || st.warrant.callRatio >= 70 || st.momentum.daily >= cfg.momMin);
       const buyB = baseOk && (r30.pass || r60.pass);
 
       let buyC = false;
@@ -1323,129 +1721,190 @@
         buyC = baseOk && wOk && (inPb || wick) && volOk;
       }
 
-      // Buy D: 動能新點火（日動能達門檻 + 單日暴衝 >= Delta 或 首日「新」上榜 + 站上日中軌 + 長線偏多/近週中軌挑戰）
-      const momFresh = st.momentum.daily >= cfg.momMin && (strongStreak === 1 || st.momentum.dailyDelta >= cfg.momDeltaMin);
+      const momStrong = st.momentum.daily >= cfg.momMin;
+      const momFresh = momStrong && (strongStreak === 1 || st.momentum.dailyDelta >= cfg.momDeltaMin);
       const nearWeekOk = !wSt.valid || wSt.aboveMid || (cfg.chkNearWeekGrace && wBias != null && wBias >= -3.0 && (!mSt.valid || mSt.aboveMid));
-      const buyD = baseOk && momFresh && dSt.valid && dSt.aboveMid && nearWeekOk && (dBias == null || dBias <= 18);
+      const buyD = baseOk && momFresh && dSt.valid && dSt.aboveMid && nearWeekOk && (dBias == null || dBias <= 20);
 
       // ======================================================================
-      // 100-Point Scoring Model v3:
-      // 月線(12) + 週線(13) + 布林與動能買點(25) + 法人(20) + 融資(15) + 權證避險(15) = 100
+      // v4.1 Unified 4-Dimension Scoring Engine (All Sub-Scores 0–100)
+      // 總分 = 布林格局分(30%) + 動能評分(30%) + 籌碼評分(30%) + 板塊泡泡分(10%)
       // ======================================================================
-      // 1. Monthly BB (12 pts)
+
+      // --- Dimension 1: 布林多週期格局分 techScore (0–100) ---
       let scM = 0, noteM = "月線不足(中性)";
       if (mSt.valid) {
-        if (mSt.aboveMid) scM += 8;
-        if (mSt.midUp) scM += 2;
-        if (mSt.opening && mSt.aboveMid) scM += 2;
-        else if (mSt.aboveMid && mSt.dnUp) scM += 1;
+        if (mSt.aboveMid) scM += 20;
+        if (mSt.midUp) scM += 5;
+        if (mSt.opening && mSt.aboveMid) scM += 3;
+        else if (mSt.aboveMid && mSt.dnUp) scM += 2;
         noteM = mSt.aboveMid ? `站上月中軌 · ${mSt.label}` : `低於月中軌 · ${mSt.label}`;
-      } else { scM = 7; }
+      } else { scM = 16; }
 
-      // 2. Weekly BB (13 pts)
       let scW = 0, noteW = "週線不足";
       if (wSt.valid) {
-        if (wSt.aboveMid) scW += 7;
-        else if (cfg.chkNearWeekGrace && wBias != null && wBias >= -3.0 && momFresh) scW += 5; // 像事欣科逼近週中軌
-        if (wSt.midUp) scW += 3;
-        if (wSt.aboveMid && (wSt.opening || (wSt.pb >= 0.38 && wSt.pb <= 0.72))) scW += 3;
-        else if (wSt.dnUp) scW += 1;
+        if (wSt.aboveMid) scW += 20;
+        else if (cfg.chkNearWeekGrace && wBias != null && wBias >= -3.0 && momStrong) scW += 14;
+        if (wSt.midUp) scW += 6;
+        if (wSt.aboveMid && (wSt.opening || (wSt.pb >= 0.35 && wSt.pb <= 0.78))) scW += 6;
+        else if (wSt.dnUp) scW += 3;
         noteW = wSt.aboveMid ? `站上週中軌 · ${wSt.label}` : (wBias != null && wBias >= -3.0 ? `挑戰週中軌 (${wBias}%)` : `破週中軌 · ${wSt.label}`);
-      }
+      } else { scW = 16; }
 
-      // 3. Bollinger Buy Point + Momentum Rhythm (25 pts)
-      let scTM = 0, noteTM = "觀察整理";
-      const overheated = (!buyA && !buyD) && ((dSt.valid && dSt.pb > 0.92) || (dBias != null && dBias > 18));
-      // Base technical pattern (max 14)
-      let patPts = 4;
-      if (buyA) { patPts = 14; noteTM = "🔥 趨勢開口點火"; }
-      else if (buyB) { patPts = 14; noteTM = r30.pass ? "🛡 30分上揚回測" : "🛡 60分上揚回測"; }
-      else if (buyD) { patPts = 13; noteTM = `🚀 動能新點火 (+${st.momentum.dailyDelta.toFixed(1)})`; }
-      else if (buyC) { patPts = 13; noteTM = "💎 週多日線低接"; }
-      else if (overheated) { patPts = 4; noteTM = "⚡ 乖離偏高防追"; }
-      else if (dSt.valid && dSt.aboveMid) { patPts = dSt.midUp ? 9 : 7; noteTM = `日中軌上 (%b ${dSt.pb.toFixed(2)})`; }
-      else { patPts = (dSt.valid && dSt.pb <= 0.20) ? 5 : 3; noteTM = dSt.valid ? `日中軌下 (%b ${dSt.pb.toFixed(2)})` : "資料不足"; }
+      // 日/分K布林型態 (max 40) — 修正強勢連漲股誤扣，僅在「高乖離＋動能轉弱」才判過熱
+      const overheated = (dBias != null && dBias > 22) && (st.momentum.dailyDelta < -1.0 || chgPct < 0);
+      let scD = 12, noteD = "觀察整理";
+      if (buyA && buyD) { scD = 40; noteD = "🚀 開口×動能雙共振"; }
+      else if (buyA) { scD = 38; noteD = "🔥 趨勢開口點火"; }
+      else if (buyB) { scD = 38; noteD = r30.pass ? "🛡 30分上揚回測" : "🛡 60分上揚回測"; }
+      else if (buyD) { scD = 36; noteD = `🚀 動能新點火 (+${st.momentum.dailyDelta.toFixed(1)})`; }
+      else if (buyC) { scD = 36; noteD = "💎 週多日線低接"; }
+      else if (overheated) { scD = 18; noteD = `⚡ 高乖離轉弱 (+${dBias}%)`; }
+      else if (dSt.valid && dSt.aboveMid && momStrong) { scD = 34; noteD = `強勢多頭推進 (%b ${dSt.pb.toFixed(2)})`; }
+      else if (dSt.valid && dSt.aboveMid) { scD = dSt.midUp ? 27 : 22; noteD = `日中軌上 (%b ${dSt.pb.toFixed(2)})`; }
+      else { scD = (dSt.valid && dSt.pb <= 0.20) ? 14 : 9; noteD = dSt.valid ? `日中軌下 (%b ${dSt.pb.toFixed(2)})` : "資料不足"; }
 
-      // Momentum acceleration bonus (max 11)
-      let momPts = 0;
-      if (st.momentum.daily >= cfg.momMin) momPts += 5;
-      else if (st.momentum.daily >= 3.0) momPts += 3;
-      else if (st.momentum.daily > 0) momPts += 1;
-      if (st.momentum.dailyDelta >= cfg.momDeltaMin) momPts += 3;
-      else if (st.momentum.dailyDelta > 0) momPts += 1;
-      if (st.momentum.weekly >= 4.0) momPts += 3;
-      else if (st.momentum.weekly > 0) momPts += 1;
-      scTM = Math.min(25, patPts + momPts);
+      const techScore = Math.max(0, Math.min(100, Math.round(scM + scW + scD)));
 
-      // 4. Institutional Investors (20 pts)
+      // --- Dimension 2: 動能評分 momScore (0–100，與日/週動能連續平滑對齊) ---
+      const mdVal = st.momentum.daily;
+      const mdDel = st.momentum.dailyDelta;
+      const mwVal = st.momentum.weekly;
+
+      // 2a. 日動能主值 (0–48)
+      let mDailyPts = 0;
+      if (mdVal <= -6) mDailyPts = 0;
+      else if (mdVal < 0) mDailyPts = ((mdVal + 6) / 6) * 18;
+      else if (mdVal < cfg.momMin) mDailyPts = 18 + (mdVal / Math.max(1, cfg.momMin)) * 18;
+      else mDailyPts = Math.min(48, 36 + ((mdVal - cfg.momMin) / 6) * 12);
+
+      // 2b. 單日跳升加速度 Delta (0–20)
+      let mDeltaPts = 0;
+      if (mdDel >= cfg.momDeltaMin || (strongStreak === 1 && mdVal >= cfg.momMin)) mDeltaPts = 20;
+      else if (mdDel > 0) mDeltaPts = 10 + (mdDel / Math.max(0.5, cfg.momDeltaMin)) * 10;
+      else if (mdDel >= -2) mDeltaPts = 10 + mdDel * 3;
+      else mDeltaPts = Math.max(0, 4 + (mdDel + 2) * 1.5);
+
+      // 2c. 週動能強度 (0–22)
+      let mWeekPts = 0;
+      if (mwVal <= -4) mWeekPts = 0;
+      else if (mwVal < 0) mWeekPts = ((mwVal + 4) / 4) * 8;
+      else if (mwVal < 8) mWeekPts = 8 + (mwVal / 8) * 14;
+      else mWeekPts = 22;
+
+      // 2d. 均線與連榜節奏 (0–10)
+      let mRhythmPts = 0;
+      if (above8MA) mRhythmPts += 4;
+      if (strongStreak >= 1 && strongStreak <= 4) mRhythmPts += 6;
+      else if (strongStreak >= 5) mRhythmPts += 4;
+      else if (mdVal > 0 && mwVal > 0) mRhythmPts += 3;
+
+      const momScore = Math.max(0, Math.min(100, Math.round(mDailyPts + mDeltaPts + mWeekPts + mRhythmPts)));
+      const noteMom = `日動 ${mdVal.toFixed(1)} (${mdDel >= 0 ? "+" : ""}${mdDel.toFixed(1)}) · 週 ${mwVal.toFixed(1)}`;
+
+      // --- Dimension 3: 籌碼評分 chipScore (0–100，法人45 + 融資30 + 權證避險25 + 紅燈扣分) ---
+      // 3a. 三大法人 (max 45)
       let scInst = 0;
-      if (st.trustDays >= 3) scInst += 8;
-      else if (st.trustDays === 2) scInst += 5;
-      else if (st.trustDays === 1) scInst += 2;
-      if (st.trust5dLots > 0) scInst += 2;
-      if (st.foreignDays >= 2) scInst += 4;
-      else if (st.foreignDays === 1 || st.foreign1dLots > 0) scInst += 2;
-      if (st.foreign5dLots > 0) scInst += 3;
+      if (st.trustDays >= 3) scInst += 16;
+      else if (st.trustDays === 2) scInst += 11;
+      else if (st.trustDays === 1) scInst += 6;
+      if (st.trust5dLots > 0) scInst += 4;
+      if (st.foreignDays >= 2) scInst += 10;
+      else if (st.foreignDays === 1 || st.foreign1dLots > 0) scInst += 5;
+      if (st.foreign5dLots > 0) scInst += 7;
       const bothBuy = st.foreign5dLots > 0 && st.trust5dLots > 0;
-      if (bothBuy) scInst += 3;
+      if (bothBuy) scInst += 8;
+      // 若法人連賣中給低分基底，有買超才有高分
       const noteInst = bothBuy
         ? `土洋同買 · 外資${st.foreignDays >= 0 ? "+" : ""}${st.foreignDays}日`
-        : (st.foreignDays >= 2 ? `外資連買${st.foreignDays}日` : (st.trustDays >= 2 ? `投信連買${st.trustDays}日` : "法人偏觀望/賣超"));
+        : (st.foreignDays >= 2 ? `外資連買${st.foreignDays}日` : (st.trustDays >= 2 ? `投信連買${st.trustDays}日` : (st.inst5dYi > 0 ? `法人5日+${st.inst5dYi}億` : "法人偏觀望/賣超")));
 
-      // 5. Margin Health (15 pts)
+      // 3b. 融資健康度 (max 30)
       let scMargin = 0, noteMargin = "無融資資料(中性)";
       const hasMargin = st.margin.bal > 0 || st.margin.limit > 0;
       let marginClean = false;
-      if (!hasMargin) { scMargin = 7; }
+      if (!hasMargin) { scMargin = 16; }
       else {
         if (chgPct <= 0 && (st.margin.chg < 0 || st.margin.decDays >= 2)) {
-          scMargin += 10; marginClean = true; noteMargin = `價跌資減 (${st.margin.chg}張)`;
+          scMargin += 20; marginClean = true; noteMargin = `價跌資減 (${st.margin.chg}張)`;
         } else if (st.margin.decDays >= 3) {
-          scMargin += 9; marginClean = true; noteMargin = `融資連減${st.margin.decDays}日`;
+          scMargin += 18; marginClean = true; noteMargin = `融資連減${st.margin.decDays}日`;
         } else if (chgPct > 0 && st.margin.chg <= 0) {
-          scMargin += 8; marginClean = true; noteMargin = `價漲資減 (${st.margin.chg}張)`;
+          scMargin += 17; marginClean = true; noteMargin = `價漲資減 (${st.margin.chg}張)`;
         } else if (chgPct > 0 && st.margin.chg > 0 && st.margin.usage < 25) {
-          scMargin += 6; noteMargin = `資溫和增 (+${st.margin.chg}張)`;
+          scMargin += 13; noteMargin = `資溫和增 (+${st.margin.chg}張)`;
         } else {
-          scMargin += (st.margin.chg < 0 ? 6 : 2);
+          scMargin += (st.margin.chg < 0 ? 12 : 4);
           noteMargin = `資${st.margin.chg >= 0 ? "+" : ""}${st.margin.chg}張 · 率${st.margin.usage}%`;
         }
-        if (st.margin.usage > 0 && st.margin.usage < 25) scMargin += 5;
-        else if (st.margin.usage < 40 || st.margin.usage === 0) scMargin += 3;
-        else scMargin += 1;
+        if (st.margin.usage > 0 && st.margin.usage < 25) scMargin += 10;
+        else if (st.margin.usage < 38 || st.margin.usage === 0) scMargin += 6;
+        else scMargin += 2;
       }
 
-      // 6. Warrant & Dealer Hedging (15 pts)
+      // 3c. 權證與自營避險 (max 25，無權證掛牌個股以避險+法人給中性基底避免誤殺)
       let scWarrant = 0;
-      if (st.hedge1dLots > 0) scWarrant += 4;
-      if (st.hedge5dLots > 0) scWarrant += 3;
-      if (st.warrant.callRatio >= 75) scWarrant += 3;
-      else if (st.warrant.callRatio >= 60) scWarrant += 2;
-      if (st.warrant.maxSingleWan >= 100 || st.warrant.totalWan >= 500 || st.warrant.volRatio >= 1.5) scWarrant += 3;
-      else if (st.warrant.totalWan >= 150) scWarrant += 1;
-      if (st.warrant.hotStreak >= 2 || st.warrant.toStockPct >= 0.5) scWarrant += 2;
-      const warrantHot = (st.warrant.totalWan >= 300 || st.warrant.maxSingleWan >= 100 || st.hedge1dLots >= 50) && st.warrant.callRatio >= 60;
-      const noteWarrant = `避險${st.hedge1dLots >= 0 ? "+" : ""}${st.hedge1dLots}張 · 認購${st.warrant.callRatio}%`;
+      const hasWarrantData = st.warrant.totalWan > 0 || Math.abs(st.hedge1dLots) > 0 || Math.abs(st.hedge5dLots) > 0;
+      if (!hasWarrantData) {
+        scWarrant = st.inst5dYi > 0 ? 13 : 10;
+      } else {
+        if (st.hedge1dLots > 0) scWarrant += 7;
+        if (st.hedge5dLots > 0) scWarrant += 5;
+        if (st.warrant.callRatio >= 75) scWarrant += 6;
+        else if (st.warrant.callRatio >= 60) scWarrant += 3;
+        if (st.warrant.maxSingleWan >= 100 || st.warrant.totalWan >= 500 || st.warrant.volRatio >= 1.5) scWarrant += 4;
+        else if (st.warrant.totalWan >= 150) scWarrant += 2;
+        if (st.warrant.hotStreak >= 2 || st.warrant.toStockPct >= 0.5) scWarrant += 3;
+      }
+      const warrantHot = (st.warrant.totalWan >= 300 || st.warrant.maxSingleWan >= 100 || st.hedge1dLots >= 50) && (st.warrant.callRatio >= 60 || st.hedge1dLots >= 80);
+      const noteWarrant = hasWarrantData
+        ? `避險${st.hedge1dLots >= 0 ? "+" : ""}${st.hedge1dLots}張 · 認購${st.warrant.callRatio}%`
+        : "無權證資料(中性)";
 
-      // Red-flag penalties
-      let rawScore = scM + scW + scTM + scInst + scMargin + scWarrant;
+      // 籌碼紅燈直接扣在 chipScore 上，讓籌碼評分高度誠實
       const penalties = [];
-      let retailKnife = false, warrantDump = false;
+      let retailKnife = false, warrantDump = false, marginOverheat = false;
+      let rawChip = scInst + scMargin + scWarrant;
 
       if (hasMargin && ((dSt.valid && dSt.pb <= 0.25) || chgPct <= -1.5) && st.margin.chg >= 200 && st.inst5dYi < 0) {
-        rawScore -= 12; retailKnife = true; penalties.push("⚠ 散戶接刀(-12)");
+        rawChip -= 22; retailKnife = true; penalties.push("⚠ 散戶接刀");
       }
       if (((dSt.valid && dSt.pb >= 0.85) || (k60St.valid && k60St.pb >= 0.90)) && st.hedge5dLots > 0 && st.hedge1dLots <= -50) {
-        rawScore -= 10; warrantDump = true; penalties.push("⚠ 權證倒貨(-10)");
+        rawChip -= 18; warrantDump = true; penalties.push("⚠ 權證倒貨");
       }
+      if (hasMargin && st.margin.usage >= 35 && st.margin.chg >= 500) {
+        rawChip -= 15; marginOverheat = true; penalties.push("⚠ 融資過熱");
+      }
+
+      const chipScore = Math.max(0, Math.min(100, Math.round(rawChip)));
+
+      // --- Dimension 4: 板塊泡泡資金分 sectorScore (0–100，與板塊四象限泡泡圖同步) ---
+      const bMatch = themeBubbleMap.get(st.theme);
+      let sectorQuad = "watching", sectorFlowX = 0, sectorFlowY = 0, sectorScore = 55;
+      if (bMatch) {
+        const bm = getBubbleMetrics(bMatch);
+        sectorQuad = bm.q;
+        sectorFlowX = bm.x;
+        sectorFlowY = bm.y;
+        if (sectorQuad === "rising") sectorScore = Math.min(100, 88 + Math.round(Math.log1p(Math.max(0, bm.x)) * 3));
+        else if (sectorQuad === "rotating") sectorScore = Math.min(82, 70 + Math.round(Math.log1p(Math.max(0, bm.x)) * 2.5));
+        else if (sectorQuad === "watching") sectorScore = Math.min(58, 48 + Math.round(Math.log1p(Math.max(0, bm.y)) * 3));
+        else sectorScore = Math.max(15, 32 - Math.round(Math.log1p(Math.abs(bm.x)) * 4));
+      }
+      const qMeta = quadMeta(sectorQuad);
+      const noteSector = `${qMeta.dot} ${st.theme} (${qMeta.label} ${sectorFlowX >= 0 ? "+" : ""}${sectorFlowX.toFixed(1)}億)`;
+
+      // --- Final 100-Point Total Score (30% 布林 + 30% 動能 + 30% 籌碼 + 10% 板塊) ---
+      let rawScore = techScore * 0.30 + momScore * 0.30 + chipScore * 0.30 + sectorScore * 0.10;
+
       if (wSt.valid && !wSt.aboveMid) {
-        const isNearChallenge = cfg.chkNearWeekGrace && wBias != null && wBias >= -3.0 && momFresh && (!mSt.valid || mSt.aboveMid);
+        const isNearChallenge = cfg.chkNearWeekGrace && wBias != null && wBias >= -3.0 && momStrong && (!mSt.valid || mSt.aboveMid);
         if (isNearChallenge) {
-          if (rawScore > 82) rawScore = 82;
+          if (rawScore > 84) rawScore = 84;
           penalties.push("⚡ 逼近週中軌挑戰");
-        } else if (rawScore > 59) {
-          rawScore = 59;
-          penalties.push("⚠ 破週中軌(上限59)");
+        } else if (rawScore > 64) {
+          rawScore = 64;
+          penalties.push("⚠ 破週中軌(上限64)");
         }
       }
 
@@ -1456,43 +1915,55 @@
       let primaryTf = "D", primaryPb = dSt.valid ? dSt.pb : 9.9;
       if (retailKnife) { buyTag = "⚠ 散戶接刀"; buyTagCls = "t-warn"; }
       else if (warrantDump) { buyTag = "⚠ 權證倒貨"; buyTagCls = "t-warn"; }
+      else if (marginOverheat) { buyTag = "⚠ 融資過熱"; buyTagCls = "t-warn"; }
       else if (buyD && buyA) { buyTag = "🚀 開口×動能"; buyTagCls = "t-red"; }
       else if (buyD) { buyTag = "🚀 動能新點火"; buyTagCls = "t-orange"; }
       else if (buyA) { buyTag = "🔥 開口點火"; buyTagCls = "t-red"; }
       else if (buyB) { buyTag = "🛡 順大回測"; buyTagCls = "t-green"; primaryTf = r30.pass ? "30m" : "60m"; primaryPb = r30.pass ? r30.pb : r60.pb; }
       else if (buyC) { buyTag = "💎 區間低接"; buyTagCls = "t-purple"; }
-      else if (overheated) { buyTag = "⚡ 短線乖離"; buyTagCls = "t-gold"; }
+      else if (overheated) { buyTag = "⚡ 高乖離轉弱"; buyTagCls = "t-gold"; }
+      else if (dSt.valid && dSt.aboveMid && momStrong) { buyTag = "🔥 強勢推升"; buyTagCls = "t-orange"; }
       else if (wSt.valid && !wSt.aboveMid) { buyTag = "破週中軌"; buyTagCls = "t-muted"; }
       else if (dSt.valid && dSt.aboveMid) { buyTag = dSt.label; buyTagCls = "t-cyan"; }
 
       let actionHint = "";
-      if (retailKnife) actionHint = "警示：低檔回測卻出現融資大增＋法人賣超，疑似散戶接刀，切勿貿然進場。";
-      else if (warrantDump) actionHint = "警示：高檔乖離區自營商避險急轉大賣，留意權證大戶獲利倒貨造成隔日開高走低。";
-      else if (buyD) actionHint = `買點 D（動能新點火，日動能 ${st.momentum.daily} / 單日 ${st.momentum.dailyDelta >= 0 ? "+" : ""}${st.momentum.dailyDelta}）：與華通／楠梓電／事欣科同屬首日強勢點火結構，可搭配 30/60 分中下軌或日中軌作為隔日進場與防守基準。`;
-      else if (buyA) actionHint = "買點 A（趨勢開口點火）：月週多頭＋日線剛由縮轉開且籌碼共振，順勢操作並以日中軌為防守。";
-      else if (buyB) actionHint = "買點 B（順大逆小回測）：日線多頭下分K通道上揚回測下軌，可搭配量縮止跌分批承接。";
-      else if (buyC) actionHint = "買點 C（區間反向低接）：週線多頭保護下回測日線下緣支撐，適合低風險波段布局。";
-      else if (wSt.valid && !wSt.aboveMid) actionHint = "目前位於週線中軌之下，需待放量站回週中軌再確認多頭結構。";
-      else actionHint = "大格局偏多但尚未觸發標準開口、動能點火或下軌回測買點，可先加入自選追蹤。";
+      if (retailKnife) actionHint = "警示：低檔回測卻出現融資大增＋法人賣超，籌碼評分已重扣，切勿貿然接刀。";
+      else if (warrantDump) actionHint = "警示：高檔乖離區自營商避險急轉大賣，留意權證大戶獲利倒貨造成開高走低。";
+      else if (marginOverheat) actionHint = "警示：高融資使用率加上單日融資暴衝，籌碼凌亂，未站穩昨日均價且量縮洗盤前不宜追價。";
+      else if (buyD) actionHint = `買點 D（動能新點火｜動能分 ${momScore}、籌碼分 ${chipScore}、${st.theme} ${qMeta.label}）：強勢起漲結構，可搭配 30/60 分中下軌或日中軌作為進場與防守基準。`;
+      else if (buyA) actionHint = `買點 A（趨勢開口點火｜布林分 ${techScore}、籌碼分 ${chipScore}）：月週多頭＋日線開口擴張，順勢操作並以日中軌為防守。`;
+      else if (buyB) actionHint = `買點 B（順大逆小回測｜布林分 ${techScore}、籌碼分 ${chipScore}）：日線多頭下分K通道上揚回測下軌，可搭配量縮止跌分批承接。`;
+      else if (buyC) actionHint = `買點 C（區間反向低接｜布林分 ${techScore}、籌碼分 ${chipScore}）：週線多頭保護下回測日線下緣支撐，適合低風險波段布局。`;
+      else if (wSt.valid && !wSt.aboveMid) actionHint = "目前位於週線中軌之下，需待放量站回週中軌再確認波段多頭結構。";
+      else actionHint = `目前布林 ${techScore} / 動能 ${momScore} / 籌碼 ${chipScore} / 板塊${qMeta.label} ${sectorScore}，可依強弱分項篩選等待最佳切入點。`;
 
       return {
         ...st,
         bbMap,
         tfState: { M: mSt, W: wSt, D: dSt, "60m": k60St, "30m": k30St },
-        chgPct, dBias, wBias,
+        chgPct, dBias, wBias, above8MA,
         strongStreak, weakStreak,
         passMoney, bothBuy, marginClean, warrantHot,
-        buyA, buyB, buyC, buyD, momFresh, retailKnife, warrantDump,
+        buyA, buyB, buyC, buyD, momStrong, momFresh, retailKnife, warrantDump, marginOverheat,
         buyTag, buyTagCls, actionHint,
         primaryTf, primaryPb: primaryPb != null ? primaryPb : 9.9,
+        // Unified 0-100 scores
+        techScore, momScore, chipScore, sectorScore,
+        sectorQuad, sectorFlowX, sectorFlowY,
         score, grade, penalties,
+        dim4: [
+          { label: "📐 布林格局", wt: "30%", val: techScore, color: "#38bdf8", note: noteD },
+          { label: "🚀 動能評分", wt: "30%", val: momScore, color: "#fb923c", note: noteMom },
+          { label: "🏛 籌碼評分", wt: "30%", val: chipScore, color: "#10b981", note: noteInst },
+          { label: "🫧 板塊泡泡", wt: "10%", val: sectorScore, color: "#f5b82e", note: noteSector }
+        ],
         breakdown: {
-          M: { val: scM, max: 12, label: "月線格局", note: noteM, color: "#f5b82e" },
-          W: { val: scW, max: 13, label: "週線格局", note: noteW, color: "#38bdf8" },
-          T: { val: scTM, max: 25, label: "布林×動能", note: noteTM, color: "#fb923c" },
-          I: { val: scInst, max: 20, label: "三大法人", note: noteInst, color: "#ef4444" },
-          G: { val: scMargin, max: 15, label: "融資健康", note: noteMargin, color: "#10b981" },
-          H: { val: scWarrant, max: 15, label: "權證避險", note: noteWarrant, color: "#a78bfa" }
+          M: { val: scM, max: 28, label: "月線格局", note: noteM, color: "#f5b82e" },
+          W: { val: scW, max: 32, label: "週線格局", note: noteW, color: "#38bdf8" },
+          D: { val: scD, max: 40, label: "日分K型態", note: noteD, color: "#fb923c" },
+          I: { val: scInst, max: 45, label: "三大法人", note: noteInst, color: "#ef4444" },
+          G: { val: scMargin, max: 30, label: "融資健康", note: noteMargin, color: "#10b981" },
+          H: { val: scWarrant, max: 25, label: "權證避險", note: noteWarrant, color: "#a78bfa" }
         }
       };
     });
@@ -1563,12 +2034,35 @@
   // ==========================================================================
   // 5. Views: Hot / Momentum / Warrant Dual-Core / Rank / Fav / Events
   // ==========================================================================
+  function countActiveScreenerFilters() {
+    let c = 0;
+    if (cfg.fltQuad !== "all") c++;
+    if (cfg.fltTheme !== "all") c++;
+    if (cfg.fltMinMomScore > 0) c++;
+    if (cfg.fltMinChipScore > 0) c++;
+    return c;
+  }
+
+  function applyScreenerSubFilters(list) {
+    let out = list;
+    if (cfg.fltQuad === "inflow") out = out.filter(x => x.sectorQuad === "rising" || x.sectorQuad === "rotating");
+    else if (cfg.fltQuad !== "all") out = out.filter(x => x.sectorQuad === cfg.fltQuad);
+
+    if (cfg.fltTheme !== "all") out = out.filter(x => x.theme === cfg.fltTheme);
+    if (cfg.fltMinMomScore > 0) out = out.filter(x => x.momScore >= cfg.fltMinMomScore);
+    if (cfg.fltMinChipScore > 0) out = out.filter(x => x.chipScore >= cfg.fltMinChipScore);
+    return out;
+  }
+
   function getFilteredList() {
     let list = EVALUATED.filter(st => st.passMoney || cfg.nav === "fav");
 
     if (cfg.nav === "hot") {
       if (cfg.chip === "sa_high") list = list.filter(x => x.grade === "S" || x.grade === "A");
-      else if (cfg.chip === "mom_strong") list = list.filter(x => x.momentum.daily >= cfg.momMin);
+      else if (cfg.chip === "full_res") list = list.filter(x => (x.sectorQuad === "rising" || x.sectorQuad === "rotating") && x.momScore >= 70 && x.chipScore >= 65);
+      else if (cfg.chip === "rising_mom") list = list.filter(x => x.sectorQuad === "rising" && x.momScore >= 65);
+      else if (cfg.chip === "mom_chip") list = list.filter(x => x.momScore >= 70 && x.chipScore >= 70);
+      else if (cfg.chip === "mom_strong") list = list.filter(x => x.momentum.daily >= cfg.momMin || x.momScore >= 75);
       else if (cfg.chip === "mom_new") list = list.filter(x => x.buyD || (x.passMoney && x.momFresh));
       else if (cfg.chip === "buy_a") list = list.filter(x => x.buyA);
       else if (cfg.chip === "buy_b") list = list.filter(x => x.buyB);
@@ -1576,25 +2070,29 @@
       else if (cfg.chip === "warrant_hot") list = list.filter(x => x.warrantHot);
       else if (cfg.chip === "margin_dec") list = list.filter(x => x.marginClean);
       else if (cfg.chip === "both_buy") list = list.filter(x => x.bothBuy);
+
+      list = applyScreenerSubFilters(list);
     } else if (cfg.nav === "fav") {
       list = list.filter(x => FAVORITES.has(x.id));
     }
 
     const q = cfg.search.trim().toLowerCase();
-    if (q) list = list.filter(x => `${x.id} ${x.name} ${x.sector}`.toLowerCase().includes(q));
+    if (q) list = list.filter(x => `${x.id} ${x.name} ${x.sector} ${x.theme}`.toLowerCase().includes(q));
 
-    const sortKey = (cfg.nav === "hot" && cfg.chip === "mom_strong" && cfg.sort === "score") ? "momDaily" : cfg.sort;
+    const sortKey = (cfg.nav === "hot" && cfg.chip === "mom_strong" && cfg.sort === "score") ? "momScore" : cfg.sort;
     list.sort((a, b) => {
       let va, vb, asc = false;
       if (sortKey === "score") { va = a.score; vb = b.score; }
+      else if (sortKey === "momScore") { va = a.momScore; vb = b.momScore; }
+      else if (sortKey === "chipScore") { va = a.chipScore; vb = b.chipScore; }
+      else if (sortKey === "techScore") { va = a.techScore; vb = b.techScore; }
+      else if (sortKey === "sectorScore") { va = a.sectorScore * 1000 + a.score; vb = b.sectorScore * 1000 + b.score; }
       else if (sortKey === "momDaily") { va = a.momentum.daily; vb = b.momentum.daily; }
       else if (sortKey === "momDelta") { va = a.momentum.dailyDelta; vb = b.momentum.dailyDelta; }
-      else if (sortKey === "momWeekly") { va = a.momentum.weekly; vb = b.momentum.weekly; }
       else if (sortKey === "pb") { va = a.primaryPb; vb = b.primaryPb; asc = true; }
       else if (sortKey === "warrant") { va = a.warrant.totalWan; vb = b.warrant.totalWan; }
       else if (sortKey === "hedge") { va = a.hedge1dLots; vb = b.hedge1dLots; }
-      else if (sortKey === "valYi") { va = a.valYi; vb = b.valYi; }
-      else { va = a.margin.chg; vb = b.margin.chg; asc = true; }
+      else { va = a.valYi; vb = b.valYi; }
       if (cfg.sortReverse) asc = !asc;
       return asc ? (va - vb) : (vb - va);
     });
@@ -1605,10 +2103,13 @@
     const wrap = document.getElementById("filterChips");
     if (cfg.nav !== "hot") { wrap.style.display = "none"; return; }
     wrap.style.display = "flex";
-    const pool = EVALUATED.filter(x => x.passMoney);
+    const pool = applyScreenerSubFilters(EVALUATED.filter(x => x.passMoney));
     const items = [
       { id: "sa_high", label: "🏆 S/A高分", cnt: pool.filter(x => x.grade === "S" || x.grade === "A").length },
-      { id: "mom_strong", label: `⚡ 強勢動能 ≥${cfg.momMin}`, cnt: pool.filter(x => x.momentum.daily >= cfg.momMin).length },
+      { id: "full_res", label: "👑 漲潮×動×籌共振", cnt: pool.filter(x => (x.sectorQuad === "rising" || x.sectorQuad === "rotating") && x.momScore >= 70 && x.chipScore >= 65).length },
+      { id: "rising_mom", label: "🔴 漲潮×強動能", cnt: pool.filter(x => x.sectorQuad === "rising" && x.momScore >= 65).length },
+      { id: "mom_chip", label: "💎 動能×籌碼雙強", cnt: pool.filter(x => x.momScore >= 70 && x.chipScore >= 70).length },
+      { id: "mom_strong", label: `⚡ 強勢動能 ≥${cfg.momMin}`, cnt: pool.filter(x => x.momentum.daily >= cfg.momMin || x.momScore >= 75).length },
       { id: "mom_new", label: "🚀 動能新點火", cnt: pool.filter(x => x.buyD || x.momFresh).length },
       { id: "buy_a", label: "🔥 開口點火", cnt: pool.filter(x => x.buyA).length },
       { id: "buy_b", label: "🛡 順大回測", cnt: pool.filter(x => x.buyB).length },
@@ -1623,29 +2124,98 @@
     ).join("");
   }
 
+  function renderScreenerPanel() {
+    if (!ALL_STOCKS.length) return "";
+    const activeCnt = countActiveScreenerFilters();
+    const themeBubbleMap = getLatestThemeBubbleMap();
+    const pool = EVALUATED.filter(x => x.passMoney);
+
+    // Count stocks per theme and sort by sectorScore desc
+    const themeMap = new Map();
+    pool.forEach(s => {
+      if (!themeMap.has(s.theme)) {
+        const b = themeBubbleMap.get(s.theme);
+        const q = b ? getBubbleMetrics(b).q : s.sectorQuad;
+        themeMap.set(s.theme, { name: s.theme, cnt: 0, quad: q, score: s.sectorScore });
+      }
+      themeMap.get(s.theme).cnt++;
+    });
+    const themeList = Array.from(themeMap.values()).sort((a, b) => (b.score - a.score) || (b.cnt - a.cnt));
+
+    const quads = [
+      { id: "all", label: "全部" },
+      { id: "inflow", label: "🔴+🟡 資金流入" },
+      { id: "rising", label: "🔴 漲潮" },
+      { id: "rotating", label: "🟡 輪動" },
+      { id: "watching", label: "⚪ 觀望" },
+      { id: "ebbing", label: "🟢 退潮" }
+    ];
+    const scoreSteps = [0, 60, 70, 80];
+
+    return `
+      <section class="screener-panel">
+        <div class="scr-head" id="btnToggleScreener">
+          <div class="scr-title">
+            <span>🎯 複合選股濾網（泡泡球族群 × 動能評分 × 籌碼評分）</span>
+            ${activeCnt > 0 ? `<span class="pill-tag t-gold">啟用 ${activeCnt} 項</span>` : ""}
+          </div>
+          <div style="display:flex;align-items:center;gap:6px;">
+            ${activeCnt > 0 ? `<button class="smb-btn" id="btnResetScreener" style="padding:2px 7px;">清除</button>` : ""}
+            <span style="font-size:11px;color:var(--text-muted);">${cfg.fltPanelOpen ? "▲ 收合" : "▼ 展開"}</span>
+          </div>
+        </div>
+        <div class="scr-body ${cfg.fltPanelOpen ? "" : "collapsed"}">
+          <div class="scr-row">
+            <span class="scr-lbl">🫧 泡泡象限</span>
+            ${quads.map(q => `<button class="scr-pill ${cfg.fltQuad === q.id ? "active" : ""}" data-flt-quad="${q.id}">${q.label}</button>`).join("")}
+          </div>
+          <div class="scr-row">
+            <span class="scr-lbl">🫧 泡泡族群</span>
+            <select class="scr-select" id="selFltTheme">
+              <option value="all">全部泡泡球主題族群（${themeList.length} 類）</option>
+              ${themeList.map(t => {
+                const qm = quadMeta(t.quad);
+                return `<option value="${t.name}" ${cfg.fltTheme === t.name ? "selected" : ""}>${qm.dot} ${t.name}（${qm.label} · ${t.cnt}檔）</option>`;
+              }).join("")}
+            </select>
+            <button class="smb-btn" id="btnJumpSectorTab">看泡泡圖 →</button>
+          </div>
+          <div class="scr-row">
+            <span class="scr-lbl">🚀 動能評分</span>
+            ${scoreSteps.map(v => `<button class="scr-pill ${cfg.fltMinMomScore === v ? "active-orange" : ""}" data-flt-mom="${v}">${v === 0 ? "不限" : `≥ ${v}分`}</button>`).join("")}
+          </div>
+          <div class="scr-row">
+            <span class="scr-lbl">🏛 籌碼評分</span>
+            ${scoreSteps.map(v => `<button class="scr-pill ${cfg.fltMinChipScore === v ? "active-green" : ""}" data-flt-chip="${v}">${v === 0 ? "不限" : `≥ ${v}分`}</button>`).join("")}
+          </div>
+        </div>
+      </section>
+    `;
+  }
+
   function getStrongMomBoxList() {
     const q = cfg.search.trim().toLowerCase();
-    let pool = EVALUATED.filter(x => x.passMoney && x.momentum.daily >= cfg.momMin);
-    if (q) pool = pool.filter(x => `${x.id} ${x.name} ${x.sector}`.toLowerCase().includes(q));
+    let pool = applyScreenerSubFilters(EVALUATED.filter(x => x.passMoney && (x.momentum.daily >= cfg.momMin || x.momScore >= 75)));
+    if (q) pool = pool.filter(x => `${x.id} ${x.name} ${x.sector} ${x.theme}`.toLowerCase().includes(q));
 
     if (cfg.momBoxTab === "dual") {
       pool = pool.filter(x => x.momentum.weekly >= 4.0);
     } else if (cfg.momBoxTab === "fresh") {
       pool = pool.filter(x => x.strongStreak === 1 || x.momentum.dailyDelta >= cfg.momDeltaMin);
     } else if (cfg.momBoxTab === "sa") {
-      pool = pool.filter(x => x.grade === "S" || x.grade === "A");
+      pool = pool.filter(x => x.chipScore >= 70 && x.momScore >= 70);
     }
 
-    pool.sort((a, b) => b.momentum.daily - a.momentum.daily);
+    pool.sort((a, b) => (b.momScore - a.momScore) || (b.momentum.daily - a.momentum.daily));
     return pool;
   }
 
   function renderStrongMomentumBox() {
     if (!ALL_STOCKS.length) return "";
-    const baseStrong = EVALUATED.filter(x => x.passMoney && x.momentum.daily >= cfg.momMin);
+    const baseStrong = applyScreenerSubFilters(EVALUATED.filter(x => x.passMoney && (x.momentum.daily >= cfg.momMin || x.momScore >= 75)));
     const dualCnt = baseStrong.filter(x => x.momentum.weekly >= 4.0).length;
     const freshCnt = baseStrong.filter(x => x.strongStreak === 1 || x.momentum.dailyDelta >= cfg.momDeltaMin).length;
-    const saCnt = baseStrong.filter(x => x.grade === "S" || x.grade === "A").length;
+    const saCnt = baseStrong.filter(x => x.chipScore >= 70 && x.momScore >= 70).length;
 
     const list = getStrongMomBoxList();
     const limit = cfg.momBoxExpanded ? list.length : 8;
@@ -1655,7 +2225,7 @@
       { id: "all", label: `全部強動能 (${baseStrong.length})` },
       { id: "dual", label: `🔥 日+週雙強 (${dualCnt})` },
       { id: "fresh", label: `✨ 首日新轉強 (${freshCnt})` },
-      { id: "sa", label: `🏆 動能×S/A (${saCnt})` }
+      { id: "sa", label: `👑 動能×籌碼≥70 (${saCnt})` }
     ];
 
     return `
@@ -1663,7 +2233,7 @@
         <div class="smb-head">
           <div class="smb-title">
             <span>⚡ 強勢動能專區</span>
-            <span class="pill-tag t-orange">日動能 ≥ ${cfg.momMin} · 共 ${list.length} 檔</span>
+            <span class="pill-tag t-orange">動能分 ≥ 75 或日動 ≥ ${cfg.momMin} · 共 ${list.length} 檔</span>
           </div>
           <div class="smb-actions">
             <button class="smb-btn" id="btnCopyStrongMom">📋 複製代號</button>
@@ -1678,9 +2248,10 @@
           <div class="smb-grid">
             ${shown.map(st => {
               const pxCls = st.chgPct > 0 ? "c-up" : (st.chgPct < 0 ? "c-down" : "c-flat");
+              const qm = quadMeta(st.sectorQuad);
               const streakTag = st.strongStreak === 1
                 ? `<span class="badge-new" style="width:20px;height:18px;font-size:10px;">新</span>`
-                : `<span class="badge-day" style="width:auto;height:18px;padding:0 5px;font-size:10px;">${st.strongStreak}天</span>`;
+                : (st.strongStreak > 1 ? `<span class="badge-day" style="width:auto;height:18px;padding:0 5px;font-size:10px;">${st.strongStreak}天</span>` : `<span style="font-size:10px;">${qm.dot}</span>`);
               return `
                 <div class="smb-item" data-id="${st.id}">
                   <div class="smb-item-top">
@@ -1696,14 +2267,14 @@
                     <span class="${pxCls}" style="font-size:11px;font-weight:700;">${st.chgPct >= 0 ? "+" : ""}${st.chgPct.toFixed(2)}%</span>
                   </div>
                   <div class="smb-item-bot">
-                    <span style="color:#fdba74;font-weight:700;">日動 ${st.momentum.daily.toFixed(1)} (${st.momentum.dailyDelta >= 0 ? "+" : ""}${st.momentum.dailyDelta.toFixed(1)})</span>
-                    <span style="color:var(--text-sub);">週 ${st.momentum.weekly.toFixed(1)}</span>
+                    <span style="color:#fdba74;font-weight:700;">動${st.momScore} (${st.momentum.daily.toFixed(1)})</span>
+                    <span style="color:${st.chipScore >= 70 ? "#34d399" : (st.chipScore < 50 ? "#f87171" : "#9ca3af")};font-weight:700;">籌${st.chipScore} ${qm.dot}</span>
                   </div>
                 </div>
               `;
             }).join("")}
           </div>
-        ` : `<div class="smb-empty">此分類目前無符合強勢動能標的（可點右上角 ☰ 調整日動能門檻）</div>`}
+        ` : `<div class="smb-empty">此篩選條件目前無符合強勢動能標的</div>`}
       </section>
     `;
   }
@@ -1736,12 +2307,14 @@
         rightTag = `<span class="pill-tag t-green">資${st.margin.chg}</span>`;
       }
 
+      const qm = quadMeta(st.sectorQuad);
+      const scCls = v => v >= 78 ? "cs-hi" : (v >= 62 ? "cs-mid" : (v < 45 ? "cs-bad" : "cs-low"));
       return `
         <article class="stock-card grade-${st.grade}" data-id="${st.id}">
           <div class="card-top">
             <div style="min-width:0;">
               <div class="card-name">${st.name}</div>
-              <div class="card-code">${st.id} · ${st.sector || st.market.toUpperCase()}</div>
+              <div class="card-code">${st.id} · ${qm.dot}${st.theme}</div>
             </div>
             <div class="card-top-right">
               <span class="score-pill sc-${st.grade}">${st.grade} ${st.score}</span>
@@ -1751,6 +2324,11 @@
           <div class="card-price-row">
             <span class="card-price ${pxCls}">${st.price.toFixed(st.price >= 1000 ? 0 : (st.price >= 100 ? 1 : 2))}</span>
             <span class="card-chg ${pxCls}">${chgTxt}</span>
+          </div>
+          <div class="card-subscores">
+            <span class="${scCls(st.techScore)}">布${st.techScore}</span>
+            <span class="${scCls(st.momScore)}">動${st.momScore}</span>
+            <span class="${scCls(st.chipScore)}">籌${st.chipScore}</span>
           </div>
           <div class="mini-svg-wrap">${buildMiniSvg(st)}</div>
           <div class="card-tags">
@@ -1882,6 +2460,476 @@
         </div>
       </div>
     `;
+  }
+
+  // --- Tab 3 (v4): 板塊資金四象限泡泡圖（漲潮／輪動／觀望／退潮 ＋ 5日軌跡回放） ---
+  function getActiveSectorFlowDataset() {
+    if (cfg.secGroup === "fav") {
+      const favStocks = ALL_STOCKS.filter(s => FAVORITES.has(s.id));
+      return computeSectorFlowsJs(favStocks, "fav");
+    }
+    const sf = RAW_META && RAW_META.sectorFlows;
+    if (sf && sf[cfg.secGroup] && sf[cfg.secGroup].dates && sf[cfg.secGroup].dates.length) {
+      return sf[cfg.secGroup];
+    }
+    return computeSectorFlowsJs(ALL_STOCKS, cfg.secGroup);
+  }
+
+  function quadMeta(q) {
+    if (q === "rising") return { label: "漲潮", desc: "加速流入", dot: "🔴", fill: "rgba(239, 108, 77, 0.78)", stroke: "#fb923c", text: "#fff", cls: "q-rising", tagCls: "t-red" };
+    if (q === "rotating") return { label: "輪動", desc: "流入但放緩", dot: "🟡", fill: "rgba(234, 179, 8, 0.72)", stroke: "#fde047", text: "#141418", cls: "q-rotating", tagCls: "t-gold" };
+    if (q === "watching") return { label: "觀望", desc: "流出但放緩", dot: "⚪", fill: "rgba(148, 163, 184, 0.64)", stroke: "#cbd5e1", text: "#0f172a", cls: "q-watching", tagCls: "t-muted" };
+    return { label: "退潮", desc: "加速流出", dot: "🟢", fill: "rgba(16, 185, 129, 0.74)", stroke: "#34d399", text: "#062016", cls: "q-ebbing", tagCls: "t-green" };
+  }
+
+  function getBubbleMetrics(b) {
+    return cfg.secFlow === "inst"
+      ? { x: b.ix, y: b.iy, d1: b.i1d, q: b.iq }
+      : { x: b.vx, y: b.vy, d1: b.v1d, q: b.vq };
+  }
+
+  function renderSectorBubbleView() {
+    const ds = getActiveSectorFlowDataset();
+    const dates = ds.dates || [];
+    const idx = (cfg.secReplayIdx >= 0 && cfg.secReplayIdx < dates.length) ? cfg.secReplayIdx : Math.max(0, dates.length - 1);
+    const snapDate = dates[idx] || "-";
+    const rawBubbles = (ds.snapshots && ds.snapshots[snapDate]) ? ds.snapshots[snapDate] : [];
+
+    const cnts = { rising: 0, rotating: 0, watching: 0, ebbing: 0 };
+    rawBubbles.forEach(b => {
+      const m = getBubbleMetrics(b);
+      if (cnts[m.q] != null) cnts[m.q]++;
+    });
+
+    const filteredBubbles = cfg.secQuad === "all"
+      ? rawBubbles
+      : rawBubbles.filter(b => getBubbleMetrics(b).q === cfg.secQuad);
+
+    document.getElementById("countLabel").textContent = `${filteredBubbles.length} 板塊`;
+
+    // Constituent stocks for selected bubble
+    let detailHtml = "";
+    if (cfg.secSelected && cfg.secGroup !== "fav") {
+      const selBubble = rawBubbles.find(b => b.name === cfg.secSelected);
+      const members = EVALUATED
+        .filter(s => (cfg.secGroup === "theme" ? s.theme : s.sector) === cfg.secSelected)
+        .sort((a, b) => b.score - a.score);
+      if (selBubble) {
+        const bm = getBubbleMetrics(selBubble);
+        const qm = quadMeta(bm.q);
+        detailHtml = `
+          <div class="info-card" style="border-color:rgba(245,184,46,0.45);">
+            <h3>
+              <span>${qm.dot} ${selBubble.name}（${qm.label} · ${qm.desc}）</span>
+              <div style="display:flex;gap:6px;flex-wrap:wrap;">
+                ${cfg.secGroup === "theme" ? `<button class="btn btn-gold" data-apply-theme="${selBubble.name}" style="padding:3px 9px;font-size:11px;">🎯 帶入選股濾網</button>` : ""}
+                <button class="btn" id="btnClearSecSel" style="padding:3px 8px;font-size:11px;">✕ 關閉</button>
+              </div>
+            </h3>
+            <div style="font-size:11.5px;color:var(--text-sub);margin-bottom:8px;font-family:ui-monospace,monospace;">
+              5日淨流 <strong class="${bm.x >= 0 ? "c-up" : "c-down"}">${bm.x >= 0 ? "+" : ""}${bm.x.toFixed(1)}億</strong> ｜
+              比平常 <strong class="${bm.y >= 0 ? "c-up" : "c-down"}">${bm.y >= 0 ? "+" : ""}${bm.y.toFixed(1)}億/天</strong> ｜
+              當日成交 ${selBubble.tvYi}億 ｜ 上漲家數 ${selBubble.upRatio}%
+            </div>
+            <table class="mini-tbl">
+              <thead><tr><th>個股</th><th class="r">總分</th><th class="r">動 / 籌</th><th class="r">股價 / 漲跌</th></tr></thead>
+              <tbody>
+                ${members.map(st => {
+                  const pc = st.chgPct >= 0 ? "c-up" : "c-down";
+                  return `<tr data-open="${st.id}" style="cursor:pointer;">
+                    <td><strong>${st.id} ${st.name}</strong> <span class="pill-tag ${st.buyTagCls}" style="font-size:9.5px;">${st.buyTag}</span></td>
+                    <td class="r"><span class="score-pill sc-${st.grade}">${st.grade}${st.score}</span></td>
+                    <td class="r" style="font-weight:700;"><span style="color:#fdba74;">${st.momScore}</span> / <span style="color:${st.chipScore >= 70 ? "#34d399" : "#9ca3af"};">${st.chipScore}</span></td>
+                    <td class="r ${pc}">${st.price.toFixed(1)} (${st.chgPct >= 0 ? "+" : ""}${st.chgPct.toFixed(1)}%)</td>
+                  </tr>`;
+                }).join("")}
+              </tbody>
+            </table>
+          </div>
+        `;
+      }
+    }
+
+    const listRows = filteredBubbles.slice().sort((a, b) => getBubbleMetrics(b).x - getBubbleMetrics(a).x);
+
+    return `
+      <div class="panel-wrap">
+        <div class="quad-kpi-row">
+          <div class="quad-kpi ${cfg.secQuad === "rising" ? "active" : ""}" data-sec-quad="rising">
+            <div class="quad-kpi-lbl">🔴 漲潮</div>
+            <div class="quad-kpi-val q-rising">${cnts.rising}</div>
+          </div>
+          <div class="quad-kpi ${cfg.secQuad === "rotating" ? "active" : ""}" data-sec-quad="rotating">
+            <div class="quad-kpi-lbl">🟡 輪動</div>
+            <div class="quad-kpi-val q-rotating">${cnts.rotating}</div>
+          </div>
+          <div class="quad-kpi ${cfg.secQuad === "watching" ? "active" : ""}" data-sec-quad="watching">
+            <div class="quad-kpi-lbl">⚪ 觀望</div>
+            <div class="quad-kpi-val q-watching">${cnts.watching}</div>
+          </div>
+          <div class="quad-kpi ${cfg.secQuad === "ebbing" ? "active" : ""}" data-sec-quad="ebbing">
+            <div class="quad-kpi-lbl">🟢 退潮</div>
+            <div class="quad-kpi-val q-ebbing">${cnts.ebbing}</div>
+          </div>
+        </div>
+
+        <div class="bubble-toolbar">
+          <div class="pill-switch">
+            <button class="pill-sw-btn ${cfg.secGroup === "theme" ? "active" : ""}" data-sec-grp="theme">熱門主題</button>
+            <button class="pill-sw-btn ${cfg.secGroup === "sector" ? "active" : ""}" data-sec-grp="sector">官方產業</button>
+            <button class="pill-sw-btn ${cfg.secGroup === "fav" ? "active" : ""}" data-sec-grp="fav">自選 (${FAVORITES.size})</button>
+          </div>
+          <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+            <div class="pill-switch">
+              <button class="pill-sw-btn gold-active ${cfg.secFlow === "inst" ? "active" : ""}" data-sec-flow="inst">🏛 法人流</button>
+              <button class="pill-sw-btn gold-active ${cfg.secFlow === "vol" ? "active" : ""}" data-sec-flow="vol">📊 量價流</button>
+            </div>
+            <button class="btn ${bubbleReplayTimer ? "btn-gold" : ""}" id="btnBubbleReplay" style="padding:5px 10px;">
+              ${bubbleReplayTimer ? "⏹ 停止" : "▶ 回放"}
+            </button>
+          </div>
+        </div>
+
+        <div class="bubble-stage">
+          <canvas id="sectorBubbleCanvas"></canvas>
+          <div class="bubble-date-pill" id="bubbleDatePill">📅 ${snapDate} ｜ ${cfg.secFlow === "inst" ? "三大法人資金流" : "成交量價方向流"}</div>
+          <div class="bubble-tip" id="bubbleTip"></div>
+        </div>
+
+        ${detailHtml}
+
+        <div class="info-card" style="padding:8px;">
+          <h3 style="padding:2px 4px;">
+            <span>📋 板塊資金流排行（點列鎖定泡泡／展開成分股）</span>
+            ${cfg.secQuad !== "all" ? `<button class="btn" data-sec-quad="all" style="padding:2px 8px;font-size:11px;">顯示全部</button>` : ""}
+          </h3>
+          ${listRows.length ? `
+            <div class="sector-row-item" style="font-size:11px;color:var(--text-muted);cursor:default;">
+              <div>板塊 / 象限</div>
+              <div class="num-r">5日淨流(億)</div>
+              <div class="num-r">比平常(億/天)</div>
+              <div class="num-r">成交值(億)</div>
+            </div>
+            ${listRows.map(b => {
+              const m = getBubbleMetrics(b);
+              const qm = quadMeta(m.q);
+              const isSel = cfg.secSelected === b.name;
+              const openAttr = (cfg.secGroup === "fav" && b.stockId) ? `data-open="${b.stockId}"` : `data-sec-pick="${b.name}"`;
+              return `
+                <div class="sector-row-item ${isSel ? "selected" : ""}" ${openAttr}>
+                  <div style="min-width:0;">
+                    <div style="font-weight:700;color:#fff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${qm.dot} ${b.name}</div>
+                    <div style="font-size:10.5px;color:var(--text-muted);">${qm.label} · ${b.cnt}檔 · 漲${b.upRatio}%</div>
+                  </div>
+                  <div class="num-r ${m.x >= 0 ? "c-up" : "c-down"}" style="font-weight:700;">${m.x >= 0 ? "+" : ""}${m.x.toFixed(1)}</div>
+                  <div class="num-r ${m.y >= 0 ? "c-up" : "c-down"}">${m.y >= 0 ? "+" : ""}${m.y.toFixed(1)}</div>
+                  <div class="num-r" style="color:var(--gold);">${b.tvYi.toFixed(0)}</div>
+                </div>
+              `;
+            }).join("")}
+          ` : `<div class="empty-state">${cfg.secGroup === "fav" ? "請先收藏自選股（點卡片 ♡）即可在四象限泡泡圖追蹤" : "此象限目前無符合板塊"}</div>`}
+        </div>
+      </div>
+    `;
+  }
+
+  function symlog(v, scale) {
+    return Math.sign(v) * Math.log1p(Math.abs(v) / scale);
+  }
+
+  function drawSectorBubbleChart() {
+    const canvas = document.getElementById("sectorBubbleCanvas");
+    if (!canvas) return;
+    const box = canvas.parentElement;
+    const dpr = window.devicePixelRatio || 1;
+    const W = box.clientWidth, H = box.clientHeight;
+    if (W <= 0 || H <= 0) return;
+
+    canvas.width = Math.round(W * dpr);
+    canvas.height = Math.round(H * dpr);
+    const ctx = canvas.getContext("2d");
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, W, H);
+
+    const ds = getActiveSectorFlowDataset();
+    const dates = ds.dates || [];
+    const idx = (cfg.secReplayIdx >= 0 && cfg.secReplayIdx < dates.length) ? cfg.secReplayIdx : Math.max(0, dates.length - 1);
+    const snapDate = dates[idx];
+    const allBubbles = (ds.snapshots && snapDate && ds.snapshots[snapDate]) ? ds.snapshots[snapDate] : [];
+    const bubbles = cfg.secQuad === "all"
+      ? allBubbles
+      : allBubbles.filter(b => getBubbleMetrics(b).q === cfg.secQuad);
+
+    const padL = 42, padR = 20, padT = 40, padB = 38;
+    const plotW = W - padL - padR;
+    const plotH = H - padT - padB;
+    const cx0 = padL + plotW * 0.5;
+    const cy0 = padT + plotH * 0.5;
+
+    // Soft quadrant background tints
+    ctx.fillStyle = "rgba(239, 108, 77, 0.05)";
+    ctx.fillRect(cx0, padT, padL + plotW - cx0, cy0 - padT);
+    ctx.fillStyle = "rgba(234, 179, 8, 0.04)";
+    ctx.fillRect(cx0, cy0, padL + plotW - cx0, padT + plotH - cy0);
+    ctx.fillStyle = "rgba(148, 163, 184, 0.035)";
+    ctx.fillRect(padL, padT, cx0 - padL, cy0 - padT);
+    ctx.fillStyle = "rgba(16, 185, 129, 0.05)";
+    ctx.fillRect(padL, cy0, cx0 - padL, padT + plotH - cy0);
+
+    // Subtle grid & zero crosshair
+    ctx.strokeStyle = "#252530";
+    ctx.lineWidth = 1;
+    ctx.setLineDash([3, 4]);
+    [0.25, 0.75].forEach(f => {
+      ctx.beginPath(); ctx.moveTo(padL + plotW * f, padT); ctx.lineTo(padL + plotW * f, padT + plotH); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(padL, padT + plotH * f); ctx.lineTo(padL + plotW, padT + plotH * f); ctx.stroke();
+    });
+    ctx.setLineDash([]);
+    ctx.strokeStyle = "#4b5563";
+    ctx.lineWidth = 1.2;
+    ctx.beginPath(); ctx.moveTo(cx0, padT); ctx.lineTo(cx0, padT + plotH); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(padL, cy0); ctx.lineTo(padL + plotW, cy0); ctx.stroke();
+
+    // Quadrant labels (matching screenshot)
+    ctx.font = "600 11px sans-serif";
+    ctx.textAlign = "left";
+    ctx.fillStyle = "#94a3b8"; ctx.fillText("● 觀望 流出但放緩", padL + 6, padT + 14);
+    ctx.fillStyle = "#34d399"; ctx.fillText("● 退潮 加速流出", padL + 6, padT + plotH - 8);
+    ctx.textAlign = "right";
+    ctx.fillStyle = "#f87171"; ctx.fillText("● 漲潮 加速流入", padL + plotW - 6, padT + 14);
+    ctx.fillStyle = "#facc15"; ctx.fillText("● 輪動 流入但放緩", padL + plotW - 6, padT + plotH - 8);
+
+    // Axis titles
+    ctx.font = "10.5px sans-serif";
+    ctx.fillStyle = "#9ca3af";
+    ctx.textAlign = "left";
+    ctx.fillText("↑ 比平常更偏買 (億/天)", padL, padT - 10);
+    ctx.textAlign = "center";
+    ctx.fillText("← 資金流出 (億)          0          資金流入 (億) →", cx0, H - 10);
+
+    if (!bubbles.length) {
+      bubbleLayoutCache = [];
+      ctx.fillStyle = "#6b7280";
+      ctx.font = "13px sans-serif";
+      ctx.textAlign = "center";
+      ctx.fillText(cfg.secGroup === "fav" ? "尚未收藏自選股" : "暫無符合板塊資料", cx0, cy0);
+      return;
+    }
+
+    // Determine symlog axis scaling from allBubbles across replay dates for stable animation
+    const scaleX = cfg.secFlow === "inst" ? 12 : 45;
+    const scaleY = cfg.secFlow === "inst" ? 3 : 12;
+    let maxSX = 1.2, maxSY = 1.2, maxTv = 10;
+    dates.forEach(d => {
+      ((ds.snapshots && ds.snapshots[d]) || []).forEach(b => {
+        const m = getBubbleMetrics(b);
+        maxSX = Math.max(maxSX, Math.abs(symlog(m.x, scaleX)));
+        maxSY = Math.max(maxSY, Math.abs(symlog(m.y, scaleY)));
+        maxTv = Math.max(maxTv, b.tvYi || 10);
+      });
+    });
+    maxSX *= 1.22;
+    maxSY *= 1.25;
+
+    const toPxX = x => cx0 + (symlog(x, scaleX) / maxSX) * (plotW * 0.45);
+    const toPxY = y => cy0 - (symlog(y, scaleY) / maxSY) * (plotH * 0.44);
+
+    // Y-axis ticks (symlog reference markers)
+    ctx.font = "10px ui-monospace, monospace";
+    ctx.fillStyle = "#6b7280";
+    ctx.textAlign = "right";
+    const yTicks = cfg.secFlow === "inst" ? [-20, -5, 0, 5, 20] : [-80, -20, 0, 20, 80];
+    yTicks.forEach(v => {
+      const py = toPxY(v);
+      if (py > padT + 14 && py < padT + plotH - 14) {
+        ctx.fillText((v > 0 ? "+" : "") + v, padL - 5, py + 3);
+      }
+    });
+
+    // Compute initial bubble positions & radii
+    const minR = W < 500 ? 22 : 26;
+    const maxR = W < 500 ? 40 : 48;
+    const nodes = bubbles.map(b => {
+      const m = getBubbleMetrics(b);
+      const tvNorm = Math.sqrt(Math.max(1, b.tvYi) / maxTv);
+      const r = minR + tvNorm * (maxR - minR);
+      return {
+        b, m, r,
+        x: toPxX(m.x),
+        y: toPxY(m.y),
+        tx: toPxX(m.x),
+        ty: toPxY(m.y)
+      };
+    });
+
+    // Gentle anti-overlap relaxation while keeping every bubble strictly inside its own quadrant
+    for (let iter = 0; iter < 18; iter++) {
+      for (let i = 0; i < nodes.length; i++) {
+        for (let j = i + 1; j < nodes.length; j++) {
+          const a = nodes[i], b = nodes[j];
+          const dx = b.x - a.x, dy = b.y - a.y;
+          const dist = Math.hypot(dx, dy) || 0.1;
+          const minDist = a.r + b.r + 3;
+          if (dist < minDist) {
+            const push = (minDist - dist) * 0.36;
+            const ux = dx / dist, uy = dy / dist;
+            a.x -= ux * push; a.y -= uy * push;
+            b.x += ux * push; b.y += uy * push;
+          }
+        }
+        // Pull lightly toward true coordinate & clamp inside quadrant bounds
+        const n = nodes[i];
+        n.x += (n.tx - n.x) * 0.12;
+        n.y += (n.ty - n.y) * 0.12;
+        const margin = 4;
+        if (n.m.x > 0) n.x = Math.max(cx0 + n.r * 0.55, Math.min(padL + plotW - n.r - margin, n.x));
+        else n.x = Math.min(cx0 - n.r * 0.55, Math.max(padL + n.r + margin, n.x));
+        if (n.m.y >= 0) n.y = Math.min(cy0 - n.r * 0.55, Math.max(padT + n.r + 16, n.y));
+        else n.y = Math.max(cy0 + n.r * 0.55, Math.min(padT + plotH - n.r - 16, n.y));
+      }
+    }
+
+    // If a bubble is selected (or during replay), draw its 5-day trajectory trail!
+    if (cfg.secSelected && dates.length >= 2) {
+      const trail = [];
+      for (let di = 0; di <= idx; di++) {
+        const snap = (ds.snapshots && ds.snapshots[dates[di]]) || [];
+        const match = snap.find(x => x.name === cfg.secSelected);
+        if (match) {
+          const mm = getBubbleMetrics(match);
+          trail.push({ x: toPxX(mm.x), y: toPxY(mm.y), dt: dates[di].slice(5) });
+        }
+      }
+      if (trail.length >= 2) {
+        ctx.save();
+        ctx.strokeStyle = "rgba(245, 184, 46, 0.85)";
+        ctx.lineWidth = 2;
+        ctx.setLineDash([4, 3]);
+        ctx.beginPath();
+        trail.forEach((p, ti) => ti === 0 ? ctx.moveTo(p.x, p.y) : ctx.lineTo(p.x, p.y));
+        ctx.stroke();
+        ctx.setLineDash([]);
+        trail.forEach((p, ti) => {
+          ctx.fillStyle = ti === trail.length - 1 ? "#f5b82e" : "rgba(245, 184, 46, 0.55)";
+          ctx.beginPath(); ctx.arc(p.x, p.y, ti === trail.length - 1 ? 4.5 : 3, 0, Math.PI * 2); ctx.fill();
+        });
+        ctx.restore();
+      }
+    }
+
+    // Draw bubbles sorted largest-first so smaller bubbles stay readable on top
+    nodes.sort((a, b) => b.r - a.r);
+    nodes.forEach(n => {
+      const qm = quadMeta(n.m.q);
+      const isSel = cfg.secSelected === n.b.name;
+
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(n.x, n.y, n.r, 0, Math.PI * 2);
+      ctx.fillStyle = qm.fill;
+      ctx.fill();
+      ctx.lineWidth = isSel ? 2.8 : 1.3;
+      ctx.strokeStyle = isSel ? "#ffffff" : qm.stroke;
+      if (isSel) { ctx.shadowColor = "rgba(245,184,46,0.75)"; ctx.shadowBlur = 12; }
+      ctx.stroke();
+      ctx.restore();
+
+      // Label inside bubble (wrap at "/" or length)
+      ctx.textAlign = "center";
+      ctx.fillStyle = qm.text;
+      const rawName = n.b.name;
+      const parts = rawName.includes("/") ? rawName.split("/") : (rawName.length > 5 ? [rawName.slice(0, 4), rawName.slice(4, 8)] : [rawName]);
+      const fSize = n.r >= 34 ? 11.5 : 10;
+      ctx.font = `700 ${fSize}px "Microsoft JhengHei", sans-serif`;
+      if (parts.length >= 2) {
+        ctx.fillText(parts[0], n.x, n.y - 7);
+        ctx.fillText(parts[1].slice(0, 5), n.x, n.y + 5);
+        ctx.font = `700 ${fSize - 1}px ui-monospace, monospace`;
+        ctx.fillText(`${n.m.x >= 0 ? "+" : ""}${n.m.x.toFixed(1)}億`, n.x, n.y + 17);
+      } else {
+        ctx.fillText(parts[0], n.x, n.y - 2);
+        ctx.font = `700 ${fSize - 1}px ui-monospace, monospace`;
+        ctx.fillText(`${n.m.x >= 0 ? "+" : ""}${n.m.x.toFixed(1)}億`, n.x, n.y + 11);
+      }
+    });
+
+    bubbleLayoutCache = nodes;
+  }
+
+  function bindBubbleCanvasEvents() {
+    const canvas = document.getElementById("sectorBubbleCanvas");
+    const tip = document.getElementById("bubbleTip");
+    if (!canvas || canvas._bound) return;
+    canvas._bound = true;
+
+    function hitTest(clientX, clientY) {
+      const rect = canvas.getBoundingClientRect();
+      const mx = clientX - rect.left, my = clientY - rect.top;
+      for (let i = bubbleLayoutCache.length - 1; i >= 0; i--) {
+        const n = bubbleLayoutCache[i];
+        if (Math.hypot(mx - n.x, my - n.y) <= n.r + 2) return { node: n, mx, my, rect };
+      }
+      return { node: null, mx, my, rect };
+    }
+
+    canvas.addEventListener("mousemove", e => {
+      const { node, mx, my, rect } = hitTest(e.clientX, e.clientY);
+      if (!node) { tip.style.display = "none"; return; }
+      const qm = quadMeta(node.m.q);
+      tip.innerHTML = `
+        <div style="font-weight:800;color:#fff;margin-bottom:3px;">${qm.dot} ${node.b.name} <span style="color:var(--gold);font-size:10.5px;">(${qm.label})</span></div>
+        <div>5日淨流：<strong class="${node.m.x >= 0 ? "c-up" : "c-down"}">${node.m.x >= 0 ? "+" : ""}${node.m.x.toFixed(1)} 億</strong></div>
+        <div>比平常：<strong class="${node.m.y >= 0 ? "c-up" : "c-down"}">${node.m.y >= 0 ? "+" : ""}${node.m.y.toFixed(1)} 億/天</strong></div>
+        <div>當日成交：${node.b.tvYi} 億 ｜ 漲幅均 ${node.b.avgPct >= 0 ? "+" : ""}${node.b.avgPct}%</div>
+        <div style="color:var(--text-sub);margin-top:3px;font-size:10.5px;">領頭：${(node.b.top || []).join("、")}</div>
+        <div style="color:var(--gold);margin-top:2px;font-size:10px;">點擊展開成分股清單</div>
+      `;
+      tip.style.display = "block";
+      tip.style.left = (mx + 215 > rect.width ? Math.max(6, mx - 205) : mx + 12) + "px";
+      tip.style.top = Math.max(8, Math.min(rect.height - 130, my - 20)) + "px";
+    });
+
+    canvas.addEventListener("mouseleave", () => { tip.style.display = "none"; });
+
+    canvas.addEventListener("click", e => {
+      const { node } = hitTest(e.clientX, e.clientY);
+      if (!node) return;
+      if (cfg.secGroup === "fav" && node.b.stockId) {
+        openDetail(node.b.stockId);
+        return;
+      }
+      cfg.secSelected = (cfg.secSelected === node.b.name) ? null : node.b.name;
+      renderApp();
+    });
+  }
+
+  function toggleBubbleReplay() {
+    if (bubbleReplayTimer) {
+      clearInterval(bubbleReplayTimer);
+      bubbleReplayTimer = null;
+      cfg.secReplayIdx = -1;
+      renderApp();
+      return;
+    }
+    const ds = getActiveSectorFlowDataset();
+    const dates = ds.dates || [];
+    if (dates.length < 2) { showToast("歷史日數不足，無法回放"); return; }
+    cfg.secReplayIdx = 0;
+    renderApp();
+    bubbleReplayTimer = setInterval(() => {
+      cfg.secReplayIdx++;
+      if (cfg.secReplayIdx >= dates.length) {
+        clearInterval(bubbleReplayTimer);
+        bubbleReplayTimer = null;
+        cfg.secReplayIdx = dates.length - 1;
+        renderApp();
+        showToast("5日資金軌跡回放完畢");
+        return;
+      }
+      drawSectorBubbleChart();
+      const pill = document.getElementById("bubbleDatePill");
+      if (pill) pill.textContent = `▶ 回放 ${dates[cfg.secReplayIdx]} (${cfg.secReplayIdx + 1}/${dates.length})`;
+    }, 950);
   }
 
   // --- Tab 3: 權證雙核雷達 (全市場大單雷達 + 分點認購買超掃描) ---
@@ -2068,10 +3116,10 @@
             <div style="font-size:10.5px;">${st.chgPct > 0 ? "+" : ""}${st.chgPct.toFixed(2)}%</div>
           </div>
           <div class="num-r">
-            <div style="font-size:10.5px;color:var(--text-sub);">日動 / 避險</div>
-            <div style="font-size:11px;font-weight:700;">
-              <span style="color:${st.momentum.daily >= cfg.momMin ? "#fb923c" : "#d1d5db"}">${st.momentum.daily}</span> /
-              <span class="${st.hedge1dLots >= 0 ? "c-up" : "c-down"}">${st.hedge1dLots >= 0 ? "+" : ""}${st.hedge1dLots}</span>
+            <div style="font-size:10px;color:var(--text-sub);">動 / 籌 ${quadMeta(st.sectorQuad).dot}</div>
+            <div style="font-size:11.5px;font-weight:700;">
+              <span style="color:${st.momScore >= 70 ? "#fb923c" : "#d1d5db"}">${st.momScore}</span> /
+              <span style="color:${st.chipScore >= 70 ? "#34d399" : (st.chipScore < 50 ? "#f87171" : "#d1d5db")}">${st.chipScore}</span>
             </div>
           </div>
         </div>
@@ -2096,8 +3144,20 @@
       ? arr.map(s => `<button class="chip-pill" data-open="${s.id}" style="margin:3px;">${s.id} ${s.name} <span class="chip-cnt">${s.grade}${s.score} · 動${s.momentum.daily}</span></button>`).join("")
       : `<span style="color:var(--text-muted);font-size:12px;">目前無符合個股</span>`;
 
+    const evTabsHtml = `
+      <div class="seg-tabs">
+        <button class="seg-tab ${cfg.eventsSubTab === "events" ? "active" : ""}" data-ev-sub="events">📋 買點事件總匯</button>
+        <button class="seg-tab ${cfg.eventsSubTab === "rank" ? "active" : ""}" data-ev-sub="rank">🏆 100分綜合排行</button>
+      </div>
+    `;
+    if (cfg.eventsSubTab === "rank") {
+      const rankList = getFilteredList();
+      return `<div class="panel-wrap">${evTabsHtml}</div>` + `<div style="margin-top:10px;">${renderRankView(rankList)}</div>`;
+    }
+
     return `
       <div class="panel-wrap">
+        ${evTabsHtml}
         <div class="info-card">
           <h3>📊 市場結構總覽（高量池 ${EVALUATED.length} 檔）</h3>
           <div class="stat-grid-4">
@@ -2127,29 +3187,32 @@
   }
 
   function renderApp() {
-    const titles = { hot: "熱門看板", momentum: "動能節奏", warrant: "權證雙核雷達", rank: "綜合排行", fav: "我的自選", events: "買點事件" };
+    const titles = { hot: "熱門看板", momentum: "動能節奏", sector: "板塊資金泡泡", warrant: "權證雙核雷達", fav: "我的自選", events: "事件與排行" };
     document.getElementById("pageTitle").textContent = titles[cfg.nav] || "熱門看板";
     const alertCnt = EVALUATED.filter(x => x.passMoney && (x.buyA || x.buyB || x.buyC || x.buyD || x.grade === "S")).length;
     document.getElementById("bellCount").textContent = alertCnt;
 
     renderChips();
     const sortSel = document.getElementById("sortSelect");
-    sortSel.style.display = (cfg.nav === "momentum" || cfg.nav === "warrant" || cfg.nav === "events") ? "none" : "inline-block";
+    sortSel.style.display = (cfg.nav === "momentum" || cfg.nav === "sector" || cfg.nav === "warrant" || (cfg.nav === "events" && cfg.eventsSubTab === "events")) ? "none" : "inline-block";
 
     const main = document.getElementById("mainView");
     if (cfg.nav === "hot" || cfg.nav === "fav") {
       const list = getFilteredList();
       document.getElementById("countLabel").textContent = `${list.length} 檔`;
+      const screenerBox = (cfg.nav === "hot") ? renderScreenerPanel() : "";
       const topMomBox = (cfg.nav === "hot") ? renderStrongMomentumBox() : "";
-      main.innerHTML = topMomBox + renderCardsHtml(list);
+      main.innerHTML = screenerBox + topMomBox + renderCardsHtml(list);
     } else if (cfg.nav === "momentum") {
       main.innerHTML = renderMomentumView();
+    } else if (cfg.nav === "sector") {
+      main.innerHTML = renderSectorBubbleView();
+      requestAnimationFrame(() => {
+        drawSectorBubbleChart();
+        bindBubbleCanvasEvents();
+      });
     } else if (cfg.nav === "warrant") {
       main.innerHTML = renderWarrantView();
-    } else if (cfg.nav === "rank") {
-      const list = getFilteredList();
-      document.getElementById("countLabel").textContent = `${list.length} 檔`;
-      main.innerHTML = renderRankView(list);
     } else {
       document.getElementById("countLabel").textContent = `${EVALUATED.length} 檔`;
       main.innerHTML = renderEventsView();
@@ -2237,13 +3300,32 @@
     bt.textContent = st.buyTag;
     bt.className = `pill-tag ${st.buyTagCls}`;
 
-    document.getElementById("dMeta").textContent = `${st.sector} ｜ 成交值 ${st.valYi.toFixed(1)} 億 ｜ 日動能 ${st.momentum.daily} (${st.momentum.dailyDelta >= 0 ? "+" : ""}${st.momentum.dailyDelta}) ｜ 外資連${st.foreignDays}日`;
+    let secQuadStr = "";
+    const sfTheme = RAW_META && RAW_META.sectorFlows && RAW_META.sectorFlows.theme;
+    if (sfTheme && sfTheme.dates && sfTheme.dates.length) {
+      const ldt = sfTheme.dates[sfTheme.dates.length - 1];
+      const bMatch = (sfTheme.snapshots[ldt] || []).find(b => b.name === st.theme);
+      if (bMatch) {
+        const qm = quadMeta(bMatch.iq);
+        secQuadStr = ` ｜ ${qm.dot} ${st.theme}(${qm.label})`;
+      }
+    }
+    document.getElementById("dMeta").textContent = `${st.sector}${secQuadStr} ｜ 成交值 ${st.valYi.toFixed(1)} 億 ｜ 日動能 ${st.momentum.daily} (${st.momentum.dailyDelta >= 0 ? "+" : ""}${st.momentum.dailyDelta})`;
     document.getElementById("dFavBtn").textContent = FAVORITES.has(st.id) ? "♥ 已自選" : "♡ 自選";
     document.getElementById("dBbSettingLbl").textContent = `T${cfg.bbLen} · ${cfg.bbStd.toFixed(1)}σ`;
 
     document.getElementById("dPenaltyWrap").innerHTML = st.penalties.length
       ? st.penalties.map(p => `<span class="pill-tag t-warn" style="margin-left:4px;">${p}</span>`).join("")
       : `<span class="pill-tag t-green">無籌碼紅燈</span>`;
+
+    document.getElementById("dDim4Grid").innerHTML = st.dim4.map(d => `
+      <div class="dim4-card">
+        <div class="dim4-top"><span class="dim4-lbl">${d.label}</span><span class="dim4-wt">${d.wt}</span></div>
+        <div class="dim4-val" style="color:${d.color};">${d.val}</div>
+        <div class="sb-track" style="margin:4px 0;"><div class="sb-fill" style="width:${d.val}%;background:${d.color};"></div></div>
+        <div class="sb-note" title="${d.note}">${d.note}</div>
+      </div>
+    `).join("");
 
     document.getElementById("dScoreBars").innerHTML = Object.values(st.breakdown).map(item => {
       const pct = Math.min(100, Math.max(0, (item.val / item.max) * 100));
@@ -2525,9 +3607,10 @@ if condition_big and (condition_buyA or condition_buyC) then ret = 1;`;
   function exportCsv() {
     const list = getFilteredList();
     if (!list.length) { showToast("目前名單為空"); return; }
-    const hdr = ["代號","名稱","產業","評分等級","總分","買點標籤","最新價","漲跌幅%","成交值(億)","日動能","動能增量","週動能","外資連買天","自營避險1日","融資增減","權證總額(萬)","認購占比%"];
+    const hdr = ["代號","名稱","泡泡族群","板塊象限","評分等級","總分","布林分","動能評分","籌碼評分","板塊分","買點標籤","最新價","漲跌幅%","成交值(億)","日動能","動能增量","週動能","外資連買天","自營避險1日","融資增減","權證總額(萬)","認購占比%"];
     const rows = list.map(s => [
-      s.id, s.name, s.sector, s.grade, s.score, s.buyTag, s.price, s.chgPct, s.valYi,
+      s.id, s.name, s.theme, quadMeta(s.sectorQuad).label, s.grade, s.score,
+      s.techScore, s.momScore, s.chipScore, s.sectorScore, s.buyTag, s.price, s.chgPct, s.valYi,
       s.momentum.daily, s.momentum.dailyDelta, s.momentum.weekly, s.foreignDays,
       s.hedge1dLots, s.margin.chg, s.warrant.totalWan, s.warrant.callRatio
     ]);
@@ -2547,6 +3630,9 @@ if condition_big and (condition_buyA or condition_buyC) then ret = 1;`;
     if (!btn) return;
     document.querySelectorAll("#bottomNav .nav-item").forEach(b => b.classList.remove("active"));
     btn.classList.add("active");
+    if (bubbleReplayTimer && btn.dataset.nav !== "sector") {
+      clearInterval(bubbleReplayTimer); bubbleReplayTimer = null; cfg.secReplayIdx = -1;
+    }
     cfg.nav = btn.dataset.nav;
     renderApp();
     window.scrollTo({ top: 0, behavior: "smooth" });
@@ -2560,6 +3646,39 @@ if condition_big and (condition_buyA or condition_buyC) then ret = 1;`;
   });
 
   document.getElementById("mainView").addEventListener("click", e => {
+    // Multi-Dimensional Screener Panel controls (v4.1)
+    if (e.target.closest("#btnResetScreener")) {
+      e.stopPropagation();
+      cfg.fltQuad = "all"; cfg.fltTheme = "all"; cfg.fltMinMomScore = 0; cfg.fltMinChipScore = 0;
+      renderApp(); showToast("已清除複合選股濾網"); return;
+    }
+    if (e.target.closest("#btnToggleScreener")) {
+      cfg.fltPanelOpen = !cfg.fltPanelOpen; renderApp(); return;
+    }
+    const fqBtn = e.target.closest("[data-flt-quad]");
+    if (fqBtn) { cfg.fltQuad = fqBtn.dataset.fltQuad; renderApp(); return; }
+    const fmBtn = e.target.closest("[data-flt-mom]");
+    if (fmBtn) { cfg.fltMinMomScore = Number(fmBtn.dataset.fltMom); renderApp(); return; }
+    const fcBtn = e.target.closest("[data-flt-chip]");
+    if (fcBtn) { cfg.fltMinChipScore = Number(fcBtn.dataset.fltChip); renderApp(); return; }
+    if (e.target.closest("#btnJumpSectorTab")) {
+      cfg.nav = "sector";
+      document.querySelectorAll("#bottomNav .nav-item").forEach(b => b.classList.toggle("active", b.dataset.nav === "sector"));
+      renderApp(); window.scrollTo({ top: 0, behavior: "smooth" }); return;
+    }
+    const applyThemeBtn = e.target.closest("[data-apply-theme]");
+    if (applyThemeBtn) {
+      cfg.fltTheme = applyThemeBtn.dataset.applyTheme;
+      cfg.fltQuad = "all";
+      cfg.chip = "pool";
+      cfg.nav = "hot";
+      cfg.fltPanelOpen = true;
+      document.querySelectorAll("#bottomNav .nav-item").forEach(b => b.classList.toggle("active", b.dataset.nav === "hot"));
+      renderApp(); window.scrollTo({ top: 0, behavior: "smooth" });
+      showToast(`已鎖定泡泡球族群：${cfg.fltTheme}`);
+      return;
+    }
+
     // Pinned Strong Momentum Box controls
     const smbTab = e.target.closest("[data-smb-tab]");
     if (smbTab) { cfg.momBoxTab = smbTab.dataset.smbTab; cfg.momBoxExpanded = false; renderApp(); return; }
@@ -2576,6 +3695,30 @@ if condition_big and (condition_buyA or condition_buyC) then ret = 1;`;
       showToast(`已複製 ${getStrongMomBoxList().length} 檔強勢動能股代號`);
       return;
     }
+
+    // Sector Bubble Chart controls (v4)
+    const sqBtn = e.target.closest("[data-sec-quad]");
+    if (sqBtn) {
+      const qv = sqBtn.dataset.secQuad;
+      cfg.secQuad = (cfg.secQuad === qv && qv !== "all") ? "all" : qv;
+      renderApp(); return;
+    }
+    const sgBtn = e.target.closest("[data-sec-grp]");
+    if (sgBtn) { cfg.secGroup = sgBtn.dataset.secGrp; cfg.secSelected = null; cfg.secReplayIdx = -1; renderApp(); return; }
+    const sfBtn = e.target.closest("[data-sec-flow]");
+    if (sfBtn) { cfg.secFlow = sfBtn.dataset.secFlow; evaluateAll(); renderApp(); return; }
+    const spBtn = e.target.closest("[data-sec-pick]");
+    if (spBtn) {
+      const nm = spBtn.dataset.secPick;
+      cfg.secSelected = (cfg.secSelected === nm) ? null : nm;
+      renderApp(); return;
+    }
+    if (e.target.closest("#btnClearSecSel")) { cfg.secSelected = null; renderApp(); return; }
+    if (e.target.closest("#btnBubbleReplay")) { toggleBubbleReplay(); return; }
+
+    // Events / Rank sub-tab switch
+    const evSub = e.target.closest("[data-ev-sub]");
+    if (evSub) { cfg.eventsSubTab = evSub.dataset.evSub; renderApp(); return; }
 
     // Momentum tab controls
     const mDir = e.target.closest("[data-mom-dir]");
@@ -2609,6 +3752,13 @@ if condition_big and (condition_buyA or condition_buyC) then ret = 1;`;
     if (openEl) { openDetail(openEl.dataset.open); return; }
     const card = e.target.closest("[data-id]");
     if (card) openDetail(card.dataset.id);
+  });
+
+  document.getElementById("mainView").addEventListener("change", e => {
+    if (e.target && e.target.id === "selFltTheme") {
+      cfg.fltTheme = e.target.value;
+      renderApp();
+    }
   });
 
   document.getElementById("btnToggleSearch").onclick = () => {
@@ -2798,6 +3948,7 @@ if condition_big and (condition_buyA or condition_buyC) then ret = 1;`;
 
   window.addEventListener("resize", () => {
     if (document.getElementById("detailSheet").classList.contains("open") && chartCache) drawDetailChart(chartCache.st);
+    if (cfg.nav === "sector") drawSectorBubbleChart();
   });
 
   loadLiveData();

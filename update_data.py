@@ -13,7 +13,7 @@ import yfinance as yf
 TW_TZ = ZoneInfo("Asia/Taipei")
 ORDINARY_STOCK_RE = re.compile(r"^[1-9]\d{3}$")
 WARRANT_CODE_RE = re.compile(r"^(0[3-8]\d{3,4}[A-Z]?|7[0-3]\d{3,4}[A-Z]?)$")
-WARRANT_TYPE_RE = re.compile(r"(購|售)\d{2}$")
+WARRANT_TYPE_RE = re.compile(r"(購|售)\d{2}[A-Z]?$")
 
 TW_WARRANT_ISSUERS = (
     "元大", "凱基", "群益", "富邦", "永豐", "國泰", "元富", "兆豐",
@@ -23,7 +23,7 @@ TW_WARRANT_ISSUERS = (
 )
 
 CONFIG = {
-    "SCHEMA_VERSION": 3,
+    "SCHEMA_VERSION": 4,
     "FINMIND_TOKEN": os.getenv("FINMIND_TOKEN", "").strip(),
     "FINMIND_URL": "https://api.finmindtrade.com/api/v4/data",
 
@@ -32,6 +32,11 @@ CONFIG = {
     "TPEX_OPENAPI_URL": "https://www.tpex.org.tw/openapi/v1/tpex_mainboard_daily_close_quotes",
     "TWSE_MARGIN_URL": "https://openapi.twse.com.tw/v1/exchangeReport/MI_MARGN",
     "TPEX_MARGIN_URL": "https://www.tpex.org.tw/openapi/v1/tpex_mainboard_margin_balance",
+
+    # 官方免費權證每日成交資料（STOCK_DAY_ALL 不含權證，需走獨立權證端點＋MI_INDEX 備援）
+    "TWSE_WARRANT_OPENAPI_URL": "https://openapi.twse.com.tw/v1/opendata/t187ap42_L",
+    "TWSE_MI_INDEX_URL": "https://www.twse.com.tw/rwd/zh/afterTrading/MI_INDEX",
+    "TPEX_WARRANT_OPENAPI_URL": "https://www.tpex.org.tw/openapi/v1/mopsfin_t187ap42_O",
 
     # 撈取門檻：納入成交值 >= 3 億元前 160 檔普通股
     "FETCH_MIN_TRADING_MONEY": 300_000_000,
@@ -106,12 +111,221 @@ def safe_resample(df: pd.DataFrame, rule: str) -> pd.DataFrame:
 
 
 # ==============================================================================
-# 2. 官方免費 OpenAPI：個股官方開高低收快篩 ＋ 同批解析全市場權證大單雷達
+# 2. 官方免費 OpenAPI：個股官方開高低收快篩 ＋ 獨立官方權證大單雷達
 # ==============================================================================
+def _find_key_by_patterns(sample_row: dict, exact_candidates: list[str], contains_candidates: list[str]) -> str:
+    for k in exact_candidates:
+        if k in sample_row:
+            return k
+    for k in sample_row.keys():
+        kl = str(k).lower()
+        for pat in contains_candidates:
+            if pat in kl:
+                return k
+    return ""
+
+
+def parse_warrant_openapi_rows(rows: list[dict], source_label: str = "") -> list[dict]:
+    """
+    彈性解析 TWSE t187ap42_L 與 TPEx mopsfin_t187ap42_O 權證每日成交資料檔。
+    自動相容中/英文欄位名稱，並自動偵測成交金額單位（元 / 千元 / 萬元）。
+    """
+    if not rows or not isinstance(rows, list):
+        return []
+    sample = next((r for r in rows if isinstance(r, dict) and r), None)
+    if not sample:
+        return []
+
+    k_code = _find_key_by_patterns(
+        sample,
+        ["權證代號", "代號", "證券代號", "WarrantCode", "Code", "SecuritiesCompanyCode"],
+        ["權證代號", "warrantcode", "code"],
+    )
+    k_name = _find_key_by_patterns(
+        sample,
+        ["權證簡稱", "權證名稱", "證券名稱", "名稱", "WarrantName", "Name"],
+        ["權證簡稱", "權證名稱", "warrantname", "name"],
+    )
+    k_val = _find_key_by_patterns(
+        sample,
+        ["成交金額", "成交金額(元)", "成交金額(千元)", "交易金額", "TradeValue", "TransactionAmount", "Turnover"],
+        ["成交金額", "交易金額", "tradevalue", "amount", "turnover"],
+    )
+    k_vol = _find_key_by_patterns(
+        sample,
+        ["成交股數", "成交張數", "成交數量", "成交量", "TradeVolume", "Volume"],
+        ["成交股數", "成交張數", "成交量", "volume"],
+    )
+    k_close = _find_key_by_patterns(
+        sample,
+        ["收盤價", "收市價", "收盤", "ClosingPrice", "Close"],
+        ["收盤", "收市", "close"],
+    )
+    k_und_id = _find_key_by_patterns(
+        sample,
+        ["標的代號", "標的證券代號", "UnderlyingCode", "StockCode"],
+        ["標的代號", "標的證券代號", "underlyingcode"],
+    )
+    k_type = _find_key_by_patterns(
+        sample,
+        ["權證類型", "認購(售)別", "種類", "WarrantType"],
+        ["權證類型", "認購", "warranttype"],
+    )
+
+    val_mult = 1.0
+    if "千" in k_val:
+        val_mult = 1000.0
+    elif "萬" in k_val:
+        val_mult = 10000.0
+
+    vol_mult = 1000.0 if ("張" in k_vol or "千股" in k_vol) else 1.0
+
+    parsed = []
+    for row in rows:
+        if not isinstance(row, dict):
+            continue
+        code = str(row.get(k_code, "")).strip() if k_code else ""
+        name = str(row.get(k_name, "")).strip() if k_name else ""
+        if not code or not name:
+            continue
+
+        tval = parse_number(row.get(k_val)) if k_val else np.nan
+        close_px = parse_number(row.get(k_close)) if k_close else np.nan
+        if (np.isnan(tval) or tval <= 0) and k_vol and not np.isnan(close_px) and close_px > 0:
+            vol = parse_number(row.get(k_vol))
+            if not np.isnan(vol) and vol > 0:
+                tval = vol * vol_mult * close_px
+        elif not np.isnan(tval):
+            tval = tval * val_mult
+
+        if np.isnan(tval) or tval <= 0:
+            continue
+
+        und_id = str(row.get(k_und_id, "")).strip() if k_und_id else ""
+        w_type = ""
+        if k_type:
+            raw_t = str(row.get(k_type, "")).strip()
+            if "購" in raw_t or "call" in raw_t.lower():
+                w_type = "購"
+            elif "售" in raw_t or "put" in raw_t.lower():
+                w_type = "售"
+        if not w_type:
+            m = WARRANT_TYPE_RE.search(name)
+            if m:
+                w_type = m.group(1)
+        if w_type not in ("購", "售"):
+            continue
+
+        parsed.append({
+            "code": code,
+            "name": name,
+            "wType": w_type,
+            "underlyingId": und_id if ORDINARY_STOCK_RE.match(und_id) else "",
+            "tradeVal": float(tval),
+            "close": 0.0 if np.isnan(close_px) else round(float(close_px), 2),
+        })
+
+    print(f"⚡ 解析 {source_label} 權證有量合約: {len(parsed)} 筆 (欄位: code={k_code}, name={k_name}, val={k_val}, mult={val_mult:g})")
+    return parsed
+
+
+def parse_twse_mi_index_warrants(payload: dict, forced_type: str) -> list[dict]:
+    """
+    解析證交所 RWD MI_INDEX?type=0999 (認購) / 0999P (認售) JSON 作為高可靠度備援。
+    """
+    if not isinstance(payload, dict) or payload.get("stat") != "OK":
+        return []
+    tables = payload.get("tables") or []
+    out = []
+    for tbl in tables:
+        fields = [str(f).strip() for f in (tbl.get("fields") or [])]
+        data = tbl.get("data") or []
+        if not fields or not data or "證券代號" not in fields or "成交金額" not in fields:
+            continue
+        i_code = fields.index("證券代號")
+        i_name = fields.index("證券名稱") if "證券名稱" in fields else -1
+        i_val = fields.index("成交金額")
+        i_close = fields.index("收盤價") if "收盤價" in fields else -1
+
+        for r in data:
+            if len(r) <= max(i_code, i_name, i_val):
+                continue
+            code = str(r[i_code]).strip()
+            name = str(r[i_name]).strip() if i_name >= 0 else ""
+            tval = parse_number(r[i_val])
+            if np.isnan(tval) or tval <= 0:
+                continue
+            close_px = parse_number(r[i_close]) if i_close >= 0 else np.nan
+            m = WARRANT_TYPE_RE.search(name)
+            w_type = m.group(1) if m else forced_type
+            out.append({
+                "code": code,
+                "name": name,
+                "wType": w_type,
+                "underlyingId": "",
+                "tradeVal": float(tval),
+                "close": 0.0 if np.isnan(close_px) else round(float(close_px), 2),
+            })
+    return out
+
+
+def fetch_official_warrant_rows(latest_market_date: str = "") -> list[dict]:
+    """
+    從 TWSE / TPEx 官方獨立權證端點抓取每日全市場權證成交資料（0 FinMind 額度）。
+    上市優先抓 t187ap42_L，若遇連假/空陣列自動切換 MI_INDEX (0999 認購 + 0999P 認售)；
+    上櫃抓 mopsfin_t187ap42_O。
+    """
+    headers = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)"}
+    all_rows: list[dict] = []
+
+    # 1) TWSE 上市權證：優先 OpenAPI t187ap42_L
+    twse_rows: list[dict] = []
+    try:
+        resp = requests.get(CONFIG["TWSE_WARRANT_OPENAPI_URL"], headers=headers, timeout=35)
+        resp.raise_for_status()
+        raw = resp.json()
+        if isinstance(raw, list) and len(raw) > 0:
+            twse_rows = parse_warrant_openapi_rows(raw, "TWSE t187ap42_L")
+    except Exception as e:
+        print(f"⚠️ TWSE t187ap42_L 讀取異常 ({e})，將切換 MI_INDEX 備援")
+
+    # 若 t187ap42_L 回傳空陣列或失敗，改抓證交所 MI_INDEX 0999 (認購) + 0999P (認售)
+    if not twse_rows:
+        date_param = latest_market_date.replace("-", "") if latest_market_date else ""
+        for w_code, w_type in (("0999", "購"), ("0999P", "售")):
+            try:
+                params = {"response": "json", "type": w_code}
+                if date_param:
+                    params["date"] = date_param
+                resp = requests.get(CONFIG["TWSE_MI_INDEX_URL"], params=params, headers=headers, timeout=30)
+                resp.raise_for_status()
+                parsed = parse_twse_mi_index_warrants(resp.json(), w_type)
+                twse_rows.extend(parsed)
+                time.sleep(0.35)
+            except Exception as e:
+                print(f"⚠️ TWSE MI_INDEX ({w_code}) 備援失敗: {e}")
+        print(f"⚡ TWSE MI_INDEX 備援取得有量權證合約: {len(twse_rows)} 筆")
+
+    all_rows.extend(twse_rows)
+
+    # 2) TPEx 上櫃權證：OpenAPI mopsfin_t187ap42_O
+    try:
+        resp = requests.get(CONFIG["TPEX_WARRANT_OPENAPI_URL"], headers=headers, timeout=35)
+        resp.raise_for_status()
+        raw = resp.json()
+        if isinstance(raw, list) and len(raw) > 0:
+            tpex_rows = parse_warrant_openapi_rows(raw, "TPEx mopsfin_t187ap42_O")
+            all_rows.extend(tpex_rows)
+    except Exception as e:
+        print(f"⚠️ TPEx mopsfin_t187ap42_O 讀取異常 ({e})，將略過上櫃權證")
+
+    return all_rows
+
+
 def aggregate_warrants_from_rows(warrant_rows: list[dict], name_to_id: dict[str, str]) -> dict[str, dict]:
     """
-    從 TWSE / TPEx 當日全市場報價清單直接解析所有認購／認售權證，
-    加總各標的之成交金額、認購占比、極端大單與前 3 大熱門權證明細。
+    將全市場有量認購／認售權證歸戶至對應標的股票，
+    計算總成交額（萬）、認購占比（%）、單檔最大成交額與前 3 大熱門合約明細。
     """
     if not warrant_rows or not name_to_id:
         return {}
@@ -121,25 +335,29 @@ def aggregate_warrants_from_rows(warrant_rows: list[dict], name_to_id: dict[str,
 
     for row in warrant_rows:
         w_name = row["name"]
-        m = WARRANT_TYPE_RE.search(w_name)
-        if not m:
-            continue
-        w_type = m.group(1)  # "購" or "售"
+        w_type = row.get("wType", "")
+        if w_type not in ("購", "售"):
+            m = WARRANT_TYPE_RE.search(w_name)
+            if not m:
+                continue
+            w_type = m.group(1)
+
         tval = row["tradeVal"]
         if np.isnan(tval) or tval <= 0:
             continue
 
-        matched_sid = None
-        for stock_name in sorted_names:
-            if not w_name.startswith(stock_name):
-                continue
-            rest = w_name[len(stock_name):]
-            if len(rest) >= 4 and (
-                rest[:2] in TW_WARRANT_ISSUERS
-                or re.match(r"^[\u4e00-\u9fff]{2}[0-9A-Z]{2}(購|售)\d{2}$", rest)
-            ):
-                matched_sid = name_to_id[stock_name]
-                break
+        matched_sid = row.get("underlyingId") or None
+        if not matched_sid:
+            for stock_name in sorted_names:
+                if not w_name.startswith(stock_name):
+                    continue
+                rest = w_name[len(stock_name):]
+                if len(rest) >= 4 and (
+                    rest[:2] in TW_WARRANT_ISSUERS
+                    or re.match(r"^[\u4e00-\u9fff]{2,4}[0-9A-Z]{2}(購|售)\d{2}[A-Z]?$", rest)
+                ):
+                    matched_sid = name_to_id[stock_name]
+                    break
 
         if not matched_sid:
             continue
@@ -189,7 +407,6 @@ def fetch_liquid_stocks_and_warrants(
     records = []
     market_dates = {"twse": "", "tpex": ""}
     name_to_id: dict[str, str] = {}
-    warrant_rows: list[dict] = []
 
     def _register_stock_name(sid: str, name: str):
         clean_name = name.strip()
@@ -202,7 +419,7 @@ def fetch_liquid_stocks_and_warrants(
     def _clean_px(v: float, fallback: float) -> float:
         return round(v, 2) if (not np.isnan(v) and v > 0) else round(fallback, 2)
 
-    # 1) TWSE 上市（官方收盤價含 13:30 最後一盤撮合價）
+    # 1) TWSE 上市普通股（官方收盤價含 13:30 最後一盤撮合價）
     resp_twse = requests.get(CONFIG["TWSE_OPENAPI_URL"], headers=headers, timeout=25)
     resp_twse.raise_for_status()
     for row in resp_twse.json():
@@ -235,15 +452,8 @@ def fetch_liquid_stocks_and_warrants(
                     "openapiVolShares": 0.0 if np.isnan(vol_shares) else vol_shares,
                     "openapiDate": d_str,
                 })
-        elif WARRANT_CODE_RE.match(sid) and WARRANT_TYPE_RE.search(name):
-            warrant_rows.append({
-                "code": sid,
-                "name": name,
-                "tradeVal": trade_val,
-                "close": 0.0 if np.isnan(close_px) else round(close_px, 2),
-            })
 
-    # 2) TPEx 上櫃（官方收盤價含 13:30 最後一盤撮合價）
+    # 2) TPEx 上櫃普通股（官方收盤價含 13:30 最後一盤撮合價）
     resp_tpex = requests.get(CONFIG["TPEX_OPENAPI_URL"], headers=headers, timeout=25)
     resp_tpex.raise_for_status()
     for row in resp_tpex.json():
@@ -276,15 +486,13 @@ def fetch_liquid_stocks_and_warrants(
                     "openapiVolShares": 0.0 if np.isnan(vol_shares) else vol_shares,
                     "openapiDate": d_str,
                 })
-        elif WARRANT_CODE_RE.match(sid) and WARRANT_TYPE_RE.search(name):
-            warrant_rows.append({
-                "code": sid,
-                "name": name,
-                "tradeVal": trade_val,
-                "close": 0.0 if np.isnan(close_px) else round(close_px, 2),
-            })
 
+    # 3) 抓取 TWSE / TPEx 官方獨立權證每日成交資料檔並歸戶至標的股
+    valid_dates = [d for d in market_dates.values() if d]
+    latest_d = max(valid_dates) if valid_dates else ""
+    warrant_rows = fetch_official_warrant_rows(latest_d)
     warrant_map = aggregate_warrants_from_rows(warrant_rows, name_to_id)
+
     records.sort(key=lambda x: x["valYi"], reverse=True)
     return records[:max_stocks], market_dates, warrant_map
 
@@ -761,6 +969,224 @@ def build_market_weather(stocks: list[dict]) -> list[dict]:
     return weather
 
 
+# ==============================================================================
+# 5B. 板塊資金四象限泡泡圖運算引擎（漲潮／輪動／觀望／退潮 ＋ 近5日軌跡回放）
+# ==============================================================================
+HOT_THEME_STOCK_MAP = {
+    # 記憶體 / 模組
+    "2408": "記憶體/模組", "2344": "記憶體/模組", "2337": "記憶體/模組", "8299": "記憶體/模組",
+    "3260": "記憶體/模組", "4967": "記憶體/模組", "5289": "記憶體/模組", "8271": "記憶體/模組",
+    "3006": "記憶體/模組", "8150": "記憶體/模組", "6239": "記憶體/模組",
+    # AI伺服器 / 散熱 / 滑軌
+    "2382": "AI伺服器/散熱", "3231": "AI伺服器/散熱", "6669": "AI伺服器/散熱", "2356": "AI伺服器/散熱",
+    "2317": "AI伺服器/散熱", "2376": "AI伺服器/散熱", "3017": "AI伺服器/散熱", "3324": "AI伺服器/散熱",
+    "2421": "AI伺服器/散熱", "3653": "AI伺服器/散熱", "2059": "AI伺服器/散熱", "8210": "AI伺服器/散熱",
+    "2308": "AI伺服器/散熱", "2301": "AI伺服器/散熱", "6805": "AI伺服器/散熱",
+    # PCB / CCL 載板 / 連接器
+    "2383": "PCB/CCL載板", "6274": "PCB/CCL載板", "6213": "PCB/CCL載板", "2368": "PCB/CCL載板",
+    "3037": "PCB/CCL載板", "8046": "PCB/CCL載板", "3189": "PCB/CCL載板", "2313": "PCB/CCL載板",
+    "2316": "PCB/CCL載板", "4958": "PCB/CCL載板", "3044": "PCB/CCL載板", "1815": "PCB/CCL載板",
+    "5349": "PCB/CCL載板", "6191": "PCB/CCL載板", "5469": "PCB/CCL載板", "8358": "PCB/CCL載板",
+    "5457": "PCB/CCL載板",
+    # 矽光子 / 網通 / 光模組 / PA
+    "2345": "網通/高速光模組", "6442": "網通/高速光模組", "3363": "網通/高速光模組", "3163": "網通/高速光模組",
+    "4979": "網通/高速光模組", "4908": "網通/高速光模組", "3081": "網通/高速光模組", "6451": "網通/高速光模組",
+    "3450": "網通/高速光模組", "3105": "網通/高速光模組", "2455": "網通/高速光模組", "8086": "網通/高速光模組",
+    "3491": "網通/高速光模組", "5388": "網通/高速光模組", "6285": "網通/高速光模組", "2332": "網通/高速光模組",
+    # 晶圓代工 / IC設計 / 設備
+    "2330": "半導體/IC設計", "2454": "半導體/IC設計", "3661": "半導體/IC設計", "3443": "半導體/IC設計",
+    "3034": "半導體/IC設計", "2379": "半導體/IC設計", "3529": "半導體/IC設計", "5269": "半導體/IC設計",
+    "2303": "半導體/IC設計", "3711": "半導體/IC設計", "2449": "半導體/IC設計", "3131": "半導體/IC設計",
+    "3583": "半導體/IC設計", "6187": "半導體/IC設計", "2404": "半導體/IC設計", "6139": "半導體/IC設計",
+    "3680": "半導體/IC設計", "6640": "半導體/IC設計", "5443": "半導體/IC設計", "3455": "半導體/IC設計",
+    # 重電 / 儲能 / 綠能
+    "1519": "重電/儲能系統", "1513": "重電/儲能系統", "1503": "重電/儲能系統", "1514": "重電/儲能系統",
+    "1609": "重電/儲能系統", "1605": "重電/儲能系統", "6806": "重電/儲能系統", "6781": "重電/儲能系統",
+    "3211": "重電/儲能系統", "4931": "重電/儲能系統",
+    # 航運 / 航空
+    "2603": "航運/航空", "2609": "航運/航空", "2615": "航運/航空", "2618": "航運/航空",
+    "2610": "航運/航空", "2606": "航運/航空", "2637": "航運/航空",
+    # 軍工 / 低軌 / 機器人精密件
+    "4916": "軍工/精密機構件", "2634": "軍工/精密機構件", "8033": "軍工/精密機構件", "2208": "軍工/精密機構件",
+    "2049": "軍工/精密機構件", "2359": "軍工/精密機構件", "4562": "軍工/精密機構件", "4576": "軍工/精密機構件",
+    "1590": "軍工/精密機構件", "2354": "軍工/精密機構件", "3019": "軍工/精密機構件", "2374": "軍工/精密機構件",
+    # 軟體 / 資服 AI
+    "8099": "軟體/資服AI", "6214": "軟體/資服AI", "3029": "軟體/資服AI", "2453": "軟體/資服AI",
+}
+
+
+def resolve_stock_theme(stock_id: str, sector: str) -> str:
+    if stock_id in HOT_THEME_STOCK_MAP:
+        return HOT_THEME_STOCK_MAP[stock_id]
+    s = str(sector or "")
+    if "半導體" in s:
+        return "半導體/IC設計"
+    if "通信" in s or "網路" in s:
+        return "網通/高速光模組"
+    if "電腦" in s or "週邊" in s:
+        return "AI伺服器/散熱"
+    if "零組件" in s:
+        return "PCB/CCL載板"
+    if "光電" in s:
+        return "光電/面板光學"
+    if "航運" in s:
+        return "航運/航空"
+    if "電機" in s or "電器" in s or "綠能" in s:
+        return "重電/儲能系統"
+    if "金融" in s or "保險" in s:
+        return "金融保險"
+    if "生技" in s or "醫療" in s:
+        return "生技醫療"
+    if "塑膠" in s or "化學" in s or "化學生技" in s:
+        return "石化/特用化學"
+    if "鋼鐵" in s or "建材" in s or "營造" in s or "水泥" in s:
+        return "鋼鐵/營建傳產"
+    if "資訊服務" in s or "數位" in s:
+        return "軟體/資服AI"
+    return s if s and s not in ("上市", "上櫃") else "其他熱門族群"
+
+
+def _classify_quadrant(x_val: float, y_val: float) -> str:
+    if x_val > 0 and y_val >= 0:
+        return "rising"     # 漲潮：加速流入
+    if x_val > 0 and y_val < 0:
+        return "rotating"   # 輪動：流入但放緩
+    if x_val <= 0 and y_val >= 0:
+        return "watching"   # 觀望：流出但放緩
+    return "ebbing"         # 退潮：加速流出
+
+
+def build_sector_capital_flows(stocks: list[dict], group_field: str = "sector", replay_days: int = 5) -> dict:
+    """
+    依各板塊每日法人淨流與量價資金流，計算四象限泡泡圖座標（X=近5日累計資金流 億、Y=今日對比20日均額加速度 億/天），
+    並輸出最近 5 個交易日快照供前端「回放」動畫使用。
+    """
+    # 建立所有個股的日期 -> (instFlowYi, volFlowYi, turnoverYi, pctChg) 對照
+    all_dates_set = set()
+    stock_daily_maps = []
+
+    for st in stocks:
+        bars = st.get("bars", {}).get("D", [])
+        inst = st.get("instDaily", [])
+        if len(bars) < 6:
+            continue
+        grp = str(st.get(group_field) or "其他").strip() or "其他"
+        dmap = {}
+        n_b = len(bars)
+        n_i = len(inst)
+        start_idx = max(1, n_b - 26)
+        for i in range(start_idx, n_b):
+            dt_str = datetime.fromtimestamp(bars[i][0] / 1000.0, tz=TW_TZ).strftime("%Y-%m-%d")
+            close_px = float(bars[i][4])
+            prev_px = float(bars[i - 1][4])
+            vol_lots = float(bars[i][5])
+            pct = ((close_px / prev_px) - 1.0) * 100.0 if prev_px > 0 else 0.0
+            tv_yi = (vol_lots * 1000.0 * close_px) / 1e8
+            # 量價方向資金流：以 ±3% 漲跌作為滿額力道權重
+            strength = max(-1.0, min(1.0, pct / 3.0))
+            vol_flow_yi = tv_yi * strength
+
+            inst_lots = 0.0
+            if n_i == n_b:
+                r = inst[i]
+                inst_lots = float(r[0] + r[1] + r[2] + (r[3] if len(r) >= 4 else 0))
+            inst_flow_yi = (inst_lots * 1000.0 * close_px) / 1e8
+
+            dmap[dt_str] = (inst_flow_yi, vol_flow_yi, tv_yi, pct)
+            all_dates_set.add(dt_str)
+
+        if dmap:
+            stock_daily_maps.append((grp, st["id"], st["name"], st.get("valYi", 0.0), dmap))
+
+    sorted_dates = sorted(all_dates_set)
+    if len(sorted_dates) < 2:
+        return {"dates": [], "snapshots": {}}
+
+    target_dates = sorted_dates[-min(replay_days, len(sorted_dates)):]
+
+    # 彙總各板塊每日序列
+    group_stocks: dict[str, list] = {}
+    for grp, sid, sname, val_yi, dmap in stock_daily_maps:
+        group_stocks.setdefault(grp, []).append((sid, sname, val_yi, dmap))
+
+    snapshots = {}
+    for snap_dt in target_dates:
+        dt_idx = sorted_dates.index(snap_dt)
+        win20_dates = sorted_dates[max(0, dt_idx - 19):dt_idx + 1]
+        win5_dates = sorted_dates[max(0, dt_idx - 4):dt_idx + 1]
+
+        bubbles = []
+        for grp, members in group_stocks.items():
+            # 計算該板塊在 win20_dates 每一天的彙總
+            inst_by_day = []
+            vol_by_day = []
+            for d in win20_dates:
+                s_inst = 0.0
+                s_vol = 0.0
+                for _, _, _, dm in members:
+                    rec = dm.get(d)
+                    if rec:
+                        s_inst += rec[0]
+                        s_vol += rec[1]
+                inst_by_day.append(s_inst)
+                vol_by_day.append(s_vol)
+
+            # 近 5 日累計 (X)
+            k5 = len(win5_dates)
+            inst_x = sum(inst_by_day[-k5:]) if inst_by_day else 0.0
+            vol_x = sum(vol_by_day[-k5:]) if vol_by_day else 0.0
+
+            # 今日值 - 近20日平均 (Y = 比平常更偏買 億/天)
+            inst_today = inst_by_day[-1] if inst_by_day else 0.0
+            inst_avg20 = (sum(inst_by_day) / len(inst_by_day)) if inst_by_day else 0.0
+            inst_y = inst_today - inst_avg20
+
+            vol_today = vol_by_day[-1] if vol_by_day else 0.0
+            vol_avg20 = (sum(vol_by_day) / len(vol_by_day)) if vol_by_day else 0.0
+            vol_y = vol_today - vol_avg20
+
+            # 當日板塊成交總值與上漲家數
+            tv_today = 0.0
+            up_cnt = 0
+            tot_cnt = 0
+            pct_sum = 0.0
+            for _, _, _, dm in members:
+                rec = dm.get(snap_dt)
+                if rec:
+                    tv_today += rec[2]
+                    pct_sum += rec[3]
+                    tot_cnt += 1
+                    if rec[3] > 0:
+                        up_cnt += 1
+
+            if tot_cnt == 0:
+                continue
+
+            top_names = [m[1] for m in sorted(members, key=lambda x: x[2], reverse=True)[:3]]
+            bubbles.append({
+                "name": grp,
+                "cnt": len(members),
+                "tvYi": round(tv_today, 1),
+                "avgPct": round(pct_sum / max(1, tot_cnt), 2),
+                "upRatio": round((up_cnt / max(1, tot_cnt)) * 100.0, 0),
+                "ix": round(inst_x, 2),
+                "iy": round(inst_y, 2),
+                "i1d": round(inst_today, 2),
+                "iq": _classify_quadrant(inst_x, inst_y),
+                "vx": round(vol_x, 2),
+                "vy": round(vol_y, 2),
+                "v1d": round(vol_today, 2),
+                "vq": _classify_quadrant(vol_x, vol_y),
+                "top": top_names,
+            })
+
+        # 依成交金額排序，保留前 18 大主要板塊避免畫面過於擁擠
+        bubbles.sort(key=lambda b: b["tvYi"], reverse=True)
+        snapshots[snap_dt] = bubbles[:18]
+
+    return {"dates": target_dates, "snapshots": snapshots}
+
+
 def fetch_yfinance_intraday_compact(stock_id: str, market: str, freq: str, keep_n: int) -> list:
     suffix = ".TWO" if market == "tpex" else ".TW"
     interval = "30m" if freq == "30m" else "60m"
@@ -897,7 +1323,7 @@ def update_rolling_warrant(prev_rec: dict | None, latest_w: dict | None, market_
 def main():
     now_tw = datetime.now(TW_TZ)
     print("=" * 76)
-    print(f"🚀 開始更新台股布林 × 動能節奏 × 權證大單 × 籌碼資料 v3 ({now_tw.strftime('%Y-%m-%d %H:%M:%S CST')})")
+    print(f"🚀 開始更新台股布林 × 動能節奏 × 權證大單 × 板塊資金流 v4.1 ({now_tw.strftime('%Y-%m-%d %H:%M:%S CST')})")
     print("=" * 76)
 
     liquid_stocks, market_dates, warrant_map = fetch_liquid_stocks_and_warrants(
@@ -917,7 +1343,7 @@ def main():
     existing = load_existing_cache(CONFIG["OUTPUT_FILE"])
     prev_by_id = {s["id"]: s for s in existing.get("stocks", [])}
 
-    is_same_schema = existing.get("meta", {}).get("schemaVersion") == CONFIG["SCHEMA_VERSION"]
+    is_same_schema = existing.get("meta", {}).get("schemaVersion", 0) >= 3
     can_reuse_daily = (
         not CONFIG["FORCE_FULL_REFRESH"]
         and is_same_schema
@@ -1041,6 +1467,7 @@ def main():
                 "name": item["name"],
                 "market": market,
                 "sector": sector,
+                "theme": resolve_stock_theme(sid, sector),
                 "valYi": item["valYi"],
                 "price": latest_price,
                 "prevClose": prev_close,
@@ -1075,6 +1502,10 @@ def main():
             print(f"   進度: {idx}/{len(liquid_stocks)} | 成功寫入: {len(output_stocks)} 檔 | FinMind 請求: {client.request_count}")
 
     market_weather = build_market_weather(output_stocks)
+    sector_flows = {
+        "sector": build_sector_capital_flows(output_stocks, group_field="sector", replay_days=5),
+        "theme": build_sector_capital_flows(output_stocks, group_field="theme", replay_days=5),
+    }
 
     payload = {
         "meta": {
@@ -1087,7 +1518,8 @@ def main():
             "marginCount": len(margin_map),
             "warrantUnderlyingCount": len(warrant_map),
             "marketWeather": market_weather,
-            "source": "TWSE/TPEx 官方收盤/融資/權證大單 + FinMind (月週日/法人避險) + yfinance (分K)",
+            "sectorFlows": sector_flows,
+            "source": "TWSE/TPEx 官方收盤/融資/權證大單 + FinMind (月週日/法人避險) + yfinance (分K) + 板塊資金泡泡",
             "finmindRequests": client.request_count,
             "reusedDailyCache": can_reuse_daily,
         },
@@ -1099,7 +1531,7 @@ def main():
 
     size_kb = os.path.getsize(CONFIG["OUTPUT_FILE"]) / 1024.0
     print("=" * 76)
-    print(f"✅ 已產出 {CONFIG['OUTPUT_FILE']} v3 ({size_kb:.1f} KB, 共 {len(output_stocks)} 檔真實台股)")
+    print(f"✅ 已產出 {CONFIG['OUTPUT_FILE']} v4.1 ({size_kb:.1f} KB, 共 {len(output_stocks)} 檔真實台股)")
     print("=" * 76)
 
 
