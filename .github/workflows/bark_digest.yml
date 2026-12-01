@@ -1,0 +1,51 @@
+name: Send Daily Bark Stock Digest
+
+on:
+  schedule:
+    # 台灣時間 (UTC+8) 平日 08:30 盤前推播（開盤前 30 分鐘）
+    - cron: '30 0 * * 1-5'
+    # 台灣時間 (UTC+8) 平日 16:45 盤後法人＋關鍵分點總整理推播
+    - cron: '45 8 * * 1-5'
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: '選擇測試推播時段 (morning=盤前 / evening=盤後)'
+        required: true
+        default: 'morning'
+        type: choice
+        options:
+          - morning
+          - evening
+
+jobs:
+  notify:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install requests
+        run: pip install --quiet requests
+
+      - name: Send Bark Push Notification
+        env:
+          BARK_URL: ${{ secrets.BARK_URL }}
+          DASHBOARD_URL: https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}/
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            MODE="${{ github.event.inputs.mode }}"
+          else
+            TW_HOUR=$(TZ='Asia/Taipei' date +%H)
+            if [ "$TW_HOUR" -lt 12 ]; then
+              MODE="morning"
+            else
+              MODE="evening"
+            fi
+          fi
+          echo "Push mode: $MODE"
+          python send_bark.py --mode "$MODE"
