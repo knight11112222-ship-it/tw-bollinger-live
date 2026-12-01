@@ -1447,164 +1447,9 @@ def fetch_market_thermometer_macro(
 
 
 
-# ==============================================================================
-# 5D. 美股追蹤清單（Indices + AI/半導體 + 雲端CSP + 熱門科技股，0 FinMind 額度）
-# ==============================================================================
-US_WATCHLIST = [
-    ("^SOX", "費城半導體", "INDEX", "費半指數"),
-    ("^IXIC", "那斯達克", "INDEX", "美股大盤"),
-    ("^GSPC", "標普500", "INDEX", "美股大盤"),
-    ("NVDA", "輝達 NVIDIA", "NASDAQ", "AI晶片/GPU"),
-    ("TSM", "台積電 ADR", "NYSE", "晶圓代工"),
-    ("AVGO", "博通 Broadcom", "NASDAQ", "ASIC/網通晶片"),
-    ("MRVL", "邁威爾 Marvell", "NASDAQ", "ASIC/光通訊"),
-    ("AMD", "超微 AMD", "NASDAQ", "AI晶片/CPU"),
-    ("TSLA", "特斯拉 Tesla", "NASDAQ", "電動車/自駕"),
-    ("MU", "美光 Micron", "NASDAQ", "記憶體/HBM"),
-    ("SMCI", "美超微 SMCI", "NASDAQ", "AI伺服器"),
-    ("ARM", "安謀 ARM", "NASDAQ", "IP矽智財"),
-    ("AAPL", "蘋果 Apple", "NASDAQ", "消費電子/AI"),
-    ("MSFT", "微軟 Microsoft", "NASDAQ", "雲端/CSP"),
-    ("AMZN", "亞馬遜 Amazon", "NASDAQ", "雲端/CSP"),
-    ("GOOGL", "Alphabet", "NASDAQ", "雲端/CSP"),
-    ("META", "Meta", "NASDAQ", "雲端/CSP"),
-    ("PLTR", "Palantir", "NASDAQ", "AI軟體"),
-]
-
-
-def _yf_history_to_compact(hist: pd.DataFrame, keep_n: int, is_intraday: bool = False) -> list:
-    if hist is None or hist.empty:
-        return []
-    if isinstance(hist.columns, pd.MultiIndex):
-        hist.columns = hist.columns.get_level_values(0)
-    df = hist.reset_index()
-    tcol = "Datetime" if "Datetime" in df.columns else ("Date" if "Date" in df.columns else df.columns[0])
-    df = df.rename(columns={
-        tcol: "dt", "Open": "open", "High": "high",
-        "Low": "low", "Close": "close", "Volume": "volume",
-    })
-    dt_s = pd.to_datetime(df["dt"])
-    if dt_s.dt.tz is None:
-        dt_s = dt_s.dt.tz_localize(TW_TZ)
-    else:
-        dt_s = dt_s.dt.tz_convert(TW_TZ)
-    df["dt"] = dt_s
-    for col in ("open", "high", "low", "close", "volume"):
-        df[col] = pd.to_numeric(df[col], errors="coerce")
-    df = df.dropna(subset=["close"])
-    df = df[df["close"] > 0].sort_values("dt").tail(keep_n)
-
-    bars = []
-    for _, r in df.iterrows():
-        ts_ms = int(r["dt"].timestamp() * 1000)
-        vol_raw = 0.0 if np.isnan(r["volume"]) else float(r["volume"])
-        vol_lots = int(round(vol_raw / 1000.0))
-        bars.append([
-            ts_ms,
-            round(float(r["open"]), 2),
-            round(float(r["high"]), 2),
-            round(float(r["low"]), 2),
-            round(float(r["close"]), 2),
-            max(0, vol_lots),
-        ])
-    return bars
-
-
-def fetch_us_watchlist_stocks(prev_us_list: list[dict] | None = None) -> list[dict]:
-    """
-    透過 yfinance 抓取核心美股與費半/那指/標普的多週期 K 線（月/週/日/60m/30m），
-    供前端美股追蹤清單與 TradingView 雙引擎看圖／畫線使用（0 FinMind 額度）。
-    """
-    prev_map = {s["id"]: s for s in (prev_us_list or []) if isinstance(s, dict) and s.get("id")}
-    out = []
-
-    for sym, cname, exchange, theme in US_WATCHLIST:
-        try:
-            tk = yf.Ticker(sym)
-            hist_d = tk.history(period="3y", interval="1d", auto_adjust=False)
-            if hist_d is None or hist_d.empty or len(hist_d) < 25:
-                if sym in prev_map:
-                    out.append(prev_map[sym])
-                continue
-
-            if isinstance(hist_d.columns, pd.MultiIndex):
-                hist_d.columns = hist_d.columns.get_level_values(0)
-
-            df_d = hist_d.reset_index()
-            tcol = "Date" if "Date" in df_d.columns else df_d.columns[0]
-            df_d = df_d.rename(columns={
-                tcol: "dt", "Open": "open", "High": "high",
-                "Low": "low", "Close": "close", "Volume": "volume",
-            })
-            dt_s = pd.to_datetime(df_d["dt"])
-            if dt_s.dt.tz is None:
-                df_d["date"] = dt_s.dt.strftime("%Y-%m-%d")
-            else:
-                df_d["date"] = dt_s.dt.tz_convert("America/New_York").dt.strftime("%Y-%m-%d")
-
-            for col in ("open", "high", "low", "close", "volume"):
-                df_d[col] = pd.to_numeric(df_d[col], errors="coerce")
-            df_d = df_d.dropna(subset=["close"])
-            df_d = df_d[df_d["close"] > 0].sort_values("date").reset_index(drop=True)
-            if len(df_d) < 25:
-                if sym in prev_map:
-                    out.append(prev_map[sym])
-                continue
-
-            df_w = daily_to_weekly(df_d)
-            df_m = daily_to_monthly(df_d)
-
-            bars_d, _ = df_daily_to_compact_bars(df_d, CONFIG["KEEP_BARS_D"])
-            bars_w, _ = df_daily_to_compact_bars(df_w, CONFIG["KEEP_BARS_W"])
-            bars_m, _ = df_daily_to_compact_bars(df_m, CONFIG["KEEP_BARS_M"])
-
-            hist_30m = tk.history(period="1mo", interval="30m", auto_adjust=False)
-            hist_60m = tk.history(period="2mo", interval="60m", auto_adjust=False)
-            bars_30m = _yf_history_to_compact(hist_30m, CONFIG["KEEP_BARS_30M"], is_intraday=True)
-            bars_60m = _yf_history_to_compact(hist_60m, CONFIG["KEEP_BARS_60M"], is_intraday=True)
-
-            latest_price = round(float(bars_d[-1][4]), 2)
-            prev_close = round(float(bars_d[-2][4]), 2) if len(bars_d) >= 2 else latest_price
-            last_vol_shares = 0.0 if np.isnan(df_d.iloc[-1]["volume"]) else float(df_d.iloc[-1]["volume"])
-            val_usd_yi = round((latest_price * last_vol_shares) / 1e8, 2)
-
-            mom_obj = compute_momentum_metrics(
-                bars_d, bars_w, {"foreignDays": 0, "trustDays": 0, "hedge1dLots": 0}, max(10.0, val_usd_yi), 0.0
-            )
-            mom_obj["inst"] = 0.0
-
-            out.append({
-                "id": sym,
-                "name": cname,
-                "market": exchange,
-                "sector": theme,
-                "theme": theme,
-                "isUS": True,
-                "valYi": val_usd_yi,
-                "price": latest_price,
-                "prevClose": prev_close,
-                "momentum": mom_obj,
-                "bars": {
-                    "M": bars_m,
-                    "W": bars_w,
-                    "D": bars_d,
-                    "60m": bars_60m,
-                    "30m": bars_30m,
-                },
-            })
-            time.sleep(0.15)
-        except Exception as e:
-            print(f"   [美股略過 {sym}] {e}")
-            if sym in prev_map:
-                out.append(prev_map[sym])
-
-    print(f"🇺🇸 取得美股追蹤清單: {len(out)}/{len(US_WATCHLIST)} 檔")
-    return out
-
-
 
 # ==============================================================================
-# 5E. 關鍵分點進出追蹤引擎（MoneyDJ 公開分點報表多鏡像抓取，0 FinMind 額度）
+# 5D. 關鍵分點進出追蹤引擎（MoneyDJ 公開分點報表多鏡像抓取，0 FinMind 額度）
 # ==============================================================================
 MONEYDJ_ZGB_MIRRORS = (
     "https://fubon-ebrokerdj.fbs.com.tw/z/zg/zgb/zgb0.djhtm",
@@ -1839,7 +1684,7 @@ def fetch_key_broker_branches(
 def main():
     now_tw = datetime.now(TW_TZ)
     print("=" * 76)
-    print(f"🚀 開始更新台股布林 × 動能節奏 × 權證大單 × 板塊資金流 v4.8 ({now_tw.strftime('%Y-%m-%d %H:%M:%S CST')})")
+    print(f"🚀 開始更新台股布林 × 動能節奏 × 權證大單 × 板塊資金流 v4.9 ({now_tw.strftime('%Y-%m-%d %H:%M:%S CST')})")
     print("=" * 76)
 
     liquid_stocks, market_dates, warrant_map, all_vol_lots = fetch_liquid_stocks_and_warrants(
@@ -2026,7 +1871,6 @@ def main():
         latest_market_date=latest_market_date,
         prev_macro=existing.get("meta", {}).get("marketMacro"),
     )
-    us_stocks = fetch_us_watchlist_stocks(prev_us_list=existing.get("usStocks"))
     key_branches = fetch_key_broker_branches(
         all_vol_lots=all_vol_lots,
         latest_market_date=latest_market_date,
@@ -2041,19 +1885,17 @@ def main():
             "twseDate": market_dates["twse"],
             "tpexDate": market_dates["tpex"],
             "stockCount": len(output_stocks),
-            "usStockCount": len(us_stocks),
             "keyBranchCount": len(key_branches),
             "marginCount": len(margin_map),
             "warrantUnderlyingCount": len(warrant_map),
             "marketWeather": market_weather,
             "marketMacro": market_macro,
             "sectorFlows": sector_flows,
-            "source": "TWSE/TPEx 官方收盤/融資/權證大單 + FinMind (月週日/法人避險) + MoneyDJ 關鍵分點 + yfinance (分K/VIX/美股)",
+            "source": "TWSE/TPEx 官方收盤/融資/權證大單 + FinMind (月週日/法人避險) + MoneyDJ 關鍵分點 + yfinance (分K/VIX)",
             "finmindRequests": client.request_count,
             "reusedDailyCache": can_reuse_daily,
         },
         "stocks": output_stocks,
-        "usStocks": us_stocks,
         "keyBranches": key_branches,
     }
 
@@ -2062,7 +1904,7 @@ def main():
 
     size_kb = os.path.getsize(CONFIG["OUTPUT_FILE"]) / 1024.0
     print("=" * 76)
-    print(f"✅ 已產出 {CONFIG['OUTPUT_FILE']} v4.8 ({size_kb:.1f} KB, 共 {len(output_stocks)} 檔真實台股)")
+    print(f"✅ 已產出 {CONFIG['OUTPUT_FILE']} v4.9 ({size_kb:.1f} KB, 共 {len(output_stocks)} 檔真實台股)")
     print("=" * 76)
 
 
