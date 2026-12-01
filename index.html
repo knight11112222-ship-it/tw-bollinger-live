@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-<title>台股布林 × 美股追蹤畫圖 × 市場溫度計 v4.7</title>
+<title>台股布林 × 關鍵分點追蹤 × 美股畫圖 v4.8</title>
 <style>
   :root {
     --bg: #121212;
@@ -1357,6 +1357,173 @@
     align-items: center;
   }
 
+
+  /* ==========================================================================
+     v4.8 Key Broker Branch Cards & Co-Buy Radar (關鍵分點追蹤卡片)
+     ========================================================================== */
+  .seg-tabs-3 {
+    display: grid; grid-template-columns: repeat(3, 1fr); border-bottom: 1px solid var(--border);
+  }
+  .fav-mode-bar {
+    display: flex; align-items: center; justify-content: center;
+    padding: 4px 14px 10px;
+  }
+  .kb-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+  }
+  @media (max-width: 359px) { .kb-grid { grid-template-columns: 1fr; } }
+  @media (min-width: 1024px) { .kb-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; } }
+
+  .kb-card {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    padding: 11px 10px 9px;
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+    transition: border-color 0.15s;
+  }
+  .kb-card:hover { border-color: var(--gold); }
+  .kb-head {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 4px;
+  }
+  .kb-name {
+    font-size: 14.5px;
+    font-weight: 800;
+    color: var(--text-strong);
+    line-height: 1.25;
+  }
+  .kb-sub-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 4px;
+    flex-wrap: wrap;
+    margin-top: 2px;
+  }
+  .kb-tag {
+    font-size: 10px;
+    font-weight: 700;
+    padding: 1.5px 5.5px;
+    border-radius: 5px;
+    background: var(--bg-pill);
+    color: var(--cyan);
+    border: 1px solid var(--border);
+  }
+  .kb-tag.dt { color: var(--orange); }
+  .kb-tag.hr { color: var(--gold); }
+  .kb-tag.fg { color: var(--purple); }
+  .kb-date {
+    font-size: 10.5px;
+    color: var(--text-muted);
+    font-family: ui-monospace, monospace;
+  }
+  .kb-amt-row {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    font-size: 11px;
+    color: var(--text-sub);
+    font-family: ui-monospace, monospace;
+  }
+  .kb-amt-bar {
+    flex: 1;
+    display: flex;
+    border-radius: 6px;
+    overflow: hidden;
+    font-size: 11px;
+    font-weight: 800;
+    line-height: 1.55;
+  }
+  .kb-amt-buy {
+    background: var(--up-soft);
+    color: var(--up-text);
+    text-align: center;
+    padding: 1px 4px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .kb-amt-sell {
+    background: var(--down-soft);
+    color: var(--down-text);
+    text-align: center;
+    padding: 1px 4px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .kb-tbl {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 11.5px;
+  }
+  .kb-tbl th {
+    font-size: 10px;
+    color: var(--text-muted);
+    font-weight: 600;
+    padding: 2px 2px 4px;
+    text-align: left;
+  }
+  .kb-tbl th.r, .kb-tbl td.r {
+    text-align: right;
+    font-family: ui-monospace, monospace;
+  }
+  .kb-tbl tr.kb-row {
+    cursor: pointer;
+    border-radius: 5px;
+  }
+  .kb-tbl tr.kb-row:hover td {
+    background: var(--bg-card-hover);
+  }
+  .kb-tbl td {
+    padding: 3.5px 2px;
+    white-space: nowrap;
+  }
+  .kb-tbl tr.kb-div td {
+    padding-top: 6px;
+    border-top: 1px dashed var(--border);
+  }
+  .kb-st-name {
+    font-weight: 700;
+    color: var(--text-strong);
+    max-width: 70px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    display: inline-block;
+    vertical-align: bottom;
+  }
+  .kb-foot {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding-top: 4px;
+    border-top: 1px solid var(--border);
+    font-size: 10.5px;
+    color: var(--text-muted);
+  }
+  .kb-more-btn {
+    border: none;
+    background: transparent;
+    color: var(--gold);
+    font-size: 11px;
+    font-weight: 700;
+    cursor: pointer;
+    padding: 2px 4px;
+  }
+  .kb-more-btn:hover { text-decoration: underline; }
+  .kb-cobuy-wrap {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+
   /* Header Quick Theme Picker Popover & Settings Theme Grid */
   .theme-btn-badge {
     width: 36px; height: 36px; border-radius: 10px; border: none;
@@ -1623,6 +1790,11 @@
       <div class="info-card" style="padding:11px;margin-top:11px;" id="dWarrantContractsCard">
         <h3>⚡ 熱門權證大單合約 Top 3</h3>
         <div id="dWarrantContracts"></div>
+      </div>
+
+      <div class="info-card" style="padding:11px;margin-top:11px;display:none;" id="dKeyBranchCard">
+        <h3>🏦 今日關鍵分點進出（18 大追蹤分點）</h3>
+        <div id="dKeyBranchBody"></div>
       </div>
 
       <div class="info-card" style="padding:11px;margin-top:11px;">
@@ -1893,8 +2065,28 @@
   let US_STOCKS = [];
   let US_EVALUATED = [];
   let FAVORITES = new Set();
+  let KEY_BRANCHES = [];
+  let FAV_BRANCHES = new Set();
+  let FAV_BRANCHES_INIT = false;
+  let EXPANDED_BRANCHES = new Set();
   let BRANCH_RECORDS = [];
   let CUSTOM_US_TICKERS = [];
+
+  try {
+    const rawFb = localStorage.getItem("tw_bb_fav_branches_v48");
+    if (rawFb !== null) {
+      const parsedFb = JSON.parse(rawFb);
+      if (Array.isArray(parsedFb)) {
+        FAV_BRANCHES = new Set(parsedFb);
+        FAV_BRANCHES_INIT = true;
+      }
+    }
+  } catch (_) {}
+
+  function saveFavBranches() {
+    FAV_BRANCHES_INIT = true;
+    try { localStorage.setItem("tw_bb_fav_branches_v48", JSON.stringify(Array.from(FAV_BRANCHES))); } catch (_) {}
+  }
 
   try {
     const savedUs = JSON.parse(localStorage.getItem("tw_bb_custom_us_v47") || "[]");
@@ -1945,8 +2137,11 @@
     momMin: 6.0,
     momDeltaMin: 3.0,
     chkNearWeekGrace: true,
+    // Fav & Key Broker Branch sub-state (v4.8)
+    favSubTab: "stock",   // stock | branch
+    kbFilter: "all",      // all | fav | daytrade | highret | foreign
     // Warrant Tab sub-state
-    wSubTab: "market",    // market | branch
+    wSubTab: "market",    // market | keybranch | branch
     wFilter: "all",       // all | million | call75 | streak | hedge | snipe | put_warn
     bFilter: "all",       // all | million | cluster | local | hq | stock_only
     // Bollinger params
@@ -2464,6 +2659,11 @@
         bars
       };
     }).filter(s => s.id && s.price > 0);
+
+    KEY_BRANCHES = Array.isArray(payload.keyBranches) ? payload.keyBranches.filter(b => b && b.name) : [];
+    if (!FAV_BRANCHES_INIT && KEY_BRANCHES.length) {
+      KEY_BRANCHES.forEach(b => { if (b.defaultFav) FAV_BRANCHES.add(b.name); });
+    }
 
     if (!RAW_META.marketWeather || !RAW_META.marketWeather.length) {
       RAW_META.marketWeather = buildFallbackWeather(ALL_STOCKS);
@@ -3389,10 +3589,47 @@
     };
   }
 
+  function buildTwOfficialPlaceholder(sid, sname) {
+    const code = String(sid || "").trim();
+    if (!code) return null;
+    const emptyTf = { valid: false, mid: null, up: null, dn: null, pb: null, aboveMid: false, midUp: false, opening: false, converging: false, label: "TV官方圖檢視" };
+    return {
+      id: code,
+      name: sname || code,
+      market: "twse",
+      sector: "分點追蹤標的",
+      theme: "分點追蹤標的",
+      isUS: false,
+      isCustomOnly: true,
+      valYi: 0, price: 0, prevClose: 0, chgPct: 0,
+      dBias: null, wBias: null, above8MA: false,
+      strongStreak: 0, weakStreak: 0,
+      foreign5dLots: 0, trust5dLots: 0, dealerSelf5dLots: 0, hedge5dLots: 0, hedge1dLots: 0, inst5dYi: 0,
+      instDaily: [],
+      momentum: { daily: 0, dailyDelta: 0, weekly: 0, weeklyDelta: 0, inst: 0 },
+      margin: { bal: 0, chg: 0, chg5d: 0, decDays: 0, limit: 0, usage: 0, shortBal: 0, shortRatio: 0 },
+      warrant: { totalWan: 0, callWan: 0, putWan: 0, callRatio: 0, callCnt: 0, putCnt: 0, maxSingleWan: 0, topContracts: [], volRatio: 0, toStockPct: 0, hotStreak: 0 },
+      bars: { M: [], W: [], D: [], "60m": [], "30m": [] },
+      bbMap: { M: [], W: [], D: [], "60m": [], "30m": [] },
+      tfState: { M: emptyTf, W: emptyTf, D: emptyTf, "60m": emptyTf, "30m": emptyTf },
+      buyTag: "TV 官方原版圖",
+      buyTagCls: "t-cyan",
+      actionHint: `此標的（${code} ${sname || ""}）目前不在前 160 檔高量池內，已自動開啟 TradingView 官方原版互動圖表供檢視與畫線。`,
+      primaryTf: "D", primaryPb: 0.5,
+      techScore: 50, momScore: 50, chipScore: 50, sectorScore: 50,
+      sectorQuad: "watching", sectorFlowX: 0, sectorFlowY: 0,
+      score: 50, grade: "B", penalties: [],
+      dim4: [], breakdown: {}
+    };
+  }
+
+  let _tempPlaceholderStock = null;
+
   function findAnyStock(stockId) {
     return EVALUATED.find(x => x.id === stockId)
       || US_EVALUATED.find(x => x.id === stockId)
-      || (CUSTOM_US_TICKERS.includes(stockId) ? buildCustomUsPlaceholder(stockId) : null);
+      || (CUSTOM_US_TICKERS.includes(stockId) ? buildCustomUsPlaceholder(stockId) : null)
+      || (_tempPlaceholderStock && _tempPlaceholderStock.id === stockId ? _tempPlaceholderStock : null);
   }
 
   // ==========================================================================
@@ -4622,6 +4859,187 @@
     }, 950);
   }
 
+  // ==========================================================================
+  // 5C. Key Broker Branches UI & Co-Buying Radar (v4.8)
+  // ==========================================================================
+  function fmtYiCompact(v) {
+    const n = Number(v) || 0;
+    if (n >= 100) return `${Math.round(n)}億`;
+    if (n >= 10) return `${n.toFixed(1)}億`;
+    return `${n.toFixed(2)}億`;
+  }
+
+  function computeKeyBranchConsensus(branches) {
+    const buyMap = new Map();
+    const sellMap = new Map();
+    branches.forEach(b => {
+      (b.topBuy || []).forEach(row => {
+        const [sid, sname, lots, ratio] = row;
+        if (!buyMap.has(sid)) buyMap.set(sid, { id: sid, name: sname, branches: [], totalLots: 0, maxRatio: 0 });
+        const o = buyMap.get(sid);
+        o.branches.push(b.name);
+        o.totalLots += Number(lots) || 0;
+        o.maxRatio = Math.max(o.maxRatio, Number(ratio) || 0);
+      });
+      (b.topSell || []).forEach(row => {
+        const [sid, sname, lots, ratio] = row;
+        if (!sellMap.has(sid)) sellMap.set(sid, { id: sid, name: sname, branches: [], totalLots: 0, maxRatio: 0 });
+        const o = sellMap.get(sid);
+        o.branches.push(b.name);
+        o.totalLots += Number(lots) || 0;
+        o.maxRatio = Math.max(o.maxRatio, Number(ratio) || 0);
+      });
+    });
+    const coBuy = Array.from(buyMap.values()).filter(x => x.branches.length >= 2).sort((a, b) => (b.branches.length - a.branches.length) || (b.totalLots - a.totalLots));
+    const coSell = Array.from(sellMap.values()).filter(x => x.branches.length >= 2).sort((a, b) => (b.branches.length - a.branches.length) || (a.totalLots - b.totalLots));
+    return { coBuy, coSell };
+  }
+
+  function renderKeyBranchCardHtml(b) {
+    const isFav = FAV_BRANCHES.has(b.name);
+    const isExp = EXPANDED_BRANCHES.has(b.name);
+    const limit = isExp ? 8 : 3;
+    const buys = (b.topBuy || []).slice(0, limit);
+    const sells = (b.topSell || []).slice(0, limit);
+    const dtShort = b.date ? String(b.date).slice(5).replace("-", "/") : "-";
+    const totAmt = (Number(b.buyYi) || 0) + (Number(b.sellYi) || 0);
+    const buyPctW = totAmt > 0 ? Math.max(28, Math.min(72, Math.round((b.buyYi / totAmt) * 100))) : 50;
+    const sellPctW = 100 - buyPctW;
+    const tagCls = t => t.includes("隔日沖") ? "dt" : (t.includes("高報酬") ? "hr" : (t.includes("外資") ? "fg" : ""));
+
+    const hasMore = (b.topBuy && b.topBuy.length > 3) || (b.topSell && b.topSell.length > 3);
+
+    return `
+      <article class="kb-card">
+        <div class="kb-head">
+          <div style="min-width:0;flex:1;">
+            <div class="kb-name">${b.name}</div>
+            <div class="kb-sub-row">
+              <div style="display:flex;gap:3px;flex-wrap:wrap;">
+                ${(b.tags || []).map(t => `<span class="kb-tag ${tagCls(t)}">${t}</span>`).join("")}
+              </div>
+              <span class="kb-date">${dtShort}</span>
+            </div>
+          </div>
+          <button class="fav-btn ${isFav ? "active" : ""}" data-fav-branch="${b.name}" title="${isFav ? "移出自選分點" : "加入自選分點"}">${isFav ? "♥" : "♡"}</button>
+        </div>
+
+        <div class="kb-amt-row">
+          <span>買</span>
+          <div class="kb-amt-bar">
+            <div class="kb-amt-buy" style="width:${buyPctW}%;">${fmtYiCompact(b.buyYi)}</div>
+            <div class="kb-amt-sell" style="width:${sellPctW}%;">${fmtYiCompact(b.sellYi)}</div>
+          </div>
+          <span>賣</span>
+        </div>
+
+        <table class="kb-tbl">
+          <thead>
+            <tr>
+              <th>TOP ${limit}</th>
+              <th class="r">買賣超(張)</th>
+              <th class="r">買賣超比</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${buys.map(r => `
+              <tr class="kb-row" data-open-kb="${r[0]}" data-open-kb-name="${r[1]}">
+                <td><span class="kb-st-name" title="${r[0]} ${r[1]}">${r[1]}</span></td>
+                <td class="r c-up"><strong>${Number(r[2]).toLocaleString()}</strong></td>
+                <td class="r c-up">${Number(r[3]).toFixed(1)}%</td>
+              </tr>
+            `).join("")}
+            ${sells.map((r, idx) => `
+              <tr class="kb-row ${idx === 0 ? "kb-div" : ""}" data-open-kb="${r[0]}" data-open-kb-name="${r[1]}">
+                <td><span class="kb-st-name" title="${r[0]} ${r[1]}">${r[1]}</span></td>
+                <td class="r c-down"><strong>${Number(r[2]).toLocaleString()}</strong></td>
+                <td class="r c-down">${Number(r[3]).toFixed(1)}%</td>
+              </tr>
+            `).join("")}
+            ${(!buys.length && !sells.length) ? `<tr><td colspan="3" style="text-align:center;color:var(--text-muted);padding:10px 0;">尚無當日進出明細</td></tr>` : ""}
+          </tbody>
+        </table>
+
+        <div class="kb-foot">
+          <span>淨額 <strong class="${b.netYi >= 0 ? "c-up" : "c-down"}">${b.netYi >= 0 ? "+" : ""}${Number(b.netYi || 0).toFixed(2)}億</strong></span>
+          ${hasMore ? `<button class="kb-more-btn" data-exp-branch="${b.name}">${isExp ? "▲ 收合" : "▼ TOP 8"}</button>` : `<span>${b.brokerCode}</span>`}
+        </div>
+      </article>
+    `;
+  }
+
+  function renderKeyBranchesSection(onlyFav = false) {
+    const q = cfg.search.trim().toLowerCase();
+    if (!KEY_BRANCHES.length) {
+      return `
+        <div class="panel-wrap">
+          <div class="notice-box show" style="margin:0;">
+            <strong>尚未載入關鍵分點資料（需跑一次 v4.8 <code>update_data.py</code>）</strong><br/>
+            請確認已將新版 <code>update_data.py</code> 上傳至 GitHub，並到 <strong>Actions → Update Real Taiwan Stock Bollinger Data → Run workflow</strong> 執行一次，即可自動載入國泰-敦南、凱基-城中、凱基-台北、元大-土城永寧、富邦-新店等 18 大關鍵分點進出明細。
+          </div>
+        </div>
+      `;
+    }
+
+    let list = KEY_BRANCHES.slice();
+    if (onlyFav) {
+      list = list.filter(b => FAV_BRANCHES.has(b.name));
+    } else {
+      if (cfg.kbFilter === "fav") list = list.filter(b => FAV_BRANCHES.has(b.name));
+      else if (cfg.kbFilter === "daytrade") list = list.filter(b => (b.tags || []).some(t => t.includes("隔日沖")));
+      else if (cfg.kbFilter === "highret") list = list.filter(b => (b.tags || []).some(t => t.includes("高報酬")));
+      else if (cfg.kbFilter === "foreign") list = list.filter(b => (b.tags || []).some(t => t.includes("外資")));
+    }
+
+    if (q) {
+      list = list.filter(b => {
+        const hay = `${b.name} ${(b.tags || []).join(" ")} ${(b.topBuy || []).map(r => r[0] + " " + r[1]).join(" ")} ${(b.topSell || []).map(r => r[0] + " " + r[1]).join(" ")}`.toLowerCase();
+        return hay.includes(q);
+      });
+    }
+
+    document.getElementById("countLabel").textContent = `${list.length} 分點`;
+
+    const { coBuy, coSell } = computeKeyBranchConsensus(list.length ? list : KEY_BRANCHES);
+    const kbChips = [
+      { id: "all", label: `全部關鍵分點 (${KEY_BRANCHES.length})` },
+      { id: "fav", label: `♥ 自選分點 (${KEY_BRANCHES.filter(b => FAV_BRANCHES.has(b.name)).length})` },
+      { id: "daytrade", label: "⚡ 隔日沖主力" },
+      { id: "highret", label: "🏆 高報酬王" },
+      { id: "foreign", label: "🌐 外資大主力" }
+    ];
+
+    const coBuyHtml = (coBuy.length || coSell.length) ? `
+      <div class="info-card" style="padding:11px;">
+        <h3>🎯 今日關鍵分點集火雷達（≥ 2 家分點同步進出，點股看 K 線）</h3>
+        ${coBuy.length ? `
+          <div style="font-size:11px;color:var(--up-text);font-weight:700;margin-bottom:5px;">🔥 同步買超：</div>
+          <div class="kb-cobuy-wrap" style="margin-bottom:${coSell.length ? "8px" : "0"};">
+            ${coBuy.slice(0, 10).map(x => `<button class="chip-pill" data-open-kb="${x.id}" data-open-kb-name="${x.name}" style="padding:4px 9px;font-size:11px;">${x.name} <span class="chip-cnt c-up">${x.branches.length}家 +${x.totalLots.toLocaleString()}張</span></button>`).join("")}
+          </div>
+        ` : ""}
+        ${coSell.length ? `
+          <div style="font-size:11px;color:var(--down-text);font-weight:700;margin-bottom:5px;">⚠️ 同步賣超（防隔日沖／倒貨）：</div>
+          <div class="kb-cobuy-wrap">
+            ${coSell.slice(0, 8).map(x => `<button class="chip-pill" data-open-kb="${x.id}" data-open-kb-name="${x.name}" style="padding:4px 9px;font-size:11px;">${x.name} <span class="chip-cnt c-down">${x.branches.length}家 ${x.totalLots.toLocaleString()}張</span></button>`).join("")}
+          </div>
+        ` : ""}
+      </div>
+    ` : "";
+
+    return `
+      <div class="panel-wrap">
+        ${!onlyFav ? `
+          <div class="chips-scroll" style="padding:2px 0;">
+            ${kbChips.map(c => `<button class="chip-pill ${cfg.kbFilter === c.id ? "active" : ""}" data-kb-flt="${c.id}">${c.label}</button>`).join("")}
+          </div>
+        ` : ""}
+        ${coBuyHtml}
+        ${list.length ? `<div class="kb-grid">${list.map(renderKeyBranchCardHtml).join("")}</div>` : `<div class="empty-state">${onlyFav ? "尚未收藏分點，請至「權證 → 🏦 關鍵分點」點右上角 ♡ 收藏" : "目前篩選無符合的關鍵分點"}</div>`}
+      </div>
+    `;
+  }
+
   // --- Tab 3: 權證雙核雷達 (全市場大單雷達 + 分點認購買超掃描) ---
   function renderWarrantView() {
     const q = cfg.search.trim().toLowerCase();
@@ -4658,9 +5076,10 @@
 
       return `
         <div class="panel-wrap">
-          <div class="seg-tabs">
-            <button class="seg-tab active" data-w-sub="market">⚡ 全市場權證大單雷達</button>
-            <button class="seg-tab" data-w-sub="branch">🏦 分點認購買超掃描 (${BRANCH_RECORDS.length})</button>
+          <div class="seg-tabs-3">
+            <button class="seg-tab active" data-w-sub="market">⚡ 權證大單</button>
+            <button class="seg-tab" data-w-sub="keybranch">🏦 關鍵分點 (${KEY_BRANCHES.length})</button>
+            <button class="seg-tab" data-w-sub="branch">📋 分點貼上 (${BRANCH_RECORDS.length})</button>
           </div>
 
           <div class="stat-grid-4">
@@ -4708,7 +5127,20 @@
       `;
     }
 
-    // Sub-tab B: 分點認購買超掃描（完整整合截圖中的雙核雷達）
+    if (cfg.wSubTab === "keybranch") {
+      return `
+        <div class="panel-wrap" style="margin-bottom:8px;">
+          <div class="seg-tabs-3">
+            <button class="seg-tab" data-w-sub="market">⚡ 權證大單</button>
+            <button class="seg-tab active" data-w-sub="keybranch">🏦 關鍵分點 (${KEY_BRANCHES.length})</button>
+            <button class="seg-tab" data-w-sub="branch">📋 分點貼上 (${BRANCH_RECORDS.length})</button>
+          </div>
+        </div>
+        ${renderKeyBranchesSection(false)}
+      `;
+    }
+
+    // Sub-tab C: 分點認購買超掃描（完整整合截圖中的雙核雷達）
     const branchCounts = {};
     BRANCH_RECORDS.forEach(r => {
       if (!branchCounts[r.branch]) branchCounts[r.branch] = new Set();
@@ -4741,9 +5173,10 @@
 
     return `
       <div class="panel-wrap">
-        <div class="seg-tabs">
-          <button class="seg-tab" data-w-sub="market">⚡ 全市場權證大單雷達</button>
-          <button class="seg-tab active" data-w-sub="branch">🏦 分點認購買超掃描 (${BRANCH_RECORDS.length})</button>
+        <div class="seg-tabs-3">
+          <button class="seg-tab" data-w-sub="market">⚡ 權證大單</button>
+          <button class="seg-tab" data-w-sub="keybranch">🏦 關鍵分點 (${KEY_BRANCHES.length})</button>
+          <button class="seg-tab active" data-w-sub="branch">📋 分點貼上 (${BRANCH_RECORDS.length})</button>
         </div>
 
         <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
@@ -5017,13 +5450,27 @@
     sortSel.style.display = (cfg.nav === "us" || cfg.nav === "momentum" || cfg.nav === "sector" || cfg.nav === "warrant" || (cfg.nav === "events" && cfg.eventsSubTab === "events")) ? "none" : "inline-block";
 
     const main = document.getElementById("mainView");
-    if (cfg.nav === "hot" || cfg.nav === "fav") {
+    if (cfg.nav === "hot") {
       const list = getFilteredList();
       document.getElementById("countLabel").textContent = `${list.length} 檔`;
-      const thermoBox = (cfg.nav === "hot") ? renderMarketThermometerCard(false) : "";
-      const screenerBox = (cfg.nav === "hot") ? renderScreenerPanel() : "";
-      const topMomBox = (cfg.nav === "hot") ? renderStrongMomentumBox() : "";
-      main.innerHTML = thermoBox + screenerBox + topMomBox + renderCardsHtml(list);
+      main.innerHTML = renderMarketThermometerCard(false) + renderScreenerPanel() + renderStrongMomentumBox() + renderCardsHtml(list);
+    } else if (cfg.nav === "fav") {
+      const favBar = `
+        <div class="fav-mode-bar">
+          <div class="pill-switch">
+            <button class="pill-sw-btn gold-active ${cfg.favSubTab === "stock" ? "active" : ""}" data-fav-sub="stock">個股 (${FAVORITES.size})</button>
+            <button class="pill-sw-btn gold-active ${cfg.favSubTab === "branch" ? "active" : ""}" data-fav-sub="branch">分點 (${KEY_BRANCHES.filter(b => FAV_BRANCHES.has(b.name)).length})</button>
+          </div>
+        </div>
+      `;
+      if (cfg.favSubTab === "branch") {
+        sortSel.style.display = "none";
+        main.innerHTML = favBar + renderKeyBranchesSection(true);
+      } else {
+        const list = getFilteredList();
+        document.getElementById("countLabel").textContent = `${list.length} 檔`;
+        main.innerHTML = favBar + renderCardsHtml(list);
+      }
     } else if (cfg.nav === "us") {
       main.innerHTML = renderUsView();
     } else if (cfg.nav === "momentum") {
@@ -5229,6 +5676,42 @@
     `;
     const instCardEl = document.getElementById("dInstTbl").closest(".info-card");
     if (instCardEl) instCardEl.style.display = st.isUS ? "none" : "block";
+
+    // Reverse lookup: which key broker branches bought/sold this stock today?
+    const kbCard = document.getElementById("dKeyBranchCard");
+    const kbBody = document.getElementById("dKeyBranchBody");
+    if (kbCard && kbBody) {
+      if (st.isUS || !KEY_BRANCHES.length) {
+        kbCard.style.display = "none";
+      } else {
+        const hits = [];
+        KEY_BRANCHES.forEach(b => {
+          (b.topBuy || []).forEach(r => { if (r[0] === st.id) hits.push({ branch: b.name, tags: b.tags || [], lots: Number(r[2]), ratio: Number(r[3]), wan: Number(r[4] || 0), dt: b.date }); });
+          (b.topSell || []).forEach(r => { if (r[0] === st.id) hits.push({ branch: b.name, tags: b.tags || [], lots: Number(r[2]), ratio: Number(r[3]), wan: Number(r[4] || 0), dt: b.date }); });
+        });
+        hits.sort((a, b) => Math.abs(b.lots) - Math.abs(a.lots));
+        kbCard.style.display = "block";
+        if (!hits.length) {
+          kbBody.innerHTML = `<div style="font-size:11.5px;color:var(--text-muted);">今日 18 大關鍵分點前 8 名買賣超清單中，未見本檔大量進出。</div>`;
+        } else {
+          kbBody.innerHTML = `
+            <table class="mini-tbl">
+              <thead><tr><th>關鍵分點</th><th>屬性</th><th class="r">買賣超(張)</th><th class="r">買賣超比</th></tr></thead>
+              <tbody>
+                ${hits.map(h => `
+                  <tr>
+                    <td><strong>${h.branch}</strong></td>
+                    <td>${h.tags.map(t => `<span class="kb-tag">${t}</span>`).join(" ")}</td>
+                    <td class="r ${h.lots >= 0 ? "c-up" : "c-down"}"><strong>${h.lots >= 0 ? "+" : ""}${h.lots.toLocaleString()}</strong></td>
+                    <td class="r ${h.lots >= 0 ? "c-up" : "c-down"}">${h.ratio.toFixed(1)}%</td>
+                  </tr>
+                `).join("")}
+              </tbody>
+            </table>
+          `;
+        }
+      }
+    }
 
     syncTvEngineUi(st);
     if (tvState.engine === "canvas") {
@@ -6172,6 +6655,38 @@ if condition_big and (condition_buyA or condition_buyC) then ret = 1;`;
     const mMode = e.target.closest("[data-mom-mode]");
     if (mMode) { cfg.momMode = mMode.dataset.momMode; renderApp(); return; }
     if (e.target.closest("#btnMomOnlyNew")) { cfg.momOnlyNew = !cfg.momOnlyNew; renderApp(); return; }
+
+    // Key Broker Branch & Fav Sub-Tab controls (v4.8)
+    const favSubBtn = e.target.closest("[data-fav-sub]");
+    if (favSubBtn) { cfg.favSubTab = favSubBtn.dataset.favSub; renderApp(); return; }
+    const kbFltBtn = e.target.closest("[data-kb-flt]");
+    if (kbFltBtn) { cfg.kbFilter = kbFltBtn.dataset.kbFlt; renderApp(); return; }
+    const favBrBtn = e.target.closest("[data-fav-branch]");
+    if (favBrBtn) {
+      e.stopPropagation();
+      const bn = favBrBtn.dataset.favBranch;
+      if (FAV_BRANCHES.has(bn)) { FAV_BRANCHES.delete(bn); showToast(`已移出自選分點：${bn}`); }
+      else { FAV_BRANCHES.add(bn); showToast(`已加入自選分點：${bn}`); }
+      saveFavBranches(); renderApp(); return;
+    }
+    const expBrBtn = e.target.closest("[data-exp-branch]");
+    if (expBrBtn) {
+      e.stopPropagation();
+      const bn = expBrBtn.dataset.expBranch;
+      if (EXPANDED_BRANCHES.has(bn)) EXPANDED_BRANCHES.delete(bn);
+      else EXPANDED_BRANCHES.add(bn);
+      renderApp(); return;
+    }
+    const openKbEl = e.target.closest("[data-open-kb]");
+    if (openKbEl) {
+      const sid = openKbEl.dataset.openKb;
+      const sname = openKbEl.dataset.openKbName || sid;
+      if (!findAnyStock(sid)) {
+        _tempPlaceholderStock = buildTwOfficialPlaceholder(sid, sname);
+      }
+      openDetail(sid);
+      return;
+    }
 
     // Warrant tab controls
     const wSub = e.target.closest("[data-w-sub]");

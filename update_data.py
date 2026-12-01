@@ -23,7 +23,7 @@ TW_WARRANT_ISSUERS = (
 )
 
 CONFIG = {
-    "SCHEMA_VERSION": 6,
+    "SCHEMA_VERSION": 7,
     "FINMIND_TOKEN": os.getenv("FINMIND_TOKEN", "").strip(),
     "FINMIND_URL": "https://api.finmindtrade.com/api/v4/data",
 
@@ -403,11 +403,12 @@ def aggregate_warrants_from_rows(warrant_rows: list[dict], name_to_id: dict[str,
 
 def fetch_liquid_stocks_and_warrants(
     min_money: float, max_stocks: int, exclude_etf: bool = True
-) -> tuple[list[dict], dict, dict[str, dict]]:
+) -> tuple[list[dict], dict, dict[str, dict], dict[str, float]]:
     headers = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)"}
     records = []
     market_dates = {"twse": "", "tpex": ""}
     name_to_id: dict[str, str] = {}
+    all_vol_lots: dict[str, float] = {}
 
     def _register_stock_name(sid: str, name: str):
         clean_name = name.strip()
@@ -431,6 +432,9 @@ def fetch_liquid_stocks_and_warrants(
             market_dates["twse"] = d_str
         trade_val = parse_number(get_any(row, ["TradeValue", "成交金額"]))
         close_px = parse_number(get_any(row, ["ClosingPrice", "收盤價"]))
+        tv_sh = parse_number(get_any(row, ["TradeVolume", "成交股數"]))
+        if sid and not np.isnan(tv_sh) and tv_sh > 0:
+            all_vol_lots[sid] = tv_sh / 1000.0
 
         if ORDINARY_STOCK_RE.match(sid):
             _register_stock_name(sid, name)
@@ -465,6 +469,9 @@ def fetch_liquid_stocks_and_warrants(
             market_dates["tpex"] = d_str
         trade_val = parse_number(get_any(row, ["TransactionAmount", "成交金額(元)"]))
         close_px = parse_number(get_any(row, ["Close", "收盤"]))
+        tv_sh = parse_number(get_any(row, ["TradingShares", "成交股數"]))
+        if sid and not np.isnan(tv_sh) and tv_sh > 0:
+            all_vol_lots[sid] = tv_sh / 1000.0
 
         if ORDINARY_STOCK_RE.match(sid):
             _register_stock_name(sid, name)
@@ -495,7 +502,7 @@ def fetch_liquid_stocks_and_warrants(
     warrant_map = aggregate_warrants_from_rows(warrant_rows, name_to_id)
 
     records.sort(key=lambda x: x["valYi"], reverse=True)
-    return records[:max_stocks], market_dates, warrant_map
+    return records[:max_stocks], market_dates, warrant_map, all_vol_lots
 
 
 # ==============================================================================
@@ -1595,13 +1602,247 @@ def fetch_us_watchlist_stocks(prev_us_list: list[dict] | None = None) -> list[di
     return out
 
 
+
+# ==============================================================================
+# 5E. 關鍵分點進出追蹤引擎（MoneyDJ 公開分點報表多鏡像抓取，0 FinMind 額度）
+# ==============================================================================
+MONEYDJ_ZGB_MIRRORS = (
+    "https://fubon-ebrokerdj.fbs.com.tw/z/zg/zgb/zgb0.djhtm",
+    "https://concords.moneydj.com/z/zg/zgb/zgb0.djhtm",
+    "https://newjust.masterlink.com.tw/z/zg/zgb/zgb0.djhtm",
+)
+
+# 完整涵蓋 8 大核心自選分點 + 主力報酬率王 + 經典隔日沖／外資大主力
+# (broker_code, branch_code_or_empty_for_autoresolve, display_name, tags, default_fav)
+KEY_BROKER_BRANCHES = [
+    # --- 核心 8 大自選分點 ---
+    ("8880", "8888", "國泰-敦南", ["自營", "隔日沖"], True),
+    ("9200", "9217", "凱基-松山", ["自營", "隔日沖"], True),
+    ("9200", "9268", "凱基-台北", ["自營", "隔日沖"], True),
+    ("9600", "9661", "富邦-新店", ["波段主力"], True),
+    ("9200", "9227", "凱基-城中", ["自營", "關鍵主力"], True),
+    ("9200", "9275", "凱基-三多", ["高雄主力"], True),
+    ("9800", "9875", "元大-土城永寧", ["自營", "波段大戶"], True),
+    ("9B00", "003900420032006e", "台新-西松", ["關鍵主力"], True),
+    # --- 主力追蹤高報酬王 ---
+    ("9600", "", "富邦-數位大安", ["高報酬王"], False),
+    ("9800", "", "元大-土城學府", ["高報酬王"], False),
+    ("5960", "5962", "日茂-南投", ["高報酬王"], False),
+    ("9A00", "", "永豐金-豐原", ["高報酬王"], False),
+    # --- 經典隔日沖 & 外資大主力 ---
+    ("9200", "9216", "凱基-信義", ["隔日沖"], False),
+    ("9600", "", "富邦-嘉義", ["隔日沖"], False),
+    ("5920", "", "元富-虎尾", ["隔日沖"], False),
+    ("8440", "8440", "摩根大通", ["外資"], False),
+    ("1440", "1440", "美林", ["外資", "隔日沖"], False),
+    ("1480", "1480", "美商高盛", ["外資"], False),
+]
+
+_ZGB_DATE_RE = re.compile(r"資料日期[：:]\s*(\d{4})[/-]?(\d{2})[/-]?(\d{2})")
+_ZGB_OPT_RE = re.compile(r"<option[^>]*value=['\"]?([^'\"\s>]+)['\"]?[^>]*>([^<]+)</option>", re.I)
+_ZGB_TR_RE = re.compile(r"<tr[^>]*>(.*?)</tr>", re.I | re.S)
+_ZGB_TD_RE = re.compile(r"<td[^>]*>(.*?)</td>", re.I | re.S)
+_ZGB_GENLINK_RE = re.compile(r"GenLink2stk\s*\(\s*['\"](?:AS)?([0-9A-Za-z]+)['\"]\s*,\s*['\"]([^'\"]+)['\"]", re.I)
+_ZGB_LINK_RE = re.compile(r"([0-9]{4,6}[A-Za-z]?)\s*([^\s<]{2,14})")
+_HTML_TAG_RE = re.compile(r"<[^>]+>")
+
+
+def _fetch_zgb_html(session: requests.Session, params: dict) -> str:
+    headers = {
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36",
+        "Accept-Language": "zh-TW,zh;q=0.9,en;q=0.8",
+    }
+    for base_url in MONEYDJ_ZGB_MIRRORS:
+        try:
+            resp = session.get(base_url, params=params, headers=headers, timeout=18)
+            if resp.status_code != 200 or not resp.content:
+                continue
+            html = resp.content.decode("cp950", errors="ignore")
+            if "資料日期" in html or "GenLink2stk" in html or "select" in html.lower():
+                return html
+        except Exception:
+            continue
+    return ""
+
+
+def parse_zgb_branch_options(html: str) -> dict[str, str]:
+    """解析 zgb0.djhtm 頁面內所有分點下拉選單：回傳 {分點名稱: b參數值}"""
+    mapping: dict[str, str] = {}
+    if not html:
+        return mapping
+    for val, label in _ZGB_OPT_RE.findall(html):
+        clean_lbl = re.sub(r"\s+", "", label).strip()
+        clean_val = val.strip()
+        if clean_lbl and clean_val:
+            mapping[clean_lbl] = clean_val
+            no_dash = clean_lbl.replace("-", "")
+            if no_dash not in mapping:
+                mapping[no_dash] = clean_val
+    return mapping
+
+
+def parse_zgb_table_rows(html: str) -> tuple[str, list[dict]]:
+    """
+    解析 MoneyDJ zgb0.djhtm 的買超與賣超排行表格。
+    同時支援 GenLink2stk('AS2330','台積電') 與純文字/超連結格式，
+    回傳 (資料日期 YYYY-MM-DD, [{'id','name','buy','sell','net'}])。
+    """
+    if not html:
+        return "", []
+
+    m_dt = _ZGB_DATE_RE.search(html)
+    data_date = f"{m_dt.group(1)}-{m_dt.group(2)}-{m_dt.group(3)}" if m_dt else ""
+
+    rows_by_id: dict[str, dict] = {}
+
+    for tr_html in _ZGB_TR_RE.findall(html):
+        tds = _ZGB_TD_RE.findall(tr_html)
+        if len(tds) < 4:
+            continue
+        # 逐格尋找股票名稱格，緊接著其後 3 格為 [買進, 賣出, 差額]
+        i = 0
+        while i <= len(tds) - 4:
+            cell = tds[i]
+            sid, sname = "", ""
+            m_gen = _ZGB_GENLINK_RE.search(cell)
+            if m_gen:
+                sid = m_gen.group(1).strip()
+                sname = m_gen.group(2).strip()
+            else:
+                txt = _HTML_TAG_RE.sub("", cell).strip()
+                m_lnk = _ZGB_LINK_RE.match(txt)
+                if m_lnk and not txt.startswith("00") or (m_lnk and len(m_lnk.group(1)) >= 4):
+                    sid = m_lnk.group(1).strip()
+                    sname = m_lnk.group(2).strip()
+
+            if sid and sname:
+                b_val = parse_number(_HTML_TAG_RE.sub("", tds[i + 1]))
+                s_val = parse_number(_HTML_TAG_RE.sub("", tds[i + 2]))
+                n_val = parse_number(_HTML_TAG_RE.sub("", tds[i + 3]))
+                if not np.isnan(b_val) and not np.isnan(s_val) and not np.isnan(n_val):
+                    # 以差額絕對值較大者保留（避免同一檔重覆）
+                    prev = rows_by_id.get(sid)
+                    if prev is None or abs(n_val) > abs(prev["net"]):
+                        rows_by_id[sid] = {
+                            "id": sid,
+                            "name": sname,
+                            "buy": float(b_val),
+                            "sell": float(s_val),
+                            "net": float(n_val),
+                        }
+                    i += 4
+                    continue
+            i += 1
+
+    return data_date, list(rows_by_id.values())
+
+
+def fetch_key_broker_branches(
+    all_vol_lots: dict[str, float],
+    latest_market_date: str = "",
+    prev_branches: list[dict] | None = None,
+) -> list[dict]:
+    """
+    從 MoneyDJ 公開分點報表抓取 18 檔關鍵分點（國泰-敦南、凱基-城中、凱基-台北、元大-土城永寧等）
+    當日買賣超 TOP 8（張數與佔個股成交比%）與買賣總金額（億元）。
+    單一分點抓取失敗時自動保留前次快取不中斷主流程。
+    """
+    prev_by_name = {
+        b.get("name", ""): b for b in (prev_branches or []) if isinstance(b, dict) and b.get("name")
+    }
+    session = requests.Session()
+    broker_opt_cache: dict[str, dict[str, str]] = {}
+    results: list[dict] = []
+
+    for broker_code, explicit_b, display_name, tags, default_fav in KEY_BROKER_BRANCHES:
+        try:
+            b_code = explicit_b
+            if not b_code:
+                if broker_code not in broker_opt_cache:
+                    opt_html = _fetch_zgb_html(session, {"a": broker_code, "b": broker_code, "c": "B", "d": "1"})
+                    broker_opt_cache[broker_code] = parse_zgb_branch_options(opt_html)
+                    time.sleep(0.12)
+                opts = broker_opt_cache.get(broker_code, {})
+                b_code = opts.get(display_name) or opts.get(display_name.replace("-", "")) or ""
+                if not b_code:
+                    # 嘗試部分比對（如含括號或簡稱）
+                    short_key = display_name.split("-")[-1]
+                    for k, v in opts.items():
+                        if short_key and short_key in k:
+                            b_code = v
+                            break
+
+            if not b_code:
+                if display_name in prev_by_name:
+                    results.append(prev_by_name[display_name])
+                continue
+
+            # 1) 張數報表 (c=B, d=1): 取得精確買賣超張數
+            html_lots = _fetch_zgb_html(session, {"a": broker_code, "b": b_code, "c": "B", "d": "1"})
+            dt_lots, rows_lots = parse_zgb_table_rows(html_lots)
+            time.sleep(0.12)
+
+            # 2) 金額報表 (c=E, d=1, 單位: 仟元): 取得買進/賣出總金額(億元)與個股金額
+            html_amt = _fetch_zgb_html(session, {"a": broker_code, "b": b_code, "c": "E", "d": "1"})
+            dt_amt, rows_amt = parse_zgb_table_rows(html_amt)
+            time.sleep(0.12)
+
+            if not rows_lots and not rows_amt:
+                if display_name in prev_by_name:
+                    results.append(prev_by_name[display_name])
+                continue
+
+            amt_by_id = {r["id"]: r for r in rows_amt}
+            total_buy_yi = round(sum(max(0.0, r["buy"]) for r in rows_amt) / 100_000.0, 2) if rows_amt else 0.0
+            total_sell_yi = round(sum(max(0.0, r["sell"]) for r in rows_amt) / 100_000.0, 2) if rows_amt else 0.0
+            net_yi = round(total_buy_yi - total_sell_yi, 2)
+
+            def _format_top(items: list[dict], limit: int = 8) -> list:
+                out_list = []
+                for r in items[:limit]:
+                    sid = r["id"]
+                    net_lots = int(round(r["net"]))
+                    vol_lots = float(all_vol_lots.get(sid, 0.0))
+                    ratio = round(min(100.0, (abs(net_lots) / vol_lots) * 100.0), 1) if vol_lots > 0 else 0.0
+                    a_rec = amt_by_id.get(sid)
+                    net_wan = round(a_rec["net"] / 10.0, 1) if a_rec else 0.0
+                    # [代號, 名稱, 買賣超張數, 買賣超比%, 買賣超萬元]
+                    out_list.append([sid, r["name"], net_lots, ratio, net_wan])
+                return out_list
+
+            buys = sorted([r for r in rows_lots if r["net"] > 0], key=lambda x: x["net"], reverse=True)
+            sells = sorted([r for r in rows_lots if r["net"] < 0], key=lambda x: x["net"])
+
+            results.append({
+                "id": f"{broker_code}_{b_code}",
+                "name": display_name,
+                "brokerCode": broker_code,
+                "branchCode": b_code,
+                "tags": list(tags),
+                "defaultFav": bool(default_fav),
+                "date": dt_lots or dt_amt or latest_market_date,
+                "buyYi": total_buy_yi,
+                "sellYi": total_sell_yi,
+                "netYi": net_yi,
+                "topBuy": _format_top(buys, 8),
+                "topSell": _format_top(sells, 8),
+            })
+        except Exception as e:
+            print(f"   [關鍵分點略過 {display_name}] {e}")
+            if display_name in prev_by_name:
+                results.append(prev_by_name[display_name])
+
+    print(f"🏦 取得關鍵分點進出明細: {len(results)}/{len(KEY_BROKER_BRANCHES)} 家")
+    return results
+
+
 def main():
     now_tw = datetime.now(TW_TZ)
     print("=" * 76)
-    print(f"🚀 開始更新台股布林 × 動能節奏 × 權證大單 × 板塊資金流 v4.7 ({now_tw.strftime('%Y-%m-%d %H:%M:%S CST')})")
+    print(f"🚀 開始更新台股布林 × 動能節奏 × 權證大單 × 板塊資金流 v4.8 ({now_tw.strftime('%Y-%m-%d %H:%M:%S CST')})")
     print("=" * 76)
 
-    liquid_stocks, market_dates, warrant_map = fetch_liquid_stocks_and_warrants(
+    liquid_stocks, market_dates, warrant_map, all_vol_lots = fetch_liquid_stocks_and_warrants(
         min_money=CONFIG["FETCH_MIN_TRADING_MONEY"],
         max_stocks=CONFIG["MAX_STOCKS"],
         exclude_etf=CONFIG["EXCLUDE_ETF"],
@@ -1786,6 +2027,11 @@ def main():
         prev_macro=existing.get("meta", {}).get("marketMacro"),
     )
     us_stocks = fetch_us_watchlist_stocks(prev_us_list=existing.get("usStocks"))
+    key_branches = fetch_key_broker_branches(
+        all_vol_lots=all_vol_lots,
+        latest_market_date=latest_market_date,
+        prev_branches=existing.get("keyBranches"),
+    )
 
     payload = {
         "meta": {
@@ -1796,17 +2042,19 @@ def main():
             "tpexDate": market_dates["tpex"],
             "stockCount": len(output_stocks),
             "usStockCount": len(us_stocks),
+            "keyBranchCount": len(key_branches),
             "marginCount": len(margin_map),
             "warrantUnderlyingCount": len(warrant_map),
             "marketWeather": market_weather,
             "marketMacro": market_macro,
             "sectorFlows": sector_flows,
-            "source": "TWSE/TPEx 官方收盤/融資/權證大單 + FinMind (月週日/法人避險) + yfinance (分K/VIX/美股追蹤) + 市場溫度計",
+            "source": "TWSE/TPEx 官方收盤/融資/權證大單 + FinMind (月週日/法人避險) + MoneyDJ 關鍵分點 + yfinance (分K/VIX/美股)",
             "finmindRequests": client.request_count,
             "reusedDailyCache": can_reuse_daily,
         },
         "stocks": output_stocks,
         "usStocks": us_stocks,
+        "keyBranches": key_branches,
     }
 
     with open(CONFIG["OUTPUT_FILE"], "w", encoding="utf-8") as f:
@@ -1814,7 +2062,7 @@ def main():
 
     size_kb = os.path.getsize(CONFIG["OUTPUT_FILE"]) / 1024.0
     print("=" * 76)
-    print(f"✅ 已產出 {CONFIG['OUTPUT_FILE']} v4.7 ({size_kb:.1f} KB, 共 {len(output_stocks)} 檔真實台股)")
+    print(f"✅ 已產出 {CONFIG['OUTPUT_FILE']} v4.8 ({size_kb:.1f} KB, 共 {len(output_stocks)} 檔真實台股)")
     print("=" * 76)
 
 
