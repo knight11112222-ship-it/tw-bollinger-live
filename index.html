@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-<title>台股布林 × 關鍵分點追蹤 × 市場溫度計 v4.9</title>
+<title>台股布林 × 每日重點早報 × 關鍵分點 v5.0</title>
 <style>
   :root {
     --bg: #121212;
@@ -1501,6 +1501,57 @@
     gap: 6px;
   }
 
+
+  /* ==========================================================================
+     v5.0 Daily Pre-Market / Post-Market Digest Card (每日重點早報)
+     ========================================================================== */
+  .digest-card {
+    margin: 0 14px 11px;
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-left: 3.5px solid var(--gold);
+    border-radius: 14px;
+    padding: 10px 12px;
+  }
+  .digest-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    flex-wrap: wrap;
+    cursor: pointer;
+    user-select: none;
+  }
+  .digest-title {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 13.5px;
+    font-weight: 800;
+    color: var(--text-strong);
+  }
+  .digest-lines {
+    margin-top: 8px;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    font-size: 12.5px;
+    color: var(--text);
+    line-height: 1.5;
+  }
+  .digest-kv {
+    display: flex;
+    align-items: baseline;
+    gap: 6px;
+    flex-wrap: wrap;
+  }
+  .digest-chip-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 5px;
+    margin-top: 5px;
+  }
+
   /* Header Quick Theme Picker Popover & Settings Theme Grid */
   .theme-btn-badge {
     width: 36px; height: 36px; border-radius: 10px; border: none;
@@ -2082,6 +2133,7 @@
     secSelected: null,    // selected bubble name (or stock id in fav mode)
     secReplayIdx: -1,     // -1 means latest date
     // Multi-Dimensional Screener Filters (v4.1: 泡泡球象限/族群 + 動能分 + 籌碼分)
+    digestOpen: true,
     thermoExpanded: false,
     fltPanelOpen: true,
     fltQuad: "all",       // all | inflow | rising | rotating | watching | ebbing
@@ -3565,6 +3617,105 @@
     wrap.innerHTML = items.map(it =>
       `<button class="chip-pill ${cfg.chip === it.id ? "active" : ""}" data-chip="${it.id}">${it.label} <span class="chip-cnt">${it.cnt}</span></button>`
     ).join("");
+  }
+
+  // ==========================================================================
+  // 5A-0. Daily Pre-Market / Post-Market Digest Card (v5.0 + Bark Mirror)
+  // ==========================================================================
+  function getDigestSummary() {
+    const srv = RAW_META && RAW_META.dailyDigest;
+    const th = computeMarketThermometer();
+    if (srv && srv.lineForeign) {
+      return {
+        isServer: true,
+        dateLabel: srv.dateLabel || (RAW_META && RAW_META.marketDate) || "",
+        foreignYi: Number(srv.foreignYi) || 0,
+        trustYi: Number(srv.trustYi) || 0,
+        totalInstYi: Number(srv.totalInstYi) || 0,
+        lineForeign: srv.lineForeign,
+        lineStreak: srv.lineStreak,
+        lineTheme: srv.lineTheme,
+        topBuyThemes: srv.topBuyThemes || [],
+        hotMomentum: srv.hotMomentum || [],
+        branchCoBuy: srv.branchCoBuy || [],
+        barkText: srv.barkBodyMorning || `${srv.lineForeign}\n${srv.lineStreak}\n${srv.lineTheme}`
+      };
+    }
+
+    // Client fallback when data.json is still < v5.0
+    const mDate = (RAW_META && RAW_META.marketDate) || "";
+    const sf = RAW_META && RAW_META.sectorFlows && RAW_META.sectorFlows.theme;
+    let topThemes = [];
+    if (sf && sf.dates && sf.dates.length) {
+      const ldt = sf.dates[sf.dates.length - 1];
+      topThemes = ((sf.snapshots && sf.snapshots[ldt]) || [])
+        .slice().sort((a, b) => (b.i1d - a.i1d) || (b.ix - a.ix)).slice(0, 2);
+    }
+    const themeStr = topThemes.length ? topThemes.map(t => t.name).join("、") : "輪動整理";
+    const hotMom = EVALUATED
+      .filter(s => s.passMoney && s.momentum.daily >= cfg.momMin)
+      .sort((a, b) => ((b.strongStreak === 1 ? 1 : 0) - (a.strongStreak === 1 ? 1 : 0)) || (b.valYi - a.valYi))
+      .slice(0, 3)
+      .map(s => ({ id: s.id, name: s.name, chgPct: s.chgPct, isNew: s.strongStreak === 1 }));
+    const { coBuy } = computeKeyBranchConsensus(KEY_BRANCHES);
+    const lines = [
+      `資料日期：${mDate || "最新"}（跑新版 v5.0 Actions 補大盤外資連買賣天數）`,
+      `法人買最多：${themeStr}`,
+      `市場溫度：${th.temp}° ${th.icon}${th.zoneLabel}（站月線 ${th.above20Pct}%｜高乖離 ${th.extremeHot.length} 檔）`
+    ];
+    if (hotMom.length) lines.push(`動能點火：${hotMom.map(m => `${m.isNew ? "新" : ""}${m.name}(${m.chgPct >= 0 ? "+" : ""}${m.chgPct.toFixed(1)}%)`).join("、")}`);
+    if (coBuy.length) lines.push(`分點集火：${coBuy.slice(0, 3).map(c => `${c.name}(${c.branches.length}家)`).join("、")}`);
+    return {
+      isServer: false,
+      dateLabel: mDate ? mDate.slice(5).replace("-", "/") : "最新",
+      foreignYi: 0, trustYi: 0, totalInstYi: 0,
+      lineForeign: `資料日期 ${mDate || "最新"}（待跑 v5.0 Actions 補大盤外資金額）`,
+      lineStreak: `市場溫度 ${th.temp}° ${th.icon}${th.zoneLabel} · 站月線 ${th.above20Pct}%`,
+      lineTheme: `法人買最多：${themeStr}`,
+      topBuyThemes: topThemes,
+      hotMomentum: hotMom,
+      branchCoBuy: coBuy.slice(0, 3).map(c => ({ id: c.id, name: c.name, cnt: c.branches.length, lots: c.totalLots })),
+      barkText: lines.join("\n")
+    };
+  }
+
+  function renderDailyDigestCard() {
+    if (!EVALUATED.length) return "";
+    const dg = getDigestSummary();
+    const fCls = dg.isServer ? (dg.foreignYi >= 0 ? "c-up" : "c-down") : "";
+    return `
+      <section class="digest-card">
+        <div class="digest-head" id="btnToggleDigest">
+          <div class="digest-title">
+            <span>📰</span>
+            <span>每日重點早報</span>
+            <span class="pill-tag t-gold">${dg.dateLabel}</span>
+          </div>
+          <div style="display:flex;align-items:center;gap:6px;">
+            <button class="smb-btn" id="btnCopyDigest" style="padding:2px 8px;">📋 複製早報</button>
+            <span style="font-size:11px;color:var(--text-muted);">${cfg.digestOpen ? "▲ 收合" : "▼ 展開"}</span>
+          </div>
+        </div>
+        ${cfg.digestOpen ? `
+          <div class="digest-lines">
+            <div class="digest-kv">
+              <strong class="${fCls}" style="font-size:13.5px;">${dg.lineForeign}</strong>
+              <span style="font-size:11.5px;color:var(--text-sub);">${dg.lineStreak}</span>
+            </div>
+            <div class="digest-kv">
+              <strong style="color:var(--gold);">${dg.lineTheme}</strong>
+              ${dg.topBuyThemes.length && dg.topBuyThemes[0].top && dg.topBuyThemes[0].top.length ? `<span style="font-size:11px;color:var(--text-muted);">(${dg.topBuyThemes[0].top.slice(0, 3).join("、")})</span>` : ""}
+            </div>
+            ${(dg.hotMomentum.length || dg.branchCoBuy.length) ? `
+              <div class="digest-chip-row">
+                ${dg.hotMomentum.slice(0, 3).map(m => `<button class="chip-pill" data-open="${m.id}" style="padding:3px 8px;font-size:11px;">${m.isNew ? "✨" : "⚡"}${m.name} <span class="chip-cnt ${m.chgPct >= 0 ? "c-up" : "c-down"}">${m.chgPct >= 0 ? "+" : ""}${Number(m.chgPct).toFixed(1)}%</span></button>`).join("")}
+                ${dg.branchCoBuy.slice(0, 3).map(c => `<button class="chip-pill" data-open-kb="${c.id}" data-open-kb-name="${c.name}" style="padding:3px 8px;font-size:11px;">🏦${c.name} <span class="chip-cnt c-up">${c.cnt}家</span></button>`).join("")}
+              </div>
+            ` : ""}
+          </div>
+        ` : ""}
+      </section>
+    `;
   }
 
   // ==========================================================================
@@ -5082,7 +5233,7 @@
     if (cfg.nav === "hot") {
       const list = getFilteredList();
       document.getElementById("countLabel").textContent = `${list.length} 檔`;
-      main.innerHTML = renderMarketThermometerCard(false) + renderScreenerPanel() + renderStrongMomentumBox() + renderCardsHtml(list);
+      main.innerHTML = renderDailyDigestCard() + renderMarketThermometerCard(false) + renderScreenerPanel() + renderStrongMomentumBox() + renderCardsHtml(list);
     } else if (cfg.nav === "fav") {
       const favBar = `
         <div class="fav-mode-bar">
@@ -6148,6 +6299,16 @@ if condition_big and (condition_buyA or condition_buyC) then ret = 1;`;
       e.stopPropagation();
       cfg.fltQuad = "all"; cfg.fltTheme = "all"; cfg.fltMinMomScore = 0; cfg.fltMinChipScore = 0;
       renderApp(); showToast("已清除複合選股濾網"); return;
+    }
+    if (e.target.closest("#btnCopyDigest")) {
+      e.stopPropagation();
+      const dg = getDigestSummary();
+      navigator.clipboard.writeText(`【台股每日重點 ${dg.dateLabel}】\n${dg.barkText}`);
+      showToast("已複製今日重點早報");
+      return;
+    }
+    if (e.target.closest("#btnToggleDigest")) {
+      cfg.digestOpen = !cfg.digestOpen; renderApp(); return;
     }
     if (e.target.closest("#btnToggleThermo")) {
       cfg.thermoExpanded = !cfg.thermoExpanded; renderApp(); return;

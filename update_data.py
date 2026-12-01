@@ -23,7 +23,7 @@ TW_WARRANT_ISSUERS = (
 )
 
 CONFIG = {
-    "SCHEMA_VERSION": 7,
+    "SCHEMA_VERSION": 8,
     "FINMIND_TOKEN": os.getenv("FINMIND_TOKEN", "").strip(),
     "FINMIND_URL": "https://api.finmindtrade.com/api/v4/data",
 
@@ -32,6 +32,7 @@ CONFIG = {
     "TPEX_OPENAPI_URL": "https://www.tpex.org.tw/openapi/v1/tpex_mainboard_daily_close_quotes",
     "TWSE_MARGIN_URL": "https://openapi.twse.com.tw/v1/exchangeReport/MI_MARGN",
     "TWSE_MARGIN_SUMMARY_URL": "https://www.twse.com.tw/rwd/zh/marginTrading/MI_MARGN",
+    "TWSE_BFI82U_URL": "https://www.twse.com.tw/rwd/zh/fund/BFI82U",
     "TPEX_MARGIN_URL": "https://www.tpex.org.tw/openapi/v1/tpex_mainboard_margin_balance",
 
     # 官方免費權證每日成交資料（STOCK_DAY_ALL 不含權證，需走獨立權證端點＋MI_INDEX 備援）
@@ -1681,10 +1682,391 @@ def fetch_key_broker_branches(
     return results
 
 
+
+# ==============================================================================
+# 5E. 大盤三大法人買賣超連買賣統計 (TWSE BFI82U) ＋ 每日重點摘要 (Bark 推播)
+# ==============================================================================
+_TW_WEEKDAYS = ("一", "二", "三", "四", "五", "六", "日")
+
+
+def _weekday_zh(date_str: str) -> str:
+    try:
+        dt = datetime.strptime(date_str[:10], "%Y-%m-%d")
+        return _TW_WEEKDAYS[dt.weekday()]
+    except Exception:
+        return ""
+
+
+def _fetch_bfi82u_one_day(session: requests.Session, date_str: str) -> dict | None:
+    """抓取證交所單日三大法人買賣金額統計表 (單位換算為億元)"""
+    headers = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)"}
+    params = {"response": "json", "dayDate": date_str.replace("-", ""), "type": "day"}
+    try:
+        resp = session.get(CONFIG["TWSE_BFI82U_URL"], params=params, headers=headers, timeout=18)
+        resp.raise_for_status()
+        payload = resp.json()
+        if not isinstance(payload, dict) or payload.get("stat") != "OK":
+            return None
+        rows = payload.get("data") or []
+        if not rows:
+            return None
+
+        foreign_ntd = 0.0
+        trust_ntd = 0.0
+        dealer_ntd = 0.0
+        total_ntd = 0.0
+        has_any = False
+
+        for r in rows:
+            if not r or len(r) < 4:
+                continue
+            name = str(r[0]).strip()
+            net = parse_number(r[3])
+            if np.isnan(net):
+                continue
+            if "外資" in name:
+                foreign_ntd += net
+                has_any = True
+            elif "投信" in name:
+                trust_ntd += net
+                has_any = True
+            elif "自營商" in name:
+                dealer_ntd += net
+                has_any = True
+            elif "合計" in name:
+                total_ntd = net
+                has_any = True
+
+        if not has_any:
+            return None
+        if total_ntd == 0.0:
+            total_ntd = foreign_ntd + trust_ntd + dealer_ntd
+
+        actual_date = parse_roc_date(payload.get("date") or date_str) or date_str
+        return {
+            "date": actual_date,
+            "foreignYi": round(foreign_ntd / 1e8, 1),
+            "trustYi": round(trust_ntd / 1e8, 1),
+            "dealerYi": round(dealer_ntd / 1e8, 1),
+            "totalYi": round(total_ntd / 1e8, 1),
+        }
+    except Exception:
+        return None
+
+
+def fetch_twse_market_inst_history(
+    latest_market_date: str,
+    prev_hist: list | None = None,
+) -> tuple[list, dict]:
+    """
+    維護近 25 個交易日的大盤三大法人買賣超紀錄（0 FinMind 額度）。
+    首次執行若歷史不足 10 筆，自動往前補抓最近 15 個交易日，第一天即可算出精準「連買／連賣天數」。
+    """
+    hist_map: dict[str, list] = {}
+    for row in (prev_hist or []):
+        if isinstance(row, list) and len(row) >= 4 and row[0]:
+            hist_map[str(row[0])[:10]] = [str(row[0])[:10], float(row[1]), float(row[2]), float(row[3])]
+
+    session = requests.Session()
+    try:
+        base_dt = datetime.strptime(latest_market_date[:10], "%Y-%m-%d")
+    except Exception:
+        base_dt = datetime.now(TW_TZ)
+
+    # 先抓最新交易日
+    latest_rec = _fetch_bfi82u_one_day(session, base_dt.strftime("%Y-%m-%d"))
+    if latest_rec:
+        hist_map[latest_rec["date"]] = [
+            latest_rec["date"],
+            latest_rec["foreignYi"],
+            latest_rec["trustYi"],
+            latest_rec["dealerYi"],
+        ]
+
+    # 若歷史少於 12 筆，往前補抓最近工作日以精準計算外資連買／連賣天數
+    if len(hist_map) < 12:
+        checked = 0
+        offset = 1
+        while len(hist_map) < 15 and checked < 24 and offset <= 35:
+            d = base_dt - timedelta(days=offset)
+            offset += 1
+            if d.weekday() >= 5:
+                continue
+            ds = d.strftime("%Y-%m-%d")
+            if ds in hist_map:
+                continue
+            checked += 1
+            rec = _fetch_bfi82u_one_day(session, ds)
+            if rec:
+                hist_map[rec["date"]] = [rec["date"], rec["foreignYi"], rec["trustYi"], rec["dealerYi"]]
+            time.sleep(0.22)
+
+    sorted_hist = [hist_map[k] for k in sorted(hist_map.keys())][-25:]
+
+    summary = {
+        "date": latest_market_date,
+        "foreignYi": 0.0,
+        "trustYi": 0.0,
+        "dealerYi": 0.0,
+        "totalYi": 0.0,
+        "foreignStreak": 0,
+        "foreignPrevStreak": 0,
+        "trustStreak": 0,
+    }
+    if sorted_hist:
+        last = sorted_hist[-1]
+        summary["date"] = last[0]
+        summary["foreignYi"] = round(float(last[1]), 1)
+        summary["trustYi"] = round(float(last[2]), 1)
+        summary["dealerYi"] = round(float(last[3]), 1)
+        summary["totalYi"] = round(float(last[1] + last[2] + last[3]), 1)
+
+        f_vals = [float(r[1]) for r in sorted_hist]
+        t_vals = [float(r[2]) for r in sorted_hist]
+        summary["foreignStreak"] = compute_signed_streak(f_vals)
+        summary["foreignPrevStreak"] = compute_signed_streak(f_vals[:-1]) if len(f_vals) >= 2 else 0
+        summary["trustStreak"] = compute_signed_streak(t_vals)
+
+    print(
+        f"🏛️ 大盤三大法人 ({summary['date']}): 外資 {summary['foreignYi']:+.1f}億 (連{summary['foreignStreak']:+d}天/前{summary['foreignPrevStreak']:+d}天) | "
+        f"投信 {summary['trustYi']:+.1f}億 | 自營 {summary['dealerYi']:+.1f}億"
+    )
+    return sorted_hist, summary
+
+
+def build_daily_digest(
+    output_stocks: list[dict],
+    sector_flows: dict,
+    market_macro: dict,
+    key_branches: list[dict],
+    market_inst_hist: list,
+    market_inst_summary: dict,
+    latest_market_date: str,
+) -> dict:
+    """
+    彙整「每日盤前／盤後重點摘要」，同時供給前端首頁早報卡與 Bark iPhone 鎖定畫面推播。
+    """
+    m_date = market_inst_summary.get("date") or latest_market_date
+    wd = _weekday_zh(m_date)
+    dt_short = f"{m_date[5:7].lstrip('0')}/{m_date[8:10].lstrip('0')}" if len(m_date) >= 10 else m_date
+    dt_label = f"{dt_short} ({wd})" if wd else dt_short
+
+    # 1) 市場廣度、高乖離與簡化溫度計（與前端溫度計邏輯一致）
+    valid_d, above_d, bias_sum, bias_n = 0, 0, 0.0, 0
+    ext_hot, ext_cold = 0, 0
+    for s in output_stocks:
+        bars_d = s.get("bars", {}).get("D", [])
+        if len(bars_d) >= 20:
+            closes = [float(b[4]) for b in bars_d[-20:]]
+            ma20 = sum(closes) / 20.0
+            c0 = float(s.get("price") or closes[-1])
+            if ma20 > 0:
+                valid_d += 1
+                if c0 > ma20:
+                    above_d += 1
+                bias = ((c0 / ma20) - 1.0) * 100.0
+                bias_sum += bias
+                bias_n += 1
+                if bias >= 15.0:
+                    ext_hot += 1
+                elif bias <= -15.0:
+                    ext_cold += 1
+
+    above20_pct = round((above_d / max(1, valid_d)) * 100.0, 1) if valid_d else 50.0
+    avg_bias = round(bias_sum / max(1, bias_n), 2) if bias_n else 0.0
+
+    vix = market_macro.get("vix")
+    vix_ratio = market_macro.get("vixTermRatio")
+    breadth_t = max(0.0, min(100.0, above20_pct))
+    bias_t = max(0.0, min(100.0, 50.0 + avg_bias * 5.2 + ((ext_hot - ext_cold) / max(1, bias_n)) * 110.0))
+    if vix and vix > 0:
+        vix_t = max(0.0, min(100.0, 100.0 - ((vix - 11.0) / 24.0) * 100.0))
+        if vix_ratio and vix_ratio >= 1.0:
+            vix_t = max(0.0, vix_t - min(25.0, (vix_ratio - 0.98) * 120.0))
+        temp = int(round(breadth_t * 0.36 + bias_t * 0.36 + vix_t * 0.28))
+    else:
+        temp = int(round(breadth_t * 0.50 + bias_t * 0.50))
+    temp = max(0, min(100, temp))
+
+    if temp >= 80:
+        zone_lbl, zone_ico = "極度過熱", "🚨"
+    elif temp >= 65:
+        zone_lbl, zone_ico = "偏熱升溫", "🔥"
+    elif temp <= 20:
+        zone_lbl, zone_ico = "極度恐慌", "🥶"
+    elif temp <= 35:
+        zone_lbl, zone_ico = "偏冷警戒", "❄️"
+    else:
+        zone_lbl, zone_ico = "健康中性", "🌤️"
+
+    # 2) 法人買最多 / 賣最多主題板塊（以最新一日法人淨買超 i1d 排序，其次近5日 ix）
+    theme_sf = (sector_flows or {}).get("theme") or {}
+    t_dates = theme_sf.get("dates") or []
+    latest_bubbles = (theme_sf.get("snapshots") or {}).get(t_dates[-1], []) if t_dates else []
+    buy_sorted = sorted(latest_bubbles, key=lambda b: (b.get("i1d", 0.0), b.get("ix", 0.0)), reverse=True)
+    sell_sorted = sorted(latest_bubbles, key=lambda b: (b.get("i1d", 0.0), b.get("ix", 0.0)))
+
+    top_buy_themes = [
+        {
+            "name": b["name"],
+            "i1d": b.get("i1d", 0.0),
+            "ix": b.get("ix", 0.0),
+            "top": (b.get("top") or [])[:3],
+        }
+        for b in buy_sorted if b.get("i1d", 0.0) > 0
+    ][:3]
+    if not top_buy_themes and buy_sorted:
+        top_buy_themes = [
+            {"name": b["name"], "i1d": b.get("i1d", 0.0), "ix": b.get("ix", 0.0), "top": (b.get("top") or [])[:3]}
+            for b in buy_sorted[:2]
+        ]
+
+    top_sell_themes = [
+        {"name": b["name"], "i1d": b.get("i1d", 0.0), "ix": b.get("ix", 0.0)}
+        for b in sell_sorted if b.get("i1d", 0.0) < 0
+    ][:2]
+
+    # 3) 強勢動能新點火 Top 3（優先「新」首日上榜，其次高動能）
+    mom_candidates = []
+    for s in output_stocks:
+        m = s.get("momentum") or {}
+        d_val = float(m.get("daily") or 0.0)
+        d_del = float(m.get("dailyDelta") or 0.0)
+        streak = int(m.get("strongStreak") or 0)
+        if d_val >= 6.0 and float(s.get("valYi") or 0.0) >= 5.0:
+            prev_c = float(s.get("prevClose") or s.get("price") or 1.0)
+            chg_pct = round(((float(s.get("price") or prev_c) / prev_c) - 1.0) * 100.0, 2) if prev_c > 0 else 0.0
+            mom_candidates.append({
+                "id": s["id"],
+                "name": s["name"],
+                "price": s["price"],
+                "chgPct": chg_pct,
+                "daily": d_val,
+                "delta": d_del,
+                "isNew": streak == 1,
+                "valYi": s.get("valYi", 0.0),
+            })
+    mom_candidates.sort(key=lambda x: (1 if x["isNew"] else 0, x["valYi"], x["daily"]), reverse=True)
+    hot_momentum = mom_candidates[:4]
+
+    # 4) 18 大關鍵分點同步集火 Top 3 買超 / Top 2 賣超
+    co_buy_map: dict[str, dict] = {}
+    co_sell_map: dict[str, dict] = {}
+    for br in (key_branches or []):
+        bname = br.get("name", "")
+        for r in (br.get("topBuy") or []):
+            sid, sname, lots = str(r[0]), str(r[1]), int(r[2])
+            obj = co_buy_map.setdefault(sid, {"id": sid, "name": sname, "cnt": 0, "lots": 0, "branches": []})
+            obj["cnt"] += 1
+            obj["lots"] += lots
+            obj["branches"].append(bname)
+        for r in (br.get("topSell") or []):
+            sid, sname, lots = str(r[0]), str(r[1]), int(r[2])
+            obj = co_sell_map.setdefault(sid, {"id": sid, "name": sname, "cnt": 0, "lots": 0, "branches": []})
+            obj["cnt"] += 1
+            obj["lots"] += lots
+            obj["branches"].append(bname)
+
+    branch_co_buy = sorted(
+        [v for v in co_buy_map.values() if v["cnt"] >= 2],
+        key=lambda x: (x["cnt"], x["lots"]),
+        reverse=True,
+    )[:3]
+    branch_co_sell = sorted(
+        [v for v in co_sell_map.values() if v["cnt"] >= 2],
+        key=lambda x: (x["cnt"], abs(x["lots"])),
+        reverse=True,
+    )[:2]
+
+    # 5) 組合精準精簡文案（對齊 iPhone 鎖定畫面一眼掃完）
+    f_yi = float(market_inst_summary.get("foreignYi") or 0.0)
+    t_yi = float(market_inst_summary.get("trustYi") or 0.0)
+    f_st = int(market_inst_summary.get("foreignStreak") or 0)
+    f_prev = int(market_inst_summary.get("foreignPrevStreak") or 0)
+
+    f_dir = "買超" if f_yi >= 0 else "賣超"
+    f_abs = abs(f_yi)
+    f_num_str = f"{round(f_abs)}" if f_abs >= 10 else f"{f_abs:.1f}"
+    line_foreign = f"外資 {dt_label} {f_dir} {f_num_str} 億"
+
+    if f_st == 1 and f_prev <= -2:
+        line_streak = f"終止前面連賣 {abs(f_prev)} 天（投信 {t_yi:+.1f} 億）"
+    elif f_st == -1 and f_prev >= 2:
+        line_streak = f"終止前面連買 {f_prev} 天（投信 {t_yi:+.1f} 億）"
+    elif f_st >= 2:
+        line_streak = f"外資已連買 {f_st} 天（投信 {t_yi:+.1f} 億）"
+    elif f_st <= -2:
+        line_streak = f"外資已連賣 {abs(f_st)} 天（投信 {t_yi:+.1f} 億）"
+    else:
+        line_streak = f"投信 {t_yi:+.1f} 億｜三大合計 {market_inst_summary.get('totalYi', 0.0):+.1f} 億"
+
+    theme_names = "、".join(t["name"] for t in top_buy_themes[:2]) if top_buy_themes else "輪動整理"
+    line_theme = f"法人買最多：{theme_names}"
+
+    vix_str = f"VIX {vix}" + (f"({vix_ratio}逆)" if (vix_ratio and vix_ratio >= 1.0) else "") if vix else ""
+    line_thermo = f"市場溫度：{temp}° {zone_ico}{zone_lbl}（站月線 {above20_pct}%｜高乖離 {ext_hot} 檔{('｜' + vix_str) if vix_str else ''}）"
+
+    mom_str = "、".join(f"{'新' if m['isNew'] else ''}{m['name']}({m['chgPct']:+.1f}%)" for m in hot_momentum[:3])
+    cb_str = "、".join(f"{c['name']}({c['cnt']}家)" for c in branch_co_buy[:3])
+
+    morning_lines = [line_foreign, line_streak, line_theme, line_thermo]
+    if mom_str:
+        morning_lines.append(f"動能點火：{mom_str}")
+    if cb_str:
+        morning_lines.append(f"分點集火：{cb_str}")
+
+    taiex = market_macro.get("taiex")
+    taiex_chg = market_macro.get("taiexChg")
+    taiex_pct = market_macro.get("taiexChgPct")
+    taiex_line = (
+        f"加權 {taiex:,.0f} ({taiex_chg:+.0f} / {taiex_pct:+.2f}%)"
+        if (taiex is not None and taiex_chg is not None and taiex_pct is not None)
+        else ""
+    )
+
+    evening_lines = ([taiex_line] if taiex_line else []) + morning_lines
+
+    return {
+        "marketDate": m_date,
+        "dateLabel": dt_label,
+        "foreignYi": f_yi,
+        "trustYi": t_yi,
+        "dealerYi": float(market_inst_summary.get("dealerYi") or 0.0),
+        "totalInstYi": float(market_inst_summary.get("totalYi") or 0.0),
+        "foreignStreak": f_st,
+        "foreignPrevStreak": f_prev,
+        "trustStreak": int(market_inst_summary.get("trustStreak") or 0),
+        "lineForeign": line_foreign,
+        "lineStreak": line_streak,
+        "lineTheme": line_theme,
+        "topBuyThemes": top_buy_themes,
+        "topSellThemes": top_sell_themes,
+        "thermo": {
+            "temp": temp,
+            "zoneLabel": zone_lbl,
+            "icon": zone_ico,
+            "above20Pct": above20_pct,
+            "avgBias": avg_bias,
+            "extremeHot": ext_hot,
+            "extremeCold": ext_cold,
+            "vix": vix,
+            "vixTermRatio": vix_ratio,
+        },
+        "hotMomentum": hot_momentum,
+        "branchCoBuy": branch_co_buy,
+        "branchCoSell": branch_co_sell,
+        "instHist": market_inst_hist,
+        "barkTitleMorning": "還有 30 分鐘開盤｜台股盤前重點",
+        "barkBodyMorning": "\n".join(morning_lines),
+        "barkTitleEvening": f"📊 {dt_label} 台股盤後重點整理",
+        "barkBodyEvening": "\n".join(evening_lines),
+    }
+
+
 def main():
     now_tw = datetime.now(TW_TZ)
     print("=" * 76)
-    print(f"🚀 開始更新台股布林 × 動能節奏 × 權證大單 × 板塊資金流 v4.9 ({now_tw.strftime('%Y-%m-%d %H:%M:%S CST')})")
+    print(f"🚀 開始更新台股布林 × 動能節奏 × 權證大單 × 板塊資金流 v5.0 ({now_tw.strftime('%Y-%m-%d %H:%M:%S CST')})")
     print("=" * 76)
 
     liquid_stocks, market_dates, warrant_map, all_vol_lots = fetch_liquid_stocks_and_warrants(
@@ -1876,6 +2258,20 @@ def main():
         latest_market_date=latest_market_date,
         prev_branches=existing.get("keyBranches"),
     )
+    prev_inst_hist = existing.get("meta", {}).get("dailyDigest", {}).get("instHist")
+    market_inst_hist, market_inst_summary = fetch_twse_market_inst_history(
+        latest_market_date=latest_market_date,
+        prev_hist=prev_inst_hist,
+    )
+    daily_digest = build_daily_digest(
+        output_stocks=output_stocks,
+        sector_flows=sector_flows,
+        market_macro=market_macro,
+        key_branches=key_branches,
+        market_inst_hist=market_inst_hist,
+        market_inst_summary=market_inst_summary,
+        latest_market_date=latest_market_date,
+    )
 
     payload = {
         "meta": {
@@ -1891,7 +2287,8 @@ def main():
             "marketWeather": market_weather,
             "marketMacro": market_macro,
             "sectorFlows": sector_flows,
-            "source": "TWSE/TPEx 官方收盤/融資/權證大單 + FinMind (月週日/法人避險) + MoneyDJ 關鍵分點 + yfinance (分K/VIX)",
+            "dailyDigest": daily_digest,
+            "source": "TWSE/TPEx 官方收盤/融資/三大法人/權證大單 + FinMind (月週日/法人避險) + MoneyDJ 關鍵分點 + yfinance (分K/VIX)",
             "finmindRequests": client.request_count,
             "reusedDailyCache": can_reuse_daily,
         },
@@ -1904,7 +2301,7 @@ def main():
 
     size_kb = os.path.getsize(CONFIG["OUTPUT_FILE"]) / 1024.0
     print("=" * 76)
-    print(f"✅ 已產出 {CONFIG['OUTPUT_FILE']} v4.9 ({size_kb:.1f} KB, 共 {len(output_stocks)} 檔真實台股)")
+    print(f"✅ 已產出 {CONFIG['OUTPUT_FILE']} v5.0 ({size_kb:.1f} KB, 共 {len(output_stocks)} 檔真實台股)")
     print("=" * 76)
 
 
