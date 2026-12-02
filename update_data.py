@@ -23,7 +23,7 @@ TW_WARRANT_ISSUERS = (
 )
 
 CONFIG = {
-    "SCHEMA_VERSION": 8,
+    "SCHEMA_VERSION": 9,
     "FINMIND_TOKEN": os.getenv("FINMIND_TOKEN", "").strip(),
     "FINMIND_URL": "https://api.finmindtrade.com/api/v4/data",
 
@@ -404,12 +404,13 @@ def aggregate_warrants_from_rows(warrant_rows: list[dict], name_to_id: dict[str,
 
 def fetch_liquid_stocks_and_warrants(
     min_money: float, max_stocks: int, exclude_etf: bool = True
-) -> tuple[list[dict], dict, dict[str, dict], dict[str, float]]:
+) -> tuple[list[dict], dict, dict[str, dict], dict[str, float], dict[str, float]]:
     headers = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)"}
     records = []
     market_dates = {"twse": "", "tpex": ""}
     name_to_id: dict[str, str] = {}
     all_vol_lots: dict[str, float] = {}
+    all_val_k: dict[str, float] = {}
 
     def _register_stock_name(sid: str, name: str):
         clean_name = name.strip()
@@ -436,6 +437,8 @@ def fetch_liquid_stocks_and_warrants(
         tv_sh = parse_number(get_any(row, ["TradeVolume", "成交股數"]))
         if sid and not np.isnan(tv_sh) and tv_sh > 0:
             all_vol_lots[sid] = tv_sh / 1000.0
+        if sid and not np.isnan(trade_val) and trade_val > 0:
+            all_val_k[sid] = trade_val / 1000.0
 
         if ORDINARY_STOCK_RE.match(sid):
             _register_stock_name(sid, name)
@@ -473,6 +476,8 @@ def fetch_liquid_stocks_and_warrants(
         tv_sh = parse_number(get_any(row, ["TradingShares", "成交股數"]))
         if sid and not np.isnan(tv_sh) and tv_sh > 0:
             all_vol_lots[sid] = tv_sh / 1000.0
+        if sid and not np.isnan(trade_val) and trade_val > 0:
+            all_val_k[sid] = trade_val / 1000.0
 
         if ORDINARY_STOCK_RE.match(sid):
             _register_stock_name(sid, name)
@@ -503,7 +508,7 @@ def fetch_liquid_stocks_and_warrants(
     warrant_map = aggregate_warrants_from_rows(warrant_rows, name_to_id)
 
     records.sort(key=lambda x: x["valYi"], reverse=True)
-    return records[:max_stocks], market_dates, warrant_map, all_vol_lots
+    return records[:max_stocks], market_dates, warrant_map, all_vol_lots, all_val_k
 
 
 # ==============================================================================
@@ -1470,6 +1475,8 @@ KEY_BROKER_BRANCHES = [
     ("9200", "9275", "凱基-三多", ["高雄主力"], True),
     ("9800", "9875", "元大-土城永寧", ["自營", "波段大戶"], True),
     ("9B00", "003900420032006e", "台新-西松", ["關鍵主力"], True),
+    ("7790", "", "國票-安和", ["自營", "關鍵主力"], True),
+    ("9B00", "", "台新-松德", ["關鍵主力"], True),
     # --- 主力追蹤高報酬王 ---
     ("9600", "", "富邦-數位大安", ["高報酬王"], False),
     ("9800", "", "元大-土城學府", ["高報酬王"], False),
@@ -1585,6 +1592,7 @@ def parse_zgb_table_rows(html: str) -> tuple[str, list[dict]]:
 
 def fetch_key_broker_branches(
     all_vol_lots: dict[str, float],
+    all_val_k: dict[str, float] | None = None,
     latest_market_date: str = "",
     prev_branches: list[dict] | None = None,
 ) -> list[dict]:
@@ -1605,7 +1613,7 @@ def fetch_key_broker_branches(
             b_code = explicit_b
             if not b_code:
                 if broker_code not in broker_opt_cache:
-                    opt_html = _fetch_zgb_html(session, {"a": broker_code, "b": broker_code, "c": "B", "d": "1"})
+                    opt_html = _fetch_zgb_html(session, {"a": broker_code, "b": broker_code, "c": "E", "d": "1"})
                     broker_opt_cache[broker_code] = parse_zgb_branch_options(opt_html)
                     time.sleep(0.12)
                 opts = broker_opt_cache.get(broker_code, {})
@@ -1623,27 +1631,34 @@ def fetch_key_broker_branches(
                     results.append(prev_by_name[display_name])
                 continue
 
-            # 1) 張數報表 (c=B, d=1): 取得精確買賣超張數
-            html_lots = _fetch_zgb_html(session, {"a": broker_code, "b": b_code, "c": "B", "d": "1"})
+            # 1) 張數報表 (MoneyDJ 規範: c=E 為買進/賣出張數, d=1)
+            html_lots = _fetch_zgb_html(session, {"a": broker_code, "b": b_code, "c": "E", "d": "1"})
             dt_lots, rows_lots = parse_zgb_table_rows(html_lots)
             time.sleep(0.12)
 
-            # 2) 金額報表 (c=E, d=1, 單位: 仟元): 取得買進/賣出總金額(億元)與個股金額
-            html_amt = _fetch_zgb_html(session, {"a": broker_code, "b": b_code, "c": "E", "d": "1"})
+            # 2) 金額報表 (MoneyDJ 規範: c=B 為買進/賣出金額[仟元], d=1)
+            html_amt = _fetch_zgb_html(session, {"a": broker_code, "b": b_code, "c": "B", "d": "1"})
             dt_amt, rows_amt = parse_zgb_table_rows(html_amt)
             time.sleep(0.12)
+
+            # 防呆保護：依表頭關鍵字二次確認「買進張數」與「買進金額」不顛倒
+            if ("買進金額" in html_lots and "買進張數" not in html_lots) and ("買進張數" in html_amt):
+                dt_lots, dt_amt = dt_amt, dt_lots
+                rows_lots, rows_amt = rows_amt, rows_lots
 
             if not rows_lots and not rows_amt:
                 if display_name in prev_by_name:
                     results.append(prev_by_name[display_name])
                 continue
 
+            lots_by_id = {r["id"]: r for r in rows_lots}
             amt_by_id = {r["id"]: r for r in rows_amt}
+            val_k_map = all_val_k or {}
             total_buy_yi = round(sum(max(0.0, r["buy"]) for r in rows_amt) / 100_000.0, 2) if rows_amt else 0.0
             total_sell_yi = round(sum(max(0.0, r["sell"]) for r in rows_amt) / 100_000.0, 2) if rows_amt else 0.0
             net_yi = round(total_buy_yi - total_sell_yi, 2)
 
-            def _format_top(items: list[dict], limit: int = 8) -> list:
+            def _format_top_lots(items: list[dict], limit: int = 8) -> list:
                 out_list = []
                 for r in items[:limit]:
                     sid = r["id"]
@@ -1652,12 +1667,28 @@ def fetch_key_broker_branches(
                     ratio = round(min(100.0, (abs(net_lots) / vol_lots) * 100.0), 1) if vol_lots > 0 else 0.0
                     a_rec = amt_by_id.get(sid)
                     net_wan = round(a_rec["net"] / 10.0, 1) if a_rec else 0.0
-                    # [代號, 名稱, 買賣超張數, 買賣超比%, 買賣超萬元]
+                    # [代號, 名稱, 買賣超張數, 買賣超量比%, 買賣超萬元]
                     out_list.append([sid, r["name"], net_lots, ratio, net_wan])
                 return out_list
 
-            buys = sorted([r for r in rows_lots if r["net"] > 0], key=lambda x: x["net"], reverse=True)
-            sells = sorted([r for r in rows_lots if r["net"] < 0], key=lambda x: x["net"])
+            def _format_top_amt(items: list[dict], limit: int = 8) -> list:
+                out_list = []
+                for r in items[:limit]:
+                    sid = r["id"]
+                    net_k = float(r["net"])
+                    net_wan = round(net_k / 10.0, 1)
+                    val_k = float(val_k_map.get(sid, 0.0))
+                    ratio = round(min(100.0, (abs(net_k) / val_k) * 100.0), 1) if val_k > 0 else 0.0
+                    l_rec = lots_by_id.get(sid)
+                    net_lots = int(round(l_rec["net"])) if l_rec else 0
+                    # [代號, 名稱, 買賣超萬元, 買賣超金額比%, 買賣超張數]
+                    out_list.append([sid, r["name"], net_wan, ratio, net_lots])
+                return out_list
+
+            buys_lots = sorted([r for r in rows_lots if r["net"] > 0], key=lambda x: x["net"], reverse=True)
+            sells_lots = sorted([r for r in rows_lots if r["net"] < 0], key=lambda x: x["net"])
+            buys_amt = sorted([r for r in rows_amt if r["net"] > 0], key=lambda x: x["net"], reverse=True)
+            sells_amt = sorted([r for r in rows_amt if r["net"] < 0], key=lambda x: x["net"])
 
             results.append({
                 "id": f"{broker_code}_{b_code}",
@@ -1670,8 +1701,10 @@ def fetch_key_broker_branches(
                 "buyYi": total_buy_yi,
                 "sellYi": total_sell_yi,
                 "netYi": net_yi,
-                "topBuy": _format_top(buys, 8),
-                "topSell": _format_top(sells, 8),
+                "topBuy": _format_top_lots(buys_lots, 8),
+                "topSell": _format_top_lots(sells_lots, 8),
+                "topBuyAmt": _format_top_amt(buys_amt, 8),
+                "topSellAmt": _format_top_amt(sells_amt, 8),
             })
         except Exception as e:
             print(f"   [關鍵分點略過 {display_name}] {e}")
@@ -1834,6 +1867,320 @@ def fetch_twse_market_inst_history(
     return sorted_hist, summary
 
 
+def _compute_daily_stance(
+    temp: int,
+    above20_pct: float,
+    above_w_pct: float,
+    avg_bias: float,
+    taiex_bias20: float | None,
+    ext_hot_cnt: int,
+    ext_cold_cnt: int,
+    pool_n: int,
+    vix: float | None,
+    vix_ratio: float | None,
+) -> dict:
+    """
+    核心「熱度 × 乖離率」攻守定調引擎 (v5.2)：
+    回傳明確的今日操作定調（積極 / 偏積極 / 審慎偏保守 / 保守防禦 / 恐慌分批撿鑽）、
+    建議持股水位、熱度×乖離深度診斷與具體戰術指引。
+    """
+    vix_inv = bool(vix_ratio is not None and vix_ratio >= 1.0)
+    hot_ratio = (ext_hot_cnt / max(1, pool_n)) * 100.0
+    t_b20 = float(taiex_bias20) if taiex_bias20 is not None else avg_bias
+
+    # 1) 極度恐慌 / 深負乖離分批撿鑽
+    if temp <= 22 or (avg_bias <= -5.5 and ext_cold_cnt >= 12):
+        return {
+            "key": "panic_buy",
+            "badge": "💎 恐慌分批撿鑽",
+            "short": "恐慌分批撿鑽",
+            "tone": "green",
+            "posRange": "30%→分批拉高至 60%",
+            "summary": "極端恐慌與負乖離超賣區，勿接第一根長黑，靜待止跌訊號分批承接。",
+            "tactics": "等 VIX 留長上影線回落＋融資大減肥＋日K下影線止跌後，優先鎖定「週多日低接（買點C）」與法人逆勢買超權值股分批進場。",
+        }
+
+    # 2) 極度過熱 / 高正乖離防守
+    if temp >= 80 or t_b20 >= 6.0 or avg_bias >= 5.5 or hot_ratio >= 16.0:
+        return {
+            "key": "defensive",
+            "badge": "🛡️ 保守防禦（降倉停利）",
+            "short": "保守防禦",
+            "tone": "warn",
+            "posRange": "30～45%",
+            "summary": f"熱度 {temp}° 進入過熱警戒且正乖離拉大（均乖離 {avg_bias:+.2f}%、過熱 {ext_hot_cnt} 檔），短線獲利回吐風險高。",
+            "tactics": "嚴禁追價開高長紅！逢急拉分批停利入袋，持股嚴守日K 8MA（跌破即減碼）；新倉僅少量留給低乖離（≤6%）資減補漲股。",
+        }
+
+    # 3) 偏熱升溫 / 乖離擴張（細分：中期未齊審慎偏保守 vs 多頭結構完整順勢控倉）
+    if temp >= 65 or (t_b20 >= 3.5 and avg_bias >= 2.8) or (ext_hot_cnt >= 10 and temp >= 58):
+        mid_weak = (above_w_pct < 42.0) or (vix is not None and vix >= 18.0) or vix_inv
+        if mid_weak:
+            return {
+                "key": "cautious",
+                "badge": "⚖️ 審慎偏保守（選股不追高）",
+                "short": "審慎偏保守",
+                "tone": "orange",
+                "posRange": "50～65%",
+                "summary": f"熱度 {temp}° 升溫、正乖離擴張（均 {avg_bias:+.2f}%／≥15% 共 {ext_hot_cnt} 檔），但週線廣度僅 {above_w_pct:.1f}% 且波動偏高，屬短線急彈但中期結構未齊。",
+                "tactics": "切忌追高正乖離 ≥15% 噴出股；新倉改等 30/60 分回測下軌（買點B）或低乖離（0～8%）主流股低接，既有部位守日K 8MA 逢高調節。",
+            }
+        return {
+            "key": "selective_bull",
+            "badge": "⚖️ 順勢控倉（禁追高・等回測）",
+            "short": "順勢控倉",
+            "tone": "gold",
+            "posRange": "60～75%",
+            "summary": f"熱度 {temp}° 偏熱升溫、中長線結構完整（站月 {above20_pct:.1f}%／週 {above_w_pct:.1f}%），惟部分強勢股乖離已拉開（≥15% 共 {ext_hot_cnt} 檔）。",
+            "tactics": "持股續抱順著 8MA／日中軌操作；加碼或新開倉鎖定剛轉強的低乖離股（≤8%）或分K回測，不追開高過熱長紅。",
+        }
+
+    # 4) 偏冷警戒 / VIX 逆價差保守觀望
+    if temp <= 40 or vix_inv:
+        reason = f"VIX 逆價差 ({vix_ratio}) 避險升溫" if vix_inv else f"熱度 {temp}° 偏冷、多數個股位於月線下方（站月線僅 {above20_pct:.1f}%）"
+        return {
+            "key": "cold_defend",
+            "badge": "🧊 保守觀望（縮手控風險）",
+            "short": "保守觀望",
+            "tone": "cyan",
+            "posRange": "20～35%",
+            "summary": f"{reason}，空方主導盤面易出現盤跌或假反彈。",
+            "tactics": "嚴控整體持股水位，不任意攤平破線弱勢股；只少量觀察「逆勢站上週／日中軌＋土洋同買」的抗跌領頭羊。",
+        }
+
+    # 5) 黃金進攻區（41° ~ 64° 且乖離健康不擁擠）
+    if 46 <= temp < 65 and -1.0 <= avg_bias <= 3.2 and t_b20 <= 3.8 and not vix_inv:
+        return {
+            "key": "aggressive",
+            "badge": "🔥 積極進攻（黃金起漲區）",
+            "short": "積極進攻",
+            "tone": "red",
+            "posRange": "75～90%",
+            "summary": f"熱度 {temp}° 溫和健康、均乖離 {avg_bias:+.2f}% 不擁擠（過熱僅 {ext_hot_cnt} 檔），風險報酬比處於波段最佳區間。",
+            "tactics": "積極鎖定「漲潮板塊 × 動能新點火（買點D）× 開口點火（買點A）」與關鍵分點集火股，盤中拉回 8MA 或 30 分下軌果斷承接。",
+        }
+
+    # 6) 中性溫和輪動（微調積極）
+    return {
+        "key": "neutral_bull",
+        "badge": "🌤️ 中性偏積極（選股輪動）",
+        "short": "中性偏積極",
+        "tone": "gold",
+        "posRange": "60～75%",
+        "summary": f"熱度 {temp}° 處於中性健康區，均乖離 {avg_bias:+.2f}%、站月線 {above20_pct:.1f}%，盤面以板塊輪動為主。",
+        "tactics": "聚焦法人買超且處於「漲潮／輪動」象限之主流族群，以低乖離（≤8%）剛起漲或回測下軌切入，汰弱留強。",
+    }
+
+
+def _analyze_theme_rotation(
+    output_stocks: list[dict],
+    sector_flows: dict,
+    stock_bias_map: dict[str, float],
+) -> tuple[list[dict], list[dict]]:
+    """
+    族群輪動雙雷達 (v5.3)：
+    1) overheated_themes（已連噴多日・動能雖高但防追高族群）：
+       檢查各主題族群近 3~5 日漲幅、連續走強/流入天數、族群均乖離率、高乖離(>=12%/15%)家數與動能，
+       點名已經連噴多日或正乖離拉大的族群，明確警示「前一日動能雖高，切勿追價」。
+    2) fresh_inflow_themes（新資金流入・可留意族群）：
+       排除過熱族群後，找出「剛轉入漲潮象限」或「法人剛轉買 1~2 天 / 買超加速」且族群均乖離仍在健康區間(-3% ~ +6.5%)的族群，
+       提醒開盤可優先留意與低接。
+    """
+    theme_sf = (sector_flows or {}).get("theme") or {}
+    t_dates = theme_sf.get("dates") or []
+    snaps = theme_sf.get("snapshots") or {}
+    if not t_dates:
+        return [], []
+
+    latest_dt = t_dates[-1]
+    prev_dt = t_dates[-2] if len(t_dates) >= 2 else None
+    latest_bubbles = snaps.get(latest_dt, []) or []
+    prev_map = {b["name"]: b for b in (snaps.get(prev_dt, []) or [])} if prev_dt else {}
+
+    # 依主題彙整成分股的 5日漲幅、20MA乖離、日動能
+    members_by_theme: dict[str, list[dict]] = {}
+    for s in output_stocks:
+        th = str(s.get("theme") or "其他熱門族群")
+        bars_d = s.get("bars", {}).get("D", [])
+        c0 = float(s.get("price") or (bars_d[-1][4] if bars_d else 0.0))
+        ret5d = 0.0
+        if len(bars_d) >= 6 and float(bars_d[-6][4]) > 0:
+            ret5d = ((c0 / float(bars_d[-6][4])) - 1.0) * 100.0
+        elif len(bars_d) >= 2 and float(bars_d[0][4]) > 0:
+            ret5d = ((c0 / float(bars_d[0][4])) - 1.0) * 100.0
+        ret3d = 0.0
+        if len(bars_d) >= 4 and float(bars_d[-4][4]) > 0:
+            ret3d = ((c0 / float(bars_d[-4][4])) - 1.0) * 100.0
+
+        members_by_theme.setdefault(th, []).append({
+            "id": s["id"],
+            "name": s["name"],
+            "valYi": float(s.get("valYi") or 0.0),
+            "bias": stock_bias_map.get(s["id"]),
+            "mom": float((s.get("momentum") or {}).get("daily") or 0.0),
+            "ret3d": ret3d,
+            "ret5d": ret5d,
+        })
+
+    # 計算每個主題在近 5 日快照中的連續上漲天數、連續量價/法人流入天數
+    def _theme_streaks(t_name: str) -> tuple[int, int, int]:
+        up_days = 0
+        inst_buy_days = 0
+        vol_in_days = 0
+        for d in reversed(t_dates):
+            b = next((x for x in (snaps.get(d, []) or []) if x.get("name") == t_name), None)
+            if not b:
+                break
+            if float(b.get("avgPct") or 0.0) > 0.25 or float(b.get("upRatio") or 0.0) >= 60.0:
+                up_days += 1
+            else:
+                break
+        for d in reversed(t_dates):
+            b = next((x for x in (snaps.get(d, []) or []) if x.get("name") == t_name), None)
+            if not b:
+                break
+            if float(b.get("i1d") or 0.0) > 0.0:
+                inst_buy_days += 1
+            else:
+                break
+        for d in reversed(t_dates):
+            b = next((x for x in (snaps.get(d, []) or []) if x.get("name") == t_name), None)
+            if not b:
+                break
+            if float(b.get("v1d") or 0.0) > 0.0:
+                vol_in_days += 1
+            else:
+                break
+        return up_days, inst_buy_days, vol_in_days
+
+    overheated: list[dict] = []
+    fresh_inflow: list[dict] = []
+
+    for b in latest_bubbles:
+        t_name = b.get("name", "")
+        if not t_name or t_name == "其他熱門族群":
+            continue
+        mems = members_by_theme.get(t_name, [])
+        if not mems:
+            continue
+
+        biases = [m["bias"] for m in mems if m["bias"] is not None]
+        avg_bias = round(sum(biases) / len(biases), 2) if biases else 0.0
+        avg_mom = round(sum(m["mom"] for m in mems) / len(mems), 1)
+        avg_ret5d = round(sum(m["ret5d"] for m in mems) / len(mems), 1)
+        avg_ret3d = round(sum(m["ret3d"] for m in mems) / len(mems), 1)
+        hot12_cnt = sum(1 for x in biases if x >= 12.0)
+        ext15_cnt = sum(1 for x in biases if x >= 15.0)
+        up_days, inst_buy_days, vol_in_days = _theme_streaks(t_name)
+        surge_days = max(up_days, vol_in_days)
+
+        i1d = float(b.get("i1d") or 0.0)
+        iy = float(b.get("iy") or 0.0)
+        ix = float(b.get("ix") or 0.0)
+        v1d = float(b.get("v1d") or 0.0)
+        vy = float(b.get("vy") or 0.0)
+        iq = str(b.get("iq") or "")
+        vq = str(b.get("vq") or "")
+        prev_b = prev_map.get(t_name) or {}
+        prev_iq = str(prev_b.get("iq") or "")
+        prev_vq = str(prev_b.get("vq") or "")
+
+        top_hot_names = [
+            m["name"] for m in sorted(
+                mems,
+                key=lambda x: ((x["bias"] if x["bias"] is not None else -99.0), x["mom"]),
+                reverse=True,
+            )[:3]
+        ]
+        top_low_names = [
+            m["name"] for m in sorted(
+                [m for m in mems if m["bias"] is None or m["bias"] <= 9.0] or mems,
+                key=lambda x: (x["mom"], x["valYi"]),
+                reverse=True,
+            )[:3]
+        ]
+
+        # A) 判斷「已連噴多日・防追高族群」
+        is_hot_active = (avg_bias >= 4.5) or (avg_ret5d >= 7.0) or (avg_mom >= 4.0)
+        cond_multi_day = (surge_days >= 3 and (avg_bias >= 4.5 or avg_ret5d >= 6.0))
+        cond_high_bias = (avg_bias >= 6.5 and (avg_mom >= 3.2 or avg_ret5d >= 6.0))
+        cond_cluster_hot = (ext15_cnt >= 2 and avg_bias >= 4.0) or (hot12_cnt >= 3 and avg_bias >= 5.0)
+        cond_fast_run = (avg_ret3d >= 6.0 and avg_bias >= 5.5)
+
+        if is_hot_active and (cond_multi_day or cond_high_bias or cond_cluster_hot or cond_fast_run):
+            if surge_days >= 3:
+                reason = f"連噴{surge_days}日"
+            elif ext15_cnt >= 2:
+                reason = f"{ext15_cnt}檔過熱"
+            else:
+                reason = f"5日+{avg_ret5d:.1f}%"
+            heat_score = avg_bias * 1.4 + avg_ret5d * 0.75 + surge_days * 2.0 + avg_mom * 0.6 + ext15_cnt * 2.5
+            overheated.append({
+                "name": t_name,
+                "cnt": len(mems),
+                "surgeDays": surge_days,
+                "avgBias": avg_bias,
+                "avgMom": avg_mom,
+                "ret5d": avg_ret5d,
+                "ext15Cnt": ext15_cnt,
+                "i1d": round(i1d, 1),
+                "reason": reason,
+                "top": top_hot_names,
+                "_score": heat_score,
+            })
+            continue
+
+        # B) 判斷「新資金流入・可留意族群」（排除過熱，乖離需在健康不追高範圍）
+        if -3.5 <= avg_bias <= 6.2 and avg_ret5d < 8.5:
+            new_inst_rising = (iq == "rising" and prev_iq != "rising" and i1d > 0)
+            new_vol_rising = (vq == "rising" and prev_vq != "rising" and v1d > 0 and vy > 0)
+            fresh_inst_turn = (i1d > 0 and 1 <= inst_buy_days <= 2 and iy > 0)
+            low_bias_accum = (i1d > 0 and iy > 0 and avg_bias <= 4.0 and (v1d > 0 or avg_mom >= 0.5))
+
+            if new_inst_rising or fresh_inst_turn or new_vol_rising or low_bias_accum:
+                if new_inst_rising:
+                    tag = "新轉漲潮"
+                elif fresh_inst_turn:
+                    tag = f"法人連買{inst_buy_days}日" if inst_buy_days == 2 else "法人首日轉買"
+                elif new_vol_rising:
+                    tag = "量價剛轉強"
+                else:
+                    tag = "低乖離吸籌"
+
+                fresh_score = (
+                    (25.0 if new_inst_rising else 0.0)
+                    + (18.0 if fresh_inst_turn else 0.0)
+                    + (12.0 if new_vol_rising else 0.0)
+                    + min(30.0, max(0.0, i1d) * 0.5)
+                    + min(20.0, max(0.0, iy) * 1.2)
+                    + (8.0 if avg_bias <= 4.0 else 0.0)
+                    - max(0.0, avg_bias - 4.0) * 3.0
+                )
+                fresh_inflow.append({
+                    "name": t_name,
+                    "cnt": len(mems),
+                    "tag": tag,
+                    "instDays": inst_buy_days,
+                    "i1d": round(i1d, 1),
+                    "iy": round(iy, 1),
+                    "ix": round(ix, 1),
+                    "avgBias": avg_bias,
+                    "avgMom": avg_mom,
+                    "ret5d": avg_ret5d,
+                    "top": top_low_names,
+                    "_score": fresh_score,
+                })
+
+    overheated.sort(key=lambda x: x["_score"], reverse=True)
+    fresh_inflow.sort(key=lambda x: x["_score"], reverse=True)
+
+    for arr in (overheated, fresh_inflow):
+        for item in arr:
+            item.pop("_score", None)
+
+    return overheated[:3], fresh_inflow[:3]
+
+
 def build_daily_digest(
     output_stocks: list[dict],
     sector_flows: dict,
@@ -1842,50 +2189,119 @@ def build_daily_digest(
     market_inst_hist: list,
     market_inst_summary: dict,
     latest_market_date: str,
+    market_weather: list[dict] | None = None,
 ) -> dict:
     """
-    彙整「每日盤前／盤後重點摘要」，同時供給前端首頁早報卡與 Bark iPhone 鎖定畫面推播。
+    彙整「每日盤前／盤後詳細早報 (v5.2)」：
+    整合與前端 100% 同步的市場溫度計、乖離率結構、攻守定調建議、
+    大盤三大法人連買賣、主流板塊、動能強攻、低乖離蓄勢、高乖離警戒與分點集火。
     """
     m_date = market_inst_summary.get("date") or latest_market_date
     wd = _weekday_zh(m_date)
     dt_short = f"{m_date[5:7].lstrip('0')}/{m_date[8:10].lstrip('0')}" if len(m_date) >= 10 else m_date
     dt_label = f"{dt_short} ({wd})" if wd else dt_short
 
-    # 1) 市場廣度、高乖離與簡化溫度計（與前端溫度計邏輯一致）
-    valid_d, above_d, bias_sum, bias_n = 0, 0, 0.0, 0
-    ext_hot, ext_cold = 0, 0
+    # 1) 與前端 computeMarketThermometer() 100% 同步的市場廣度、乖離率與溫度計算
+    valid_d, above_d, valid_w, above_w = 0, 0, 0, 0
+    bias_sum, bias_n = 0.0, 0
+    hot_bias_12, cold_bias_12 = 0, 0
+    ext_hot_list, ext_cold_list = [], []
+    strong_mom_cnt, weak_mom_cnt = 0, 0
+    pool_margin_chg_yi = 0.0
+    stock_bias_map: dict[str, float] = {}
+
     for s in output_stocks:
         bars_d = s.get("bars", {}).get("D", [])
+        bars_w = s.get("bars", {}).get("W", [])
+        c0 = float(s.get("price") or (bars_d[-1][4] if bars_d else 0.0))
+        prev_c = float(s.get("prevClose") or c0 or 1.0)
+        chg_pct = round(((c0 / prev_c) - 1.0) * 100.0, 2) if prev_c > 0 else 0.0
+
         if len(bars_d) >= 20:
-            closes = [float(b[4]) for b in bars_d[-20:]]
-            ma20 = sum(closes) / 20.0
-            c0 = float(s.get("price") or closes[-1])
+            ma20 = sum(float(b[4]) for b in bars_d[-20:]) / 20.0
             if ma20 > 0:
                 valid_d += 1
                 if c0 > ma20:
                     above_d += 1
-                bias = ((c0 / ma20) - 1.0) * 100.0
+                bias = round(((c0 / ma20) - 1.0) * 100.0, 2)
+                stock_bias_map[s["id"]] = bias
                 bias_sum += bias
                 bias_n += 1
+                if bias >= 12.0:
+                    hot_bias_12 += 1
+                if bias <= -12.0:
+                    cold_bias_12 += 1
                 if bias >= 15.0:
-                    ext_hot += 1
+                    ext_hot_list.append({"id": s["id"], "name": s["name"], "bias": bias, "chgPct": chg_pct})
                 elif bias <= -15.0:
-                    ext_cold += 1
+                    ext_cold_list.append({"id": s["id"], "name": s["name"], "bias": bias, "chgPct": chg_pct})
+
+        if len(bars_w) >= 20:
+            ma20_w = sum(float(b[4]) for b in bars_w[-20:]) / 20.0
+            if ma20_w > 0:
+                valid_w += 1
+                if c0 > ma20_w:
+                    above_w += 1
+
+        mom_d = float((s.get("momentum") or {}).get("daily") or 0.0)
+        if mom_d >= 6.0:
+            strong_mom_cnt += 1
+        if mom_d <= -6.0:
+            weak_mom_cnt += 1
+
+        m_chg = int((s.get("margin") or {}).get("chg") or 0)
+        if m_chg:
+            pool_margin_chg_yi += (m_chg * 1000.0 * c0) / 1e8
+
+    ext_hot_list.sort(key=lambda x: x["bias"], reverse=True)
+    ext_cold_list.sort(key=lambda x: x["bias"])
+    ext_hot = len(ext_hot_list)
+    ext_cold = len(ext_cold_list)
 
     above20_pct = round((above_d / max(1, valid_d)) * 100.0, 1) if valid_d else 50.0
+    above_w_pct = round((above_w / max(1, valid_w)) * 100.0, 1) if valid_w else above20_pct
     avg_bias = round(bias_sum / max(1, bias_n), 2) if bias_n else 0.0
+
+    breadth_t = max(0.0, min(100.0, round(above20_pct * 0.65 + above_w_pct * 0.35)))
+    hot_pct_12 = (hot_bias_12 / max(1, bias_n)) * 100.0
+    cold_pct_12 = (cold_bias_12 / max(1, bias_n)) * 100.0
+    bias_t = max(0.0, min(100.0, round(50.0 + avg_bias * 5.2 + (hot_pct_12 - cold_pct_12) * 1.1)))
 
     vix = market_macro.get("vix")
     vix_ratio = market_macro.get("vixTermRatio")
-    breadth_t = max(0.0, min(100.0, above20_pct))
-    bias_t = max(0.0, min(100.0, 50.0 + avg_bias * 5.2 + ((ext_hot - ext_cold) / max(1, bias_n)) * 110.0))
-    if vix and vix > 0:
-        vix_t = max(0.0, min(100.0, 100.0 - ((vix - 11.0) / 24.0) * 100.0))
-        if vix_ratio and vix_ratio >= 1.0:
-            vix_t = max(0.0, vix_t - min(25.0, (vix_ratio - 0.98) * 120.0))
-        temp = int(round(breadth_t * 0.36 + bias_t * 0.36 + vix_t * 0.28))
+    has_vix = vix is not None and float(vix) > 0
+    vix_t = 50.0
+    if has_vix:
+        vix_t = max(0.0, min(100.0, 100.0 - ((float(vix) - 11.0) / 24.0) * 100.0))
+        if vix_ratio is not None:
+            if float(vix_ratio) >= 1.0:
+                vix_t -= min(25.0, (float(vix_ratio) - 0.98) * 120.0)
+            elif float(vix_ratio) <= 0.85:
+                vix_t += 6.0
+        vix_t = max(0.0, min(100.0, round(vix_t)))
+
+    sun_streak, rain_streak = 0, 0
+    for w_item in (market_weather or []):
+        if w_item.get("mood") == "sun":
+            sun_streak += 1
+        else:
+            break
+    for w_item in (market_weather or []):
+        if w_item.get("mood") == "rain":
+            rain_streak += 1
+        else:
+            break
+
+    off_margin_chg = market_macro.get("twseMarginChgYi")
+    margin_chg_yi = round(float(off_margin_chg), 1) if off_margin_chg is not None else round(pool_margin_chg_yi, 1)
+    mom_net_pct = ((strong_mom_cnt - weak_mom_cnt) / max(1, len(output_stocks))) * 100.0
+    margin_adj = max(-15.0, min(15.0, (margin_chg_yi / 25.0) * 10.0))
+    lev_t = max(0.0, min(100.0, round(50.0 + mom_net_pct * 1.4 + (sun_streak - rain_streak) * 3.5 + margin_adj)))
+
+    if has_vix:
+        temp = int(round(breadth_t * 0.30 + bias_t * 0.30 + vix_t * 0.25 + lev_t * 0.15))
     else:
-        temp = int(round(breadth_t * 0.50 + bias_t * 0.50))
+        temp = int(round(breadth_t * 0.38 + bias_t * 0.38 + lev_t * 0.24))
     temp = max(0, min(100, temp))
 
     if temp >= 80:
@@ -1899,7 +2315,21 @@ def build_daily_digest(
     else:
         zone_lbl, zone_ico = "健康中性", "🌤️"
 
-    # 2) 法人買最多 / 賣最多主題板塊（以最新一日法人淨買超 i1d 排序，其次近5日 ix）
+    taiex_bias20 = market_macro.get("taiexBias20")
+    stance = _compute_daily_stance(
+        temp=temp,
+        above20_pct=above20_pct,
+        above_w_pct=above_w_pct,
+        avg_bias=avg_bias,
+        taiex_bias20=taiex_bias20,
+        ext_hot_cnt=ext_hot,
+        ext_cold_cnt=ext_cold,
+        pool_n=len(output_stocks),
+        vix=vix,
+        vix_ratio=vix_ratio,
+    )
+
+    # 2) 法人買最多 / 調節最多主題板塊（以最新一日法人淨買超 i1d 排序，其次近5日 ix）
     theme_sf = (sector_flows or {}).get("theme") or {}
     t_dates = theme_sf.get("dates") or []
     latest_bubbles = (theme_sf.get("snapshots") or {}).get(t_dates[-1], []) if t_dates else []
@@ -1926,30 +2356,69 @@ def build_daily_digest(
         for b in sell_sorted if b.get("i1d", 0.0) < 0
     ][:2]
 
-    # 3) 強勢動能新點火 Top 3（優先「新」首日上榜，其次高動能）
+    overheated_themes, fresh_inflow_themes = _analyze_theme_rotation(
+        output_stocks=output_stocks,
+        sector_flows=sector_flows,
+        stock_bias_map=stock_bias_map,
+    )
+
+    # 3) 實戰三大精選清單：
+    #    A) 動能強攻 (hotMomentum): 修正須「當日收紅 >0.5%」且「日乖離 <= 18%」避免把拉回股或過熱股當點火
+    #    B) 低乖離蓄勢 (lowBiasFocus): 站上月線、乖離 0~8%、法人5日買超或動能正向、收盤不破低（適合偏保守低接）
+    #    C) 高乖離警戒 (highBiasWarn): 日乖離 >= 15% 前 4 檔（提醒防追高）
     mom_candidates = []
+    low_bias_candidates = []
     for s in output_stocks:
         m = s.get("momentum") or {}
         d_val = float(m.get("daily") or 0.0)
         d_del = float(m.get("dailyDelta") or 0.0)
         streak = int(m.get("strongStreak") or 0)
-        if d_val >= 6.0 and float(s.get("valYi") or 0.0) >= 5.0:
-            prev_c = float(s.get("prevClose") or s.get("price") or 1.0)
-            chg_pct = round(((float(s.get("price") or prev_c) / prev_c) - 1.0) * 100.0, 2) if prev_c > 0 else 0.0
+        val_yi = float(s.get("valYi") or 0.0)
+        prev_c = float(s.get("prevClose") or s.get("price") or 1.0)
+        c0 = float(s.get("price") or prev_c)
+        chg_pct = round(((c0 / prev_c) - 1.0) * 100.0, 2) if prev_c > 0 else 0.0
+        d_bias = stock_bias_map.get(s["id"])
+        inst_5d_yi = float(s.get("inst5dYi") or 0.0)
+
+        if val_yi >= 5.0 and d_val >= 6.0 and chg_pct > 0.5 and (d_bias is None or d_bias <= 18.0):
             mom_candidates.append({
                 "id": s["id"],
                 "name": s["name"],
-                "price": s["price"],
+                "price": c0,
                 "chgPct": chg_pct,
                 "daily": d_val,
                 "delta": d_del,
+                "bias": d_bias if d_bias is not None else 0.0,
                 "isNew": streak == 1,
-                "valYi": s.get("valYi", 0.0),
+                "valYi": val_yi,
             })
-    mom_candidates.sort(key=lambda x: (1 if x["isNew"] else 0, x["valYi"], x["daily"]), reverse=True)
+
+        if (
+            val_yi >= 5.0
+            and d_bias is not None
+            and 0.0 <= d_bias <= 8.0
+            and chg_pct >= -0.5
+            and (inst_5d_yi > 0.0 or d_val >= 3.0)
+        ):
+            low_bias_candidates.append({
+                "id": s["id"],
+                "name": s["name"],
+                "price": c0,
+                "chgPct": chg_pct,
+                "bias": d_bias,
+                "daily": d_val,
+                "inst5dYi": inst_5d_yi,
+                "valYi": val_yi,
+            })
+
+    mom_candidates.sort(key=lambda x: (1 if x["isNew"] else 0, x["chgPct"] >= 2.0, x["valYi"], x["daily"]), reverse=True)
     hot_momentum = mom_candidates[:4]
 
-    # 4) 18 大關鍵分點同步集火 Top 3 買超 / Top 2 賣超
+    low_bias_candidates.sort(key=lambda x: (x["inst5dYi"] > 0, x["daily"], x["valYi"]), reverse=True)
+    low_bias_focus = low_bias_candidates[:4]
+    high_bias_warn = ext_hot_list[:4]
+
+    # 4) 20 大關鍵分點同步集火 Top 3 買超 / Top 2 賣超
     co_buy_map: dict[str, dict] = {}
     co_sell_map: dict[str, dict] = {}
     for br in (key_branches or []):
@@ -1978,7 +2447,7 @@ def build_daily_digest(
         reverse=True,
     )[:2]
 
-    # 5) 組合精準精簡文案（對齊 iPhone 鎖定畫面一眼掃完）
+    # 5) 組合詳細早報文案（同時給網頁卡片複製與 Bark 盤前／盤後推播）
     f_yi = float(market_inst_summary.get("foreignYi") or 0.0)
     t_yi = float(market_inst_summary.get("trustYi") or 0.0)
     f_st = int(market_inst_summary.get("foreignStreak") or 0)
@@ -1990,36 +2459,64 @@ def build_daily_digest(
     line_foreign = f"外資 {dt_label} {f_dir} {f_num_str} 億"
 
     if f_st == 1 and f_prev <= -2:
-        line_streak = f"終止前面連賣 {abs(f_prev)} 天（投信 {t_yi:+.1f} 億）"
+        line_streak = f"終止連賣 {abs(f_prev)} 天（投信 {t_yi:+.1f} 億｜融資 {margin_chg_yi:+.1f} 億）"
     elif f_st == -1 and f_prev >= 2:
-        line_streak = f"終止前面連買 {f_prev} 天（投信 {t_yi:+.1f} 億）"
+        line_streak = f"終止連買 {f_prev} 天（投信 {t_yi:+.1f} 億｜融資 {margin_chg_yi:+.1f} 億）"
     elif f_st >= 2:
-        line_streak = f"外資已連買 {f_st} 天（投信 {t_yi:+.1f} 億）"
+        line_streak = f"外資連買 {f_st} 天（投信 {t_yi:+.1f} 億｜融資 {margin_chg_yi:+.1f} 億）"
     elif f_st <= -2:
-        line_streak = f"外資已連賣 {abs(f_st)} 天（投信 {t_yi:+.1f} 億）"
+        line_streak = f"外資連賣 {abs(f_st)} 天（投信 {t_yi:+.1f} 億｜融資 {margin_chg_yi:+.1f} 億）"
     else:
-        line_streak = f"投信 {t_yi:+.1f} 億｜三大合計 {market_inst_summary.get('totalYi', 0.0):+.1f} 億"
+        line_streak = f"投信 {t_yi:+.1f} 億｜三大合計 {market_inst_summary.get('totalYi', 0.0):+.1f} 億｜融資 {margin_chg_yi:+.1f} 億"
 
     theme_names = "、".join(t["name"] for t in top_buy_themes[:2]) if top_buy_themes else "輪動整理"
-    line_theme = f"法人買最多：{theme_names}"
+    sell_theme_names = "、".join(t["name"] for t in top_sell_themes[:2])
+    line_theme = f"法人買最多：{theme_names}" + (f"｜調節：{sell_theme_names}" if sell_theme_names else "")
 
-    vix_str = f"VIX {vix}" + (f"({vix_ratio}逆)" if (vix_ratio and vix_ratio >= 1.0) else "") if vix else ""
-    line_thermo = f"市場溫度：{temp}° {zone_ico}{zone_lbl}（站月線 {above20_pct}%｜高乖離 {ext_hot} 檔{('｜' + vix_str) if vix_str else ''}）"
+    tb20_str = f"大盤月乖離 {taiex_bias20:+.2f}%｜" if taiex_bias20 is not None else ""
+    vix_str = f"｜VIX {vix}" + (f"({vix_ratio}逆)" if (vix_ratio and vix_ratio >= 1.0) else (f"({vix_ratio})" if vix_ratio else "")) if vix else ""
+    line_heat_bias = (
+        f"熱度 {temp}° {zone_ico}{zone_lbl}（站月 {above20_pct}%／週 {above_w_pct}%）｜"
+        f"{tb20_str}池均乖離 {avg_bias:+.2f}%｜過熱(≥15%) {ext_hot} 檔／超跌 {ext_cold} 檔{vix_str}"
+    )
 
     mom_str = "、".join(f"{'新' if m['isNew'] else ''}{m['name']}({m['chgPct']:+.1f}%)" for m in hot_momentum[:3])
+    lowb_str = "、".join(f"{x['name']}(乖{x['bias']:+.1f}%)" for x in low_bias_focus[:3])
+    warnb_str = "、".join(f"{x['name']}(乖+{x['bias']:.1f}%)" for x in high_bias_warn[:3])
     cb_str = "、".join(f"{c['name']}({c['cnt']}家)" for c in branch_co_buy[:3])
 
-    morning_lines = [line_foreign, line_streak, line_theme, line_thermo]
+    hot_th_str = "、".join(
+        f"{t['name']}({t['reason']}·均乖{t['avgBias']:+.1f}%)" for t in overheated_themes[:3]
+    )
+    fresh_th_str = "、".join(
+        f"{t['name']}({t['tag']}·法人{t['i1d']:+.1f}億·均乖{t['avgBias']:+.1f}%)" for t in fresh_inflow_themes[:3]
+    )
+
+    morning_lines = [
+        f"【今日定調】{stance['badge']}｜水位 {stance['posRange']}",
+        f"【熱度乖離】{line_heat_bias}",
+        f"【操作策略】{stance['tactics']}",
+        f"【籌碼動向】{line_foreign}｜{line_streak}",
+        f"【主流板塊】{line_theme}",
+    ]
+    if hot_th_str:
+        morning_lines.append(f"【連噴族群防追】{hot_th_str}")
+    if fresh_th_str:
+        morning_lines.append(f"【新流入族群留意】{fresh_th_str}")
+    if lowb_str:
+        morning_lines.append(f"【低乖離蓄勢】{lowb_str}")
     if mom_str:
-        morning_lines.append(f"動能點火：{mom_str}")
+        morning_lines.append(f"【動能強攻】{mom_str}")
+    if warnb_str:
+        morning_lines.append(f"【高乖離防追】{warnb_str}")
     if cb_str:
-        morning_lines.append(f"分點集火：{cb_str}")
+        morning_lines.append(f"【分點集火】{cb_str}")
 
     taiex = market_macro.get("taiex")
     taiex_chg = market_macro.get("taiexChg")
     taiex_pct = market_macro.get("taiexChgPct")
     taiex_line = (
-        f"加權 {taiex:,.0f} ({taiex_chg:+.0f} / {taiex_pct:+.2f}%)"
+        f"【加權收盤】{taiex:,.0f} ({taiex_chg:+.0f} / {taiex_pct:+.2f}%)"
         if (taiex is not None and taiex_chg is not None and taiex_pct is not None)
         else ""
     )
@@ -2033,43 +2530,51 @@ def build_daily_digest(
         "trustYi": t_yi,
         "dealerYi": float(market_inst_summary.get("dealerYi") or 0.0),
         "totalInstYi": float(market_inst_summary.get("totalYi") or 0.0),
+        "marginChgYi": margin_chg_yi,
         "foreignStreak": f_st,
         "foreignPrevStreak": f_prev,
         "trustStreak": int(market_inst_summary.get("trustStreak") or 0),
         "lineForeign": line_foreign,
         "lineStreak": line_streak,
         "lineTheme": line_theme,
+        "lineHeatBias": line_heat_bias,
+        "stance": stance,
         "topBuyThemes": top_buy_themes,
         "topSellThemes": top_sell_themes,
+        "overheatedThemes": overheated_themes,
+        "freshInflowThemes": fresh_inflow_themes,
         "thermo": {
             "temp": temp,
             "zoneLabel": zone_lbl,
             "icon": zone_ico,
             "above20Pct": above20_pct,
+            "aboveWPct": above_w_pct,
             "avgBias": avg_bias,
+            "taiexBias20": taiex_bias20,
             "extremeHot": ext_hot,
             "extremeCold": ext_cold,
             "vix": vix,
             "vixTermRatio": vix_ratio,
         },
         "hotMomentum": hot_momentum,
+        "lowBiasFocus": low_bias_focus,
+        "highBiasWarn": high_bias_warn,
         "branchCoBuy": branch_co_buy,
         "branchCoSell": branch_co_sell,
         "instHist": market_inst_hist,
-        "barkTitleMorning": "還有 30 分鐘開盤｜台股盤前重點",
+        "barkTitleMorning": f"還有 30 分鐘開盤｜{stance['short']} ({temp}°)",
         "barkBodyMorning": "\n".join(morning_lines),
-        "barkTitleEvening": f"📊 {dt_label} 台股盤後重點整理",
+        "barkTitleEvening": f"📊 {dt_label} 盤後｜{stance['short']} ({temp}°)",
         "barkBodyEvening": "\n".join(evening_lines),
     }
-
 
 def main():
     now_tw = datetime.now(TW_TZ)
     print("=" * 76)
-    print(f"🚀 開始更新台股布林 × 動能節奏 × 權證大單 × 板塊資金流 v5.0 ({now_tw.strftime('%Y-%m-%d %H:%M:%S CST')})")
+    print(f"🚀 開始更新台股布林 × 動能節奏 × 權證大單 × 板塊資金流 v5.3 ({now_tw.strftime('%Y-%m-%d %H:%M:%S CST')})")
     print("=" * 76)
 
-    liquid_stocks, market_dates, warrant_map, all_vol_lots = fetch_liquid_stocks_and_warrants(
+    liquid_stocks, market_dates, warrant_map, all_vol_lots, all_val_k = fetch_liquid_stocks_and_warrants(
         min_money=CONFIG["FETCH_MIN_TRADING_MONEY"],
         max_stocks=CONFIG["MAX_STOCKS"],
         exclude_etf=CONFIG["EXCLUDE_ETF"],
@@ -2255,6 +2760,7 @@ def main():
     )
     key_branches = fetch_key_broker_branches(
         all_vol_lots=all_vol_lots,
+        all_val_k=all_val_k,
         latest_market_date=latest_market_date,
         prev_branches=existing.get("keyBranches"),
     )
@@ -2271,6 +2777,7 @@ def main():
         market_inst_hist=market_inst_hist,
         market_inst_summary=market_inst_summary,
         latest_market_date=latest_market_date,
+        market_weather=market_weather,
     )
 
     payload = {
@@ -2301,7 +2808,7 @@ def main():
 
     size_kb = os.path.getsize(CONFIG["OUTPUT_FILE"]) / 1024.0
     print("=" * 76)
-    print(f"✅ 已產出 {CONFIG['OUTPUT_FILE']} v5.0 ({size_kb:.1f} KB, 共 {len(output_stocks)} 檔真實台股)")
+    print(f"✅ 已產出 {CONFIG['OUTPUT_FILE']} v5.3 ({size_kb:.1f} KB, 共 {len(output_stocks)} 檔真實台股)")
     print("=" * 76)
 
 

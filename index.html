@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-<title>台股布林 × 每日重點早報 × 關鍵分點 v5.0</title>
+<title>台股布林 × 族群輪動早報 × 關鍵分點 v5.3</title>
 <style>
   :root {
     --bg: #121212;
@@ -1500,19 +1500,31 @@
     flex-wrap: wrap;
     gap: 6px;
   }
+  .kb-metric-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
 
 
   /* ==========================================================================
-     v5.0 Daily Pre-Market / Post-Market Digest Card (每日重點早報)
+     v5.2 Detailed Daily Digest Card (熱度 × 乖離率攻守定調早報)
      ========================================================================== */
   .digest-card {
     margin: 0 14px 11px;
     background: var(--bg-card);
     border: 1px solid var(--border);
-    border-left: 3.5px solid var(--gold);
+    border-left: 4px solid var(--gold);
     border-radius: 14px;
-    padding: 10px 12px;
+    padding: 11px 12px;
   }
+  .digest-card.tone-red { border-left-color: var(--up); }
+  .digest-card.tone-orange { border-left-color: var(--orange); }
+  .digest-card.tone-warn { border-left-color: #ef4444; }
+  .digest-card.tone-green { border-left-color: var(--down); }
+  .digest-card.tone-cyan { border-left-color: var(--cyan); }
   .digest-head {
     display: flex;
     align-items: center;
@@ -1531,13 +1543,83 @@
     color: var(--text-strong);
   }
   .digest-lines {
-    margin-top: 8px;
+    margin-top: 9px;
     display: flex;
     flex-direction: column;
-    gap: 4px;
-    font-size: 12.5px;
+    gap: 8px;
+    font-size: 12px;
     color: var(--text);
-    line-height: 1.5;
+    line-height: 1.52;
+  }
+  .digest-stance-box {
+    background: var(--bg-sub);
+    border: 1px solid var(--border);
+    border-radius: 11px;
+    padding: 9px 10px;
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+  }
+  .digest-stance-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    flex-wrap: wrap;
+  }
+  .digest-stance-badge {
+    font-size: 13px;
+    font-weight: 800;
+    padding: 3px 9px;
+    border-radius: 8px;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+  }
+  .digest-pos-pill {
+    font-size: 11px;
+    font-weight: 700;
+    font-family: ui-monospace, monospace;
+    padding: 2.5px 8px;
+    border-radius: 999px;
+    background: var(--bg-pill);
+    color: var(--text-strong);
+    border: 1px solid var(--border);
+  }
+  .digest-metrics-row {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 5px;
+    margin-top: 2px;
+  }
+  @media (min-width: 640px) { .digest-metrics-row { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+  .digest-mcell {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 4.5px 7px;
+    font-size: 10.5px;
+    font-family: ui-monospace, monospace;
+    color: var(--text-sub);
+  }
+  .digest-mcell strong {
+    display: block;
+    font-size: 12px;
+    color: var(--text-strong);
+    margin-top: 1px;
+  }
+  .digest-tactics {
+    font-size: 11.8px;
+    color: var(--text);
+    padding-top: 4px;
+    border-top: 1px dashed var(--border);
+  }
+  .digest-sec-block {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    padding-top: 6px;
+    border-top: 1px dashed var(--border);
   }
   .digest-kv {
     display: flex;
@@ -1545,11 +1627,57 @@
     gap: 6px;
     flex-wrap: wrap;
   }
+  .digest-grp-lbl {
+    font-size: 11px;
+    font-weight: 700;
+    color: var(--text-sub);
+    margin-top: 3px;
+  }
   .digest-chip-row {
     display: flex;
     flex-wrap: wrap;
     gap: 5px;
-    margin-top: 5px;
+    margin-top: 2px;
+  }
+  .digest-rot-grid {
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: 7px;
+    margin-top: 2px;
+  }
+  @media (min-width: 640px) { .digest-rot-grid { grid-template-columns: 1fr 1fr; } }
+  .digest-rot-box {
+    background: var(--bg-sub);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 7px 9px;
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+  }
+  .digest-rot-box.warn { border-left: 3px solid var(--up); }
+  .digest-rot-box.fresh { border-left: 3px solid var(--down); }
+  .digest-rot-item {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 5.5px 8px;
+    cursor: pointer;
+    transition: border-color 0.14s, background 0.14s;
+  }
+  .digest-rot-item:hover { border-color: var(--gold); background: var(--bg-card-hover); }
+  .digest-rot-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 5px;
+    flex-wrap: wrap;
+  }
+  .digest-rot-sub {
+    font-size: 10.5px;
+    color: var(--text-sub);
+    margin-top: 2px;
+    font-family: ui-monospace, monospace;
   }
 
   /* Header Quick Theme Picker Popover & Settings Theme Grid */
@@ -1821,7 +1949,7 @@
       </div>
 
       <div class="info-card" style="padding:11px;margin-top:11px;display:none;" id="dKeyBranchCard">
-        <h3>🏦 今日關鍵分點進出（18 大追蹤分點）</h3>
+        <h3>🏦 今日關鍵分點進出（張數 × 金額）</h3>
         <div id="dKeyBranchBody"></div>
       </div>
 
@@ -2156,6 +2284,7 @@
     // Fav & Key Broker Branch sub-state (v4.8)
     favSubTab: "stock",   // stock | branch
     kbFilter: "all",      // all | fav | daytrade | highret | foreign
+    kbMetric: (function(){ try { const m = localStorage.getItem("tw_bb_kb_metric_v51"); return m === "amt" ? "amt" : "lots"; } catch(_) { return "lots"; } })(), // lots | amt
     // Warrant Tab sub-state
     wSubTab: "market",    // market | branch
     wFilter: "all",       // all | million | call75 | streak | hedge | snipe | put_warn
@@ -3620,76 +3749,318 @@
   }
 
   // ==========================================================================
-  // 5A-0. Daily Pre-Market / Post-Market Digest Card (v5.0 + Bark Mirror)
+  // 5A-0. Detailed Daily Digest & Heat×Bias Stance Engine (v5.2)
   // ==========================================================================
+  function computeDailyStance(th) {
+    const poolN = Math.max(1, EVALUATED.length);
+    const temp = th.temp;
+    const above20 = th.above20Pct;
+    const aboveW = th.aboveWPct;
+    const avgBias = th.avgBias;
+    const tB20 = th.taiexBias20 != null ? Number(th.taiexBias20) : avgBias;
+    const extHot = th.extremeHot.length;
+    const extCold = th.extremeCold.length;
+    const hotRatio = (extHot / poolN) * 100;
+    const vixInv = !!th.vixInverted;
+
+    if (temp <= 22 || (avgBias <= -5.5 && extCold >= 12)) {
+      return {
+        key: "panic_buy", badge: "💎 恐慌分批撿鑽", short: "恐慌分批撿鑽", tone: "green", tagCls: "t-green",
+        posRange: "30%→分批拉高至 60%",
+        summary: "極端恐慌與負乖離超賣區，勿接第一根長黑，靜待止跌訊號分批承接。",
+        tactics: "等 VIX 留長上影線回落＋融資大減肥＋日K下影線止跌後，優先鎖定「週多日低接（買點C）」與法人逆勢買超權值股分批進場。"
+      };
+    }
+    if (temp >= 80 || tB20 >= 6.0 || avgBias >= 5.5 || hotRatio >= 16.0) {
+      return {
+        key: "defensive", badge: "🛡️ 保守防禦（降倉停利）", short: "保守防禦", tone: "warn", tagCls: "t-warn",
+        posRange: "30～45%",
+        summary: `熱度 ${temp}° 進入過熱警戒且正乖離拉大（均乖離 ${avgBias >= 0 ? "+" : ""}${avgBias}%、過熱 ${extHot} 檔），短線獲利回吐風險高。`,
+        tactics: "嚴禁追價開高長紅！逢急拉分批停利入袋，持股嚴守日K 8MA（跌破即減碼）；新倉僅少量留給低乖離（≤6%）資減補漲股。"
+      };
+    }
+    if (temp >= 65 || (tB20 >= 3.5 && avgBias >= 2.8) || (extHot >= 10 && temp >= 58)) {
+      const midWeak = (aboveW < 42.0) || (th.hasVix && th.vix >= 18.0) || vixInv;
+      if (midWeak) {
+        return {
+          key: "cautious", badge: "⚖️ 審慎偏保守（選股不追高）", short: "審慎偏保守", tone: "orange", tagCls: "t-orange",
+          posRange: "50～65%",
+          summary: `熱度 ${temp}° 升溫、正乖離擴張（均 ${avgBias >= 0 ? "+" : ""}${avgBias}%／≥15% 共 ${extHot} 檔），但週線廣度僅 ${aboveW}% 且波動偏高，屬短線急彈但中期結構未齊。`,
+          tactics: "切忌追高正乖離 ≥15% 噴出股；新倉改等 30/60 分回測下軌（買點B）或低乖離（0～8%）主流股低接，既有部位守日K 8MA 逢高調節。"
+        };
+      }
+      return {
+        key: "selective_bull", badge: "⚖️ 順勢控倉（禁追高・等回測）", short: "順勢控倉", tone: "gold", tagCls: "t-gold",
+        posRange: "60～75%",
+        summary: `熱度 ${temp}° 偏熱升溫、中長線結構完整（站月 ${above20}%／週 ${aboveW}%），惟部分強勢股乖離已拉開（≥15% 共 ${extHot} 檔）。`,
+        tactics: "持股續抱順著 8MA／日中軌操作；加碼或新開倉鎖定剛轉強的低乖離股（≤8%）或分K回測，不追開高過熱長紅。"
+      };
+    }
+    if (temp <= 40 || vixInv) {
+      const reason = vixInv
+        ? `VIX 逆價差 (${th.vixTermRatio}) 避險升溫`
+        : `熱度 ${temp}° 偏冷、多數個股位於月線下方（站月線僅 ${above20}%）`;
+      return {
+        key: "cold_defend", badge: "🧊 保守觀望（縮手控風險）", short: "保守觀望", tone: "cyan", tagCls: "t-cyan",
+        posRange: "20～35%",
+        summary: `${reason}，空方主導盤面易出現盤跌或假反彈。`,
+        tactics: "嚴控整體持股水位，不任意攤平破線弱勢股；只少量觀察「逆勢站上週／日中軌＋土洋同買」的抗跌領頭羊。"
+      };
+    }
+    if (temp >= 46 && temp < 65 && avgBias >= -1.0 && avgBias <= 3.2 && tB20 <= 3.8 && !vixInv) {
+      return {
+        key: "aggressive", badge: "🔥 積極進攻（黃金起漲區）", short: "積極進攻", tone: "red", tagCls: "t-red",
+        posRange: "75～90%",
+        summary: `熱度 ${temp}° 溫和健康、均乖離 ${avgBias >= 0 ? "+" : ""}${avgBias}% 不擁擠（過熱僅 ${extHot} 檔），風險報酬比處於波段最佳區間。`,
+        tactics: "積極鎖定「漲潮板塊 × 動能新點火（買點D）× 開口點火（買點A）」與關鍵分點集火股，盤中拉回 8MA 或 30 分下軌果斷承接。"
+      };
+    }
+    return {
+      key: "neutral_bull", badge: "🌤️ 中性偏積極（選股輪動）", short: "中性偏積極", tone: "gold", tagCls: "t-gold",
+      posRange: "60～75%",
+      summary: `熱度 ${temp}° 處於中性健康區，均乖離 ${avgBias >= 0 ? "+" : ""}${avgBias}%、站月線 ${above20}%，盤面以板塊輪動為主。`,
+      tactics: "聚焦法人買超且處於「漲潮／輪動」象限之主流族群，以低乖離（≤8%）剛起漲或回測下軌切入，汰弱留強。"
+    };
+  }
+
+  function analyzeThemeRotationJs() {
+    const sf = RAW_META && RAW_META.sectorFlows && RAW_META.sectorFlows.theme;
+    const dates = (sf && sf.dates) || [];
+    const snaps = (sf && sf.snapshots) || {};
+    if (!dates.length || !EVALUATED.length) return { overheated: [], freshInflow: [] };
+
+    const latestDt = dates[dates.length - 1];
+    const prevDt = dates.length >= 2 ? dates[dates.length - 2] : null;
+    const latestBubbles = snaps[latestDt] || [];
+    const prevMap = new Map();
+    if (prevDt) (snaps[prevDt] || []).forEach(b => prevMap.set(b.name, b));
+
+    // Group EVALUATED stocks by theme and compute 3d/5d returns
+    const membersByTheme = new Map();
+    EVALUATED.forEach(s => {
+      const th = s.theme || "其他熱門族群";
+      if (!membersByTheme.has(th)) membersByTheme.set(th, []);
+      const bd = (s.bars && s.bars.D) || [];
+      let ret5d = 0, ret3d = 0;
+      if (bd.length >= 6 && bd[bd.length - 6].close > 0) {
+        ret5d = ((s.price / bd[bd.length - 6].close) - 1) * 100;
+      } else if (bd.length >= 2 && bd[0].close > 0) {
+        ret5d = ((s.price / bd[0].close) - 1) * 100;
+      }
+      if (bd.length >= 4 && bd[bd.length - 4].close > 0) {
+        ret3d = ((s.price / bd[bd.length - 4].close) - 1) * 100;
+      }
+      membersByTheme.get(th).push({
+        id: s.id, name: s.name, valYi: s.valYi || 0,
+        bias: s.dBias, mom: (s.momentum && s.momentum.daily) || 0,
+        ret3d, ret5d
+      });
+    });
+
+    function themeStreaks(tName) {
+      let upDays = 0, instBuyDays = 0, volInDays = 0;
+      for (let i = dates.length - 1; i >= 0; i--) {
+        const b = (snaps[dates[i]] || []).find(x => x.name === tName);
+        if (!b) break;
+        if ((Number(b.avgPct) || 0) > 0.25 || (Number(b.upRatio) || 0) >= 60) upDays++;
+        else break;
+      }
+      for (let i = dates.length - 1; i >= 0; i--) {
+        const b = (snaps[dates[i]] || []).find(x => x.name === tName);
+        if (!b) break;
+        if ((Number(b.i1d) || 0) > 0) instBuyDays++;
+        else break;
+      }
+      for (let i = dates.length - 1; i >= 0; i--) {
+        const b = (snaps[dates[i]] || []).find(x => x.name === tName);
+        if (!b) break;
+        if ((Number(b.v1d) || 0) > 0) volInDays++;
+        else break;
+      }
+      return { upDays, instBuyDays, volInDays };
+    }
+
+    const overheated = [];
+    const freshInflow = [];
+
+    latestBubbles.forEach(b => {
+      const tName = b.name;
+      if (!tName || tName === "其他熱門族群") return;
+      const mems = membersByTheme.get(tName) || [];
+      if (!mems.length) return;
+
+      const biases = mems.map(m => m.bias).filter(v => v != null && Number.isFinite(v));
+      const avgBias = biases.length ? +(biases.reduce((a, c) => a + c, 0) / biases.length).toFixed(2) : 0;
+      const avgMom = +(mems.reduce((a, c) => a + c.mom, 0) / mems.length).toFixed(1);
+      const avgRet5d = +(mems.reduce((a, c) => a + c.ret5d, 0) / mems.length).toFixed(1);
+      const avgRet3d = +(mems.reduce((a, c) => a + c.ret3d, 0) / mems.length).toFixed(1);
+      const hot12Cnt = biases.filter(v => v >= 12.0).length;
+      const ext15Cnt = biases.filter(v => v >= 15.0).length;
+      const { upDays, instBuyDays, volInDays } = themeStreaks(tName);
+      const surgeDays = Math.max(upDays, volInDays);
+
+      const i1d = Number(b.i1d) || 0, iy = Number(b.iy) || 0, ix = Number(b.ix) || 0;
+      const v1d = Number(b.v1d) || 0, vy = Number(b.vy) || 0;
+      const iq = b.iq || "", vq = b.vq || "";
+      const prevB = prevMap.get(tName) || {};
+      const prevIq = prevB.iq || "", prevVq = prevB.vq || "";
+
+      const topHotNames = mems.slice().sort((a, c) => ((c.bias != null ? c.bias : -99) - (a.bias != null ? a.bias : -99)) || (c.mom - a.mom)).slice(0, 3).map(m => m.name);
+      const lowPool = mems.filter(m => m.bias == null || m.bias <= 9.0);
+      const topLowNames = (lowPool.length ? lowPool : mems).slice().sort((a, c) => (c.mom - a.mom) || (c.valYi - a.valYi)).slice(0, 3).map(m => m.name);
+
+      // A) Overheated / Multi-day surged themes (warn do not chase)
+      const isHotActive = (avgBias >= 4.5) || (avgRet5d >= 7.0) || (avgMom >= 4.0);
+      const condMultiDay = (surgeDays >= 3 && (avgBias >= 4.5 || avgRet5d >= 6.0));
+      const condHighBias = (avgBias >= 6.5 && (avgMom >= 3.2 || avgRet5d >= 6.0));
+      const condClusterHot = (ext15Cnt >= 2 && avgBias >= 4.0) || (hot12Cnt >= 3 && avgBias >= 5.0);
+      const condFastRun = (avgRet3d >= 6.0 && avgBias >= 5.5);
+
+      if (isHotActive && (condMultiDay || condHighBias || condClusterHot || condFastRun)) {
+        const reason = surgeDays >= 3 ? `連噴${surgeDays}日` : (ext15Cnt >= 2 ? `${ext15Cnt}檔過熱` : `5日+${avgRet5d.toFixed(1)}%`);
+        const score = avgBias * 1.4 + avgRet5d * 0.75 + surgeDays * 2.0 + avgMom * 0.6 + ext15Cnt * 2.5;
+        overheated.push({
+          name: tName, cnt: mems.length, surgeDays, avgBias, avgMom, ret5d: avgRet5d,
+          ext15Cnt, i1d: +i1d.toFixed(1), reason, top: topHotNames, _score: score
+        });
+        return;
+      }
+
+      // B) Fresh inflow themes (healthy bias, newly turning into rising / fresh inst buy)
+      if (avgBias >= -3.5 && avgBias <= 6.2 && avgRet5d < 8.5) {
+        const newInstRising = (iq === "rising" && prevIq !== "rising" && i1d > 0);
+        const newVolRising = (vq === "rising" && prevVq !== "rising" && v1d > 0 && vy > 0);
+        const freshInstTurn = (i1d > 0 && instBuyDays >= 1 && instBuyDays <= 2 && iy > 0);
+        const lowBiasAccum = (i1d > 0 && iy > 0 && avgBias <= 4.0 && (v1d > 0 || avgMom >= 0.5));
+
+        if (newInstRising || freshInstTurn || newVolRising || lowBiasAccum) {
+          const tag = newInstRising
+            ? "新轉漲潮"
+            : (freshInstTurn ? (instBuyDays === 2 ? "法人連買2日" : "法人首日轉買") : (newVolRising ? "量價剛轉強" : "低乖離吸籌"));
+          const score =
+            (newInstRising ? 25 : 0) +
+            (freshInstTurn ? 18 : 0) +
+            (newVolRising ? 12 : 0) +
+            Math.min(30, Math.max(0, i1d) * 0.5) +
+            Math.min(20, Math.max(0, iy) * 1.2) +
+            (avgBias <= 4.0 ? 8 : 0) -
+            Math.max(0, avgBias - 4.0) * 3.0;
+          freshInflow.push({
+            name: tName, cnt: mems.length, tag, instDays: instBuyDays,
+            i1d: +i1d.toFixed(1), iy: +iy.toFixed(1), ix: +ix.toFixed(1),
+            avgBias, avgMom, ret5d: avgRet5d, top: topLowNames, _score: score
+          });
+        }
+      }
+    });
+
+    overheated.sort((a, b) => b._score - a._score);
+    freshInflow.sort((a, b) => b._score - a._score);
+    return { overheated: overheated.slice(0, 3), freshInflow: freshInflow.slice(0, 3) };
+  }
+
   function getDigestSummary() {
     const srv = RAW_META && RAW_META.dailyDigest;
     const th = computeMarketThermometer();
-    if (srv && srv.lineForeign) {
-      return {
-        isServer: true,
-        dateLabel: srv.dateLabel || (RAW_META && RAW_META.marketDate) || "",
-        foreignYi: Number(srv.foreignYi) || 0,
-        trustYi: Number(srv.trustYi) || 0,
-        totalInstYi: Number(srv.totalInstYi) || 0,
-        lineForeign: srv.lineForeign,
-        lineStreak: srv.lineStreak,
-        lineTheme: srv.lineTheme,
-        topBuyThemes: srv.topBuyThemes || [],
-        hotMomentum: srv.hotMomentum || [],
-        branchCoBuy: srv.branchCoBuy || [],
-        barkText: srv.barkBodyMorning || `${srv.lineForeign}\n${srv.lineStreak}\n${srv.lineTheme}`
-      };
-    }
+    // Always compute live Heat×Bias stance so it reflects current thermometer & any live quotes!
+    const stance = computeDailyStance(th);
 
-    // Client fallback when data.json is still < v5.0
+    // Live positive-momentum breakouts (fix: exclude negative daily change or >18% stretched stocks)
+    const liveHotMom = EVALUATED
+      .filter(s => s.passMoney && s.momentum.daily >= cfg.momMin && s.chgPct > 0.5 && (s.dBias == null || s.dBias <= 18.0))
+      .sort((a, b) => ((b.strongStreak === 1 ? 1 : 0) - (a.strongStreak === 1 ? 1 : 0)) || ((b.chgPct >= 2 ? 1 : 0) - (a.chgPct >= 2 ? 1 : 0)) || (b.valYi - a.valYi))
+      .slice(0, 4)
+      .map(s => ({ id: s.id, name: s.name, chgPct: s.chgPct, bias: s.dBias || 0, isNew: s.strongStreak === 1 }));
+
+    // Live low-bias蓄勢 picks (0% <= bias <= 8%, positive inst or momentum)
+    const liveLowBias = EVALUATED
+      .filter(s => s.passMoney && s.dBias != null && s.dBias >= 0 && s.dBias <= 8.0 && s.chgPct >= -0.5 && (s.inst5dYi > 0 || s.momentum.daily >= 3.0))
+      .sort((a, b) => ((b.inst5dYi > 0 ? 1 : 0) - (a.inst5dYi > 0 ? 1 : 0)) || (b.score - a.score) || (b.valYi - a.valYi))
+      .slice(0, 4)
+      .map(s => ({ id: s.id, name: s.name, chgPct: s.chgPct, bias: s.dBias }));
+
+    const liveHighBias = th.extremeHot.slice(0, 4).map(s => ({ id: s.id, name: s.name, bias: s.dBias, chgPct: s.chgPct }));
+
     const mDate = (RAW_META && RAW_META.marketDate) || "";
     const sf = RAW_META && RAW_META.sectorFlows && RAW_META.sectorFlows.theme;
-    let topThemes = [];
+    let fbBuyThemes = [], fbSellThemes = [];
     if (sf && sf.dates && sf.dates.length) {
       const ldt = sf.dates[sf.dates.length - 1];
-      topThemes = ((sf.snapshots && sf.snapshots[ldt]) || [])
-        .slice().sort((a, b) => (b.i1d - a.i1d) || (b.ix - a.ix)).slice(0, 2);
+      const snaps = (sf.snapshots && sf.snapshots[ldt]) || [];
+      fbBuyThemes = snaps.slice().sort((a, b) => (b.i1d - a.i1d) || (b.ix - a.ix)).filter(b => b.i1d > 0).slice(0, 2);
+      fbSellThemes = snaps.slice().sort((a, b) => (a.i1d - b.i1d) || (a.ix - b.ix)).filter(b => b.i1d < 0).slice(0, 2);
     }
-    const themeStr = topThemes.length ? topThemes.map(t => t.name).join("、") : "輪動整理";
-    const hotMom = EVALUATED
-      .filter(s => s.passMoney && s.momentum.daily >= cfg.momMin)
-      .sort((a, b) => ((b.strongStreak === 1 ? 1 : 0) - (a.strongStreak === 1 ? 1 : 0)) || (b.valYi - a.valYi))
-      .slice(0, 3)
-      .map(s => ({ id: s.id, name: s.name, chgPct: s.chgPct, isNew: s.strongStreak === 1 }));
-    const { coBuy } = computeKeyBranchConsensus(KEY_BRANCHES);
-    const lines = [
-      `資料日期：${mDate || "最新"}（跑新版 v5.0 Actions 補大盤外資連買賣天數）`,
-      `法人買最多：${themeStr}`,
-      `市場溫度：${th.temp}° ${th.icon}${th.zoneLabel}（站月線 ${th.above20Pct}%｜高乖離 ${th.extremeHot.length} 檔）`
+
+    const isServer = !!(srv && srv.lineForeign);
+    const dateLabel = isServer ? (srv.dateLabel || mDate) : (mDate ? mDate.slice(5).replace("-", "/") : "最新");
+    const foreignYi = isServer ? (Number(srv.foreignYi) || 0) : 0;
+    const trustYi = isServer ? (Number(srv.trustYi) || 0) : 0;
+    const lineForeign = isServer ? srv.lineForeign : `資料日期 ${mDate || "最新"}（待跑 Actions 補大盤外資金額）`;
+    const lineStreak = isServer ? srv.lineStreak : `站月線 ${th.above20Pct}% · 週中軌 ${th.aboveWPct}%`;
+    const topBuyThemes = (isServer && srv.topBuyThemes && srv.topBuyThemes.length) ? srv.topBuyThemes : fbBuyThemes;
+    const topSellThemes = (isServer && srv.topSellThemes && srv.topSellThemes.length) ? srv.topSellThemes : fbSellThemes;
+    const themeBuyStr = topBuyThemes.length ? topBuyThemes.map(t => t.name).join("、") : "輪動整理";
+    const themeSellStr = topSellThemes.length ? topSellThemes.map(t => t.name).join("、") : "";
+    const lineTheme = `法人買最多：${themeBuyStr}` + (themeSellStr ? `｜調節：${themeSellStr}` : "");
+
+    const { coBuy } = computeKeyBranchConsensus(KEY_BRANCHES, "lots");
+    const branchCoBuy = (isServer && srv.branchCoBuy && srv.branchCoBuy.length)
+      ? srv.branchCoBuy
+      : coBuy.slice(0, 3).map(c => ({ id: c.id, name: c.name, cnt: c.branches.length, lots: c.totalLots }));
+
+    const tb20Str = th.taiexBias20 != null ? `大盤月乖離 ${th.taiexBias20 >= 0 ? "+" : ""}${th.taiexBias20}%｜` : "";
+    const vixStr = th.hasVix ? `｜VIX ${th.vix}${th.vixTermRatio != null ? `(${th.vixTermRatio}${th.vixInverted ? "逆" : ""})` : ""}` : "";
+    const lineHeatBias = `熱度 ${th.temp}° ${th.icon}${th.zoneLabel}（站月 ${th.above20Pct}%／週 ${th.aboveWPct}%）｜${tb20Str}池均乖離 ${th.avgBias >= 0 ? "+" : ""}${th.avgBias}%｜過熱(≥15%) ${th.extremeHot.length} 檔／超跌 ${th.extremeCold.length} 檔${vixStr}`;
+
+    const rot = analyzeThemeRotationJs();
+    const overheatedThemes = rot.overheated.length ? rot.overheated : ((isServer && srv.overheatedThemes) || []);
+    const freshInflowThemes = rot.freshInflow.length ? rot.freshInflow : ((isServer && srv.freshInflowThemes) || []);
+
+    const copyLines = [
+      `【今日定調】${stance.badge}｜水位 ${stance.posRange}`,
+      `【熱度乖離】${lineHeatBias}`,
+      `【操作策略】${stance.tactics}`,
+      `【籌碼動向】${lineForeign}｜${lineStreak}`,
+      `【主流板塊】${lineTheme}`
     ];
-    if (hotMom.length) lines.push(`動能點火：${hotMom.map(m => `${m.isNew ? "新" : ""}${m.name}(${m.chgPct >= 0 ? "+" : ""}${m.chgPct.toFixed(1)}%)`).join("、")}`);
-    if (coBuy.length) lines.push(`分點集火：${coBuy.slice(0, 3).map(c => `${c.name}(${c.branches.length}家)`).join("、")}`);
+    if (overheatedThemes.length) copyLines.push(`【連噴族群防追】${overheatedThemes.map(t => `${t.name}(${t.reason}·均乖${t.avgBias >= 0 ? "+" : ""}${t.avgBias}%)`).join("、")}`);
+    if (freshInflowThemes.length) copyLines.push(`【新流入族群留意】${freshInflowThemes.map(t => `${t.name}(${t.tag}·法人${t.i1d >= 0 ? "+" : ""}${t.i1d}億·均乖${t.avgBias >= 0 ? "+" : ""}${t.avgBias}%)`).join("、")}`);
+    if (liveLowBias.length) copyLines.push(`【低乖離蓄勢】${liveLowBias.slice(0, 3).map(x => `${x.name}(乖+${x.bias}%)`).join("、")}`);
+    if (liveHotMom.length) copyLines.push(`【動能強攻】${liveHotMom.slice(0, 3).map(m => `${m.isNew ? "新" : ""}${m.name}(${m.chgPct >= 0 ? "+" : ""}${m.chgPct}%)`).join("、")}`);
+    if (liveHighBias.length) copyLines.push(`【高乖離防追】${liveHighBias.slice(0, 3).map(x => `${x.name}(乖+${x.bias}%)`).join("、")}`);
+    if (branchCoBuy.length) copyLines.push(`【分點集火】${branchCoBuy.slice(0, 3).map(c => `${c.name}(${c.cnt}家)`).join("、")}`);
+
     return {
-      isServer: false,
-      dateLabel: mDate ? mDate.slice(5).replace("-", "/") : "最新",
-      foreignYi: 0, trustYi: 0, totalInstYi: 0,
-      lineForeign: `資料日期 ${mDate || "最新"}（待跑 v5.0 Actions 補大盤外資金額）`,
-      lineStreak: `市場溫度 ${th.temp}° ${th.icon}${th.zoneLabel} · 站月線 ${th.above20Pct}%`,
-      lineTheme: `法人買最多：${themeStr}`,
-      topBuyThemes: topThemes,
-      hotMomentum: hotMom,
-      branchCoBuy: coBuy.slice(0, 3).map(c => ({ id: c.id, name: c.name, cnt: c.branches.length, lots: c.totalLots })),
-      barkText: lines.join("\n")
+      isServer, dateLabel, foreignYi, trustYi,
+      lineForeign, lineStreak, lineTheme, lineHeatBias,
+      stance, th,
+      topBuyThemes, topSellThemes,
+      overheatedThemes, freshInflowThemes,
+      hotMomentum: liveHotMom,
+      lowBiasFocus: liveLowBias,
+      highBiasWarn: liveHighBias,
+      branchCoBuy,
+      barkText: copyLines.join("\n")
     };
   }
 
   function renderDailyDigestCard() {
     if (!EVALUATED.length) return "";
     const dg = getDigestSummary();
+    const stc = dg.stance;
+    const th = dg.th;
     const fCls = dg.isServer ? (dg.foreignYi >= 0 ? "c-up" : "c-down") : "";
+    const tb20Txt = th.taiexBias20 != null ? `${th.taiexBias20 >= 0 ? "+" : ""}${th.taiexBias20}%` : "-";
+    const vixTxt = th.hasVix ? `${th.vix} (${th.vixTermRatio != null ? th.vixTermRatio : "-"})` : "-";
+
     return `
-      <section class="digest-card">
+      <section class="digest-card tone-${stc.tone}">
         <div class="digest-head" id="btnToggleDigest">
           <div class="digest-title">
             <span>📰</span>
             <span>每日重點早報</span>
             <span class="pill-tag t-gold">${dg.dateLabel}</span>
+            ${!cfg.digestOpen ? `<span class="pill-tag ${stc.tagCls}">${stc.short}</span>` : ""}
           </div>
           <div style="display:flex;align-items:center;gap:6px;">
             <button class="smb-btn" id="btnCopyDigest" style="padding:2px 8px;">📋 複製早報</button>
@@ -3698,18 +4069,87 @@
         </div>
         ${cfg.digestOpen ? `
           <div class="digest-lines">
-            <div class="digest-kv">
-              <strong class="${fCls}" style="font-size:13.5px;">${dg.lineForeign}</strong>
-              <span style="font-size:11.5px;color:var(--text-sub);">${dg.lineStreak}</span>
+            <div class="digest-stance-box">
+              <div class="digest-stance-top">
+                <span class="digest-stance-badge ${stc.tagCls}">${stc.badge}</span>
+                <span class="digest-pos-pill">建議水位 ${stc.posRange}</span>
+              </div>
+              <div class="digest-metrics-row">
+                <div class="digest-mcell">市場熱度<strong style="color:${th.color};">${th.temp}° ${th.zoneLabel}</strong></div>
+                <div class="digest-mcell">大盤／池均乖離<strong class="${th.avgBias >= 3 ? "c-up" : (th.avgBias <= -2 ? "c-down" : "")}">${tb20Txt} ／ ${th.avgBias >= 0 ? "+" : ""}${th.avgBias}%</strong></div>
+                <div class="digest-mcell">月／週線廣度<strong>${th.above20Pct}% ／ 週${th.aboveWPct}%</strong></div>
+                <div class="digest-mcell">過熱(≥15%)／VIX<strong><span class="c-up">${th.extremeHot.length}檔</span> ／ ${vixTxt}</strong></div>
+              </div>
+              <div style="font-size:11.5px;color:var(--text-sub);margin-top:2px;"><strong>🔎 熱度×乖離診斷：</strong>${stc.summary}</div>
+              <div class="digest-tactics"><strong>🎯 今日操作建議：</strong>${stc.tactics}</div>
             </div>
-            <div class="digest-kv">
-              <strong style="color:var(--gold);">${dg.lineTheme}</strong>
-              ${dg.topBuyThemes.length && dg.topBuyThemes[0].top && dg.topBuyThemes[0].top.length ? `<span style="font-size:11px;color:var(--text-muted);">(${dg.topBuyThemes[0].top.slice(0, 3).join("、")})</span>` : ""}
+
+            <div class="digest-sec-block">
+              <div class="digest-kv">
+                <strong class="${fCls}" style="font-size:13px;">${dg.lineForeign}</strong>
+                <span style="font-size:11.5px;color:var(--text-sub);">${dg.lineStreak}</span>
+              </div>
+              <div class="digest-kv">
+                <strong style="color:var(--gold);">${dg.lineTheme}</strong>
+                ${dg.topBuyThemes.length && dg.topBuyThemes[0].top && dg.topBuyThemes[0].top.length ? `<span style="font-size:11px;color:var(--text-muted);">(${dg.topBuyThemes[0].top.slice(0, 3).join("、")})</span>` : ""}
+              </div>
             </div>
-            ${(dg.hotMomentum.length || dg.branchCoBuy.length) ? `
-              <div class="digest-chip-row">
-                ${dg.hotMomentum.slice(0, 3).map(m => `<button class="chip-pill" data-open="${m.id}" style="padding:3px 8px;font-size:11px;">${m.isNew ? "✨" : "⚡"}${m.name} <span class="chip-cnt ${m.chgPct >= 0 ? "c-up" : "c-down"}">${m.chgPct >= 0 ? "+" : ""}${Number(m.chgPct).toFixed(1)}%</span></button>`).join("")}
-                ${dg.branchCoBuy.slice(0, 3).map(c => `<button class="chip-pill" data-open-kb="${c.id}" data-open-kb-name="${c.name}" style="padding:3px 8px;font-size:11px;">🏦${c.name} <span class="chip-cnt c-up">${c.cnt}家</span></button>`).join("")}
+
+            ${(dg.overheatedThemes.length || dg.freshInflowThemes.length) ? `
+              <div class="digest-rot-grid">
+                <div class="digest-rot-box warn">
+                  <div style="font-size:11.5px;font-weight:800;color:var(--up-text);">🚫 已連噴多日・防追高族群（動能高勿追價）</div>
+                  ${dg.overheatedThemes.length ? dg.overheatedThemes.map(t => `
+                    <div class="digest-rot-item" data-apply-theme="${t.name}" title="點擊篩選此族群成分股">
+                      <div class="digest-rot-top">
+                        <strong style="font-size:12px;color:var(--text-strong);">${t.name}</strong>
+                        <span class="pill-tag t-warn" style="font-size:10px;">${t.reason} · 均乖${t.avgBias >= 0 ? "+" : ""}${t.avgBias}%</span>
+                      </div>
+                      <div class="digest-rot-sub">5日 ${t.ret5d >= 0 ? "+" : ""}${t.ret5d}% ｜ 均動能 ${t.avgMom} ｜ ${(t.top || []).join("、")}</div>
+                    </div>
+                  `).join("") : `<div style="font-size:11px;color:var(--text-muted);padding:3px 2px;">目前無明顯連噴過熱族群，盤面結構健康。</div>`}
+                </div>
+                <div class="digest-rot-box fresh">
+                  <div style="font-size:11.5px;font-weight:800;color:var(--down-text);">🌱 新資金流入・可留意族群（乖離健康）</div>
+                  ${dg.freshInflowThemes.length ? dg.freshInflowThemes.map(t => `
+                    <div class="digest-rot-item" data-apply-theme="${t.name}" title="點擊篩選此族群成分股">
+                      <div class="digest-rot-top">
+                        <strong style="font-size:12px;color:var(--text-strong);">${t.name}</strong>
+                        <span class="pill-tag t-green" style="font-size:10px;">${t.tag} · 均乖${t.avgBias >= 0 ? "+" : ""}${t.avgBias}%</span>
+                      </div>
+                      <div class="digest-rot-sub">法人 ${t.i1d >= 0 ? "+" : ""}${t.i1d}億 ｜ 5日 ${t.ret5d >= 0 ? "+" : ""}${t.ret5d}% ｜ ${(t.top || []).join("、")}</div>
+                    </div>
+                  `).join("") : `<div style="font-size:11px;color:var(--text-muted);padding:3px 2px;">暫無剛轉入漲潮之低乖離新族群，待盤中觀察。</div>`}
+                </div>
+              </div>
+            ` : ""}
+
+            ${(dg.lowBiasFocus.length || dg.hotMomentum.length || dg.highBiasWarn.length || dg.branchCoBuy.length) ? `
+              <div class="digest-sec-block">
+                ${dg.lowBiasFocus.length ? `
+                  <div class="digest-grp-lbl">🎯 低乖離蓄勢（站月線 0～8%・不追高首選）：</div>
+                  <div class="digest-chip-row">
+                    ${dg.lowBiasFocus.slice(0, 4).map(x => `<button class="chip-pill" data-open="${x.id}" style="padding:3px 8px;font-size:11px;">${x.name} <span class="chip-cnt c-up">乖+${Number(x.bias).toFixed(1)}%</span></button>`).join("")}
+                  </div>
+                ` : ""}
+                ${dg.hotMomentum.length ? `
+                  <div class="digest-grp-lbl">🚀 動能點火強攻（收紅且未過熱）：</div>
+                  <div class="digest-chip-row">
+                    ${dg.hotMomentum.slice(0, 4).map(m => `<button class="chip-pill" data-open="${m.id}" style="padding:3px 8px;font-size:11px;">${m.isNew ? "✨" : "⚡"}${m.name} <span class="chip-cnt c-up">+${Number(m.chgPct).toFixed(1)}%</span></button>`).join("")}
+                  </div>
+                ` : ""}
+                ${dg.highBiasWarn.length ? `
+                  <div class="digest-grp-lbl">🔥 正乖離 ≥15% 過熱警戒（禁追高・守 8MA）：</div>
+                  <div class="digest-chip-row">
+                    ${dg.highBiasWarn.slice(0, 4).map(x => `<button class="chip-pill" data-open="${x.id}" style="padding:3px 8px;font-size:11px;">${x.name} <span class="chip-cnt c-up">乖+${Number(x.bias).toFixed(1)}%</span></button>`).join("")}
+                  </div>
+                ` : ""}
+                ${dg.branchCoBuy.length ? `
+                  <div class="digest-grp-lbl">🏦 關鍵分點同步集火（≥2 家買超）：</div>
+                  <div class="digest-chip-row">
+                    ${dg.branchCoBuy.slice(0, 4).map(c => `<button class="chip-pill" data-open-kb="${c.id}" data-open-kb-name="${c.name}" style="padding:3px 8px;font-size:11px;">${c.name} <span class="chip-cnt c-up">${c.cnt}家</span></button>`).join("")}
+                  </div>
+                ` : ""}
               </div>
             ` : ""}
           </div>
@@ -4784,7 +5224,7 @@
   }
 
   // ==========================================================================
-  // 5C. Key Broker Branches UI & Co-Buying Radar (v4.8)
+  // 5C. Key Broker Branches UI & Co-Buying Radar (v5.1: 張數 / 金額 雙模式切換)
   // ==========================================================================
   function fmtYiCompact(v) {
     const n = Number(v) || 0;
@@ -4793,45 +5233,74 @@
     return `${n.toFixed(2)}億`;
   }
 
-  function computeKeyBranchConsensus(branches) {
+  function fmtWanCompact(wan, withPlus = false) {
+    const n = Number(wan) || 0;
+    const abs = Math.abs(n);
+    const sign = n < 0 ? "-" : (withPlus && n > 0 ? "+" : "");
+    if (abs >= 100000) return `${sign}${(abs / 10000).toFixed(1)}億`;
+    if (abs >= 10000) return `${sign}${(abs / 10000).toFixed(2)}億`;
+    return `${sign}${Math.round(abs).toLocaleString()}萬`;
+  }
+
+  function getBranchRows(b, metric) {
+    if (metric === "amt") {
+      const hasNative = (Array.isArray(b.topBuyAmt) && b.topBuyAmt.length > 0) || (Array.isArray(b.topSellAmt) && b.topSellAmt.length > 0);
+      if (hasNative) {
+        return { buys: b.topBuyAmt || [], sells: b.topSellAmt || [], hasNativeAmt: true };
+      }
+      // Fallback for older v5.0 data.json: derive from netWan stored in index 4 of topBuy/topSell
+      const fbBuys = (b.topBuy || []).filter(r => Number(r[4]) > 0).map(r => [r[0], r[1], Number(r[4]), Number(r[3]), Number(r[2])]).sort((a, c) => c[2] - a[2]);
+      const fbSells = (b.topSell || []).filter(r => Number(r[4]) < 0).map(r => [r[0], r[1], Number(r[4]), Number(r[3]), Number(r[2])]).sort((a, c) => a[2] - c[2]);
+      return { buys: fbBuys, sells: fbSells, hasNativeAmt: false };
+    }
+    return { buys: b.topBuy || [], sells: b.topSell || [], hasNativeAmt: true };
+  }
+
+  function computeKeyBranchConsensus(branches, metric = cfg.kbMetric) {
     const buyMap = new Map();
     const sellMap = new Map();
     branches.forEach(b => {
-      (b.topBuy || []).forEach(row => {
-        const [sid, sname, lots, ratio] = row;
-        if (!buyMap.has(sid)) buyMap.set(sid, { id: sid, name: sname, branches: [], totalLots: 0, maxRatio: 0 });
+      const { buys, sells } = getBranchRows(b, metric);
+      buys.forEach(row => {
+        const [sid, sname, val, ratio] = row;
+        if (!buyMap.has(sid)) buyMap.set(sid, { id: sid, name: sname, branches: [], totalVal: 0, totalLots: 0, maxRatio: 0 });
         const o = buyMap.get(sid);
         o.branches.push(b.name);
-        o.totalLots += Number(lots) || 0;
+        o.totalVal += Number(val) || 0;
+        o.totalLots += Number(val) || 0;
         o.maxRatio = Math.max(o.maxRatio, Number(ratio) || 0);
       });
-      (b.topSell || []).forEach(row => {
-        const [sid, sname, lots, ratio] = row;
-        if (!sellMap.has(sid)) sellMap.set(sid, { id: sid, name: sname, branches: [], totalLots: 0, maxRatio: 0 });
+      sells.forEach(row => {
+        const [sid, sname, val, ratio] = row;
+        if (!sellMap.has(sid)) sellMap.set(sid, { id: sid, name: sname, branches: [], totalVal: 0, totalLots: 0, maxRatio: 0 });
         const o = sellMap.get(sid);
         o.branches.push(b.name);
-        o.totalLots += Number(lots) || 0;
+        o.totalVal += Number(val) || 0;
+        o.totalLots += Number(val) || 0;
         o.maxRatio = Math.max(o.maxRatio, Number(ratio) || 0);
       });
     });
-    const coBuy = Array.from(buyMap.values()).filter(x => x.branches.length >= 2).sort((a, b) => (b.branches.length - a.branches.length) || (b.totalLots - a.totalLots));
-    const coSell = Array.from(sellMap.values()).filter(x => x.branches.length >= 2).sort((a, b) => (b.branches.length - a.branches.length) || (a.totalLots - b.totalLots));
+    const coBuy = Array.from(buyMap.values()).filter(x => x.branches.length >= 2).sort((a, b) => (b.branches.length - a.branches.length) || (b.totalVal - a.totalVal));
+    const coSell = Array.from(sellMap.values()).filter(x => x.branches.length >= 2).sort((a, b) => (b.branches.length - a.branches.length) || (a.totalVal - b.totalVal));
     return { coBuy, coSell };
   }
 
   function renderKeyBranchCardHtml(b) {
     const isFav = FAV_BRANCHES.has(b.name);
     const isExp = EXPANDED_BRANCHES.has(b.name);
+    const isAmt = cfg.kbMetric === "amt";
     const limit = isExp ? 8 : 3;
-    const buys = (b.topBuy || []).slice(0, limit);
-    const sells = (b.topSell || []).slice(0, limit);
+    const { buys: rawBuys, sells: rawSells } = getBranchRows(b, cfg.kbMetric);
+    const buys = rawBuys.slice(0, limit);
+    const sells = rawSells.slice(0, limit);
     const dtShort = b.date ? String(b.date).slice(5).replace("-", "/") : "-";
     const totAmt = (Number(b.buyYi) || 0) + (Number(b.sellYi) || 0);
     const buyPctW = totAmt > 0 ? Math.max(28, Math.min(72, Math.round((b.buyYi / totAmt) * 100))) : 50;
     const sellPctW = 100 - buyPctW;
     const tagCls = t => t.includes("隔日沖") ? "dt" : (t.includes("高報酬") ? "hr" : (t.includes("外資") ? "fg" : ""));
 
-    const hasMore = (b.topBuy && b.topBuy.length > 3) || (b.topSell && b.topSell.length > 3);
+    const hasMore = rawBuys.length > 3 || rawSells.length > 3;
+    const fmtVal = v => isAmt ? fmtWanCompact(v, false) : Number(v).toLocaleString();
 
     return `
       <article class="kb-card">
@@ -4861,26 +5330,26 @@
           <thead>
             <tr>
               <th>TOP ${limit}</th>
-              <th class="r">買賣超(張)</th>
-              <th class="r">買賣超比</th>
+              <th class="r">${isAmt ? "買賣超(金額)" : "買賣超(張)"}</th>
+              <th class="r">${isAmt ? "佔成交比" : "買賣超比"}</th>
             </tr>
           </thead>
           <tbody>
             ${buys.map(r => `
               <tr class="kb-row" data-open-kb="${r[0]}" data-open-kb-name="${r[1]}">
                 <td><span class="kb-st-name" title="${r[0]} ${r[1]}">${r[1]}</span></td>
-                <td class="r c-up"><strong>${Number(r[2]).toLocaleString()}</strong></td>
+                <td class="r c-up"><strong>${fmtVal(r[2])}</strong></td>
                 <td class="r c-up">${Number(r[3]).toFixed(1)}%</td>
               </tr>
             `).join("")}
             ${sells.map((r, idx) => `
               <tr class="kb-row ${idx === 0 ? "kb-div" : ""}" data-open-kb="${r[0]}" data-open-kb-name="${r[1]}">
                 <td><span class="kb-st-name" title="${r[0]} ${r[1]}">${r[1]}</span></td>
-                <td class="r c-down"><strong>${Number(r[2]).toLocaleString()}</strong></td>
+                <td class="r c-down"><strong>${fmtVal(r[2])}</strong></td>
                 <td class="r c-down">${Number(r[3]).toFixed(1)}%</td>
               </tr>
             `).join("")}
-            ${(!buys.length && !sells.length) ? `<tr><td colspan="3" style="text-align:center;color:var(--text-muted);padding:10px 0;">尚無當日進出明細</td></tr>` : ""}
+            ${(!buys.length && !sells.length) ? `<tr><td colspan="3" style="text-align:center;color:var(--text-muted);padding:10px 0;">${isAmt ? "跑新版 v5.1 Actions 後顯示金額排行" : "尚無當日進出明細"}</td></tr>` : ""}
           </tbody>
         </table>
 
@@ -4894,12 +5363,13 @@
 
   function renderKeyBranchesSection(onlyFav = false) {
     const q = cfg.search.trim().toLowerCase();
+    const isAmt = cfg.kbMetric === "amt";
     if (!KEY_BRANCHES.length) {
       return `
         <div class="panel-wrap">
           <div class="notice-box show" style="margin:0;">
-            <strong>尚未載入關鍵分點資料（需跑一次 v4.8 <code>update_data.py</code>）</strong><br/>
-            請確認已將新版 <code>update_data.py</code> 上傳至 GitHub，並到 <strong>Actions → Update Real Taiwan Stock Bollinger Data → Run workflow</strong> 執行一次，即可自動載入國泰-敦南、凱基-城中、凱基-台北、元大-土城永寧、富邦-新店等 18 大關鍵分點進出明細。
+            <strong>尚未載入關鍵分點資料（需跑一次 v5.1 <code>update_data.py</code>）</strong><br/>
+            請確認已將新版 <code>update_data.py</code> 上傳至 GitHub，並到 <strong>Actions → Update Real Taiwan Stock Bollinger Data → Run workflow</strong> 執行一次，即可自動載入 20 大關鍵分點張數與金額雙排行。
           </div>
         </div>
       `;
@@ -4917,14 +5387,16 @@
 
     if (q) {
       list = list.filter(b => {
-        const hay = `${b.name} ${(b.tags || []).join(" ")} ${(b.topBuy || []).map(r => r[0] + " " + r[1]).join(" ")} ${(b.topSell || []).map(r => r[0] + " " + r[1]).join(" ")}`.toLowerCase();
+        const allRows = [...(b.topBuy || []), ...(b.topSell || []), ...(b.topBuyAmt || []), ...(b.topSellAmt || [])];
+        const hay = `${b.name} ${(b.tags || []).join(" ")} ${allRows.map(r => r[0] + " " + r[1]).join(" ")}`.toLowerCase();
         return hay.includes(q);
       });
     }
 
     document.getElementById("countLabel").textContent = `${list.length} 分點`;
 
-    const { coBuy, coSell } = computeKeyBranchConsensus(list.length ? list : KEY_BRANCHES);
+    const hasAnyNativeAmt = KEY_BRANCHES.some(b => (b.topBuyAmt && b.topBuyAmt.length) || (b.topSellAmt && b.topSellAmt.length));
+    const { coBuy, coSell } = computeKeyBranchConsensus(list.length ? list : KEY_BRANCHES, cfg.kbMetric);
     const kbChips = [
       { id: "all", label: `全部關鍵分點 (${KEY_BRANCHES.length})` },
       { id: "fav", label: `♥ 自選分點 (${KEY_BRANCHES.filter(b => FAV_BRANCHES.has(b.name)).length})` },
@@ -4933,19 +5405,32 @@
       { id: "foreign", label: "🌐 外資大主力" }
     ];
 
+    const fmtCoVal = v => isAmt ? fmtWanCompact(v, true) : `${v >= 0 ? "+" : ""}${Math.round(v).toLocaleString()}張`;
+
+    const metricBarHtml = `
+      <div class="kb-metric-bar">
+        <div class="pill-switch">
+          <button class="pill-sw-btn gold-active ${!isAmt ? "active" : ""}" data-kb-metric="lots">📊 依張數排行</button>
+          <button class="pill-sw-btn gold-active ${isAmt ? "active" : ""}" data-kb-metric="amt">💰 依金額排行</button>
+        </div>
+        <span style="font-size:11px;color:var(--text-muted);">${isAmt ? "抓高價權值主力（買賣超金額）" : "抓中低價鎖籌主力（買賣超張數）"}</span>
+      </div>
+      ${isAmt && !hasAnyNativeAmt ? `<div style="font-size:11.5px;color:var(--gold);background:var(--gold-dim);border:1px solid var(--border);border-radius:9px;padding:6px 10px;">💡 目前以舊版 <code>data.json</code> 金額估算顯示；覆蓋 v5.1 <code>update_data.py</code> 跑一次 Actions 即可解鎖獨立金額排行 TOP 8（含高價股）。</div>` : ""}
+    `;
+
     const coBuyHtml = (coBuy.length || coSell.length) ? `
       <div class="info-card" style="padding:11px;">
-        <h3>🎯 今日關鍵分點集火雷達（≥ 2 家分點同步進出，點股看 K 線）</h3>
+        <h3>🎯 今日關鍵分點集火雷達（${isAmt ? "金額排行" : "張數排行"} · ≥ 2 家同步進出）</h3>
         ${coBuy.length ? `
           <div style="font-size:11px;color:var(--up-text);font-weight:700;margin-bottom:5px;">🔥 同步買超：</div>
           <div class="kb-cobuy-wrap" style="margin-bottom:${coSell.length ? "8px" : "0"};">
-            ${coBuy.slice(0, 10).map(x => `<button class="chip-pill" data-open-kb="${x.id}" data-open-kb-name="${x.name}" style="padding:4px 9px;font-size:11px;">${x.name} <span class="chip-cnt c-up">${x.branches.length}家 +${x.totalLots.toLocaleString()}張</span></button>`).join("")}
+            ${coBuy.slice(0, 10).map(x => `<button class="chip-pill" data-open-kb="${x.id}" data-open-kb-name="${x.name}" style="padding:4px 9px;font-size:11px;">${x.name} <span class="chip-cnt c-up">${x.branches.length}家 ${fmtCoVal(x.totalVal)}</span></button>`).join("")}
           </div>
         ` : ""}
         ${coSell.length ? `
           <div style="font-size:11px;color:var(--down-text);font-weight:700;margin-bottom:5px;">⚠️ 同步賣超（防隔日沖／倒貨）：</div>
           <div class="kb-cobuy-wrap">
-            ${coSell.slice(0, 8).map(x => `<button class="chip-pill" data-open-kb="${x.id}" data-open-kb-name="${x.name}" style="padding:4px 9px;font-size:11px;">${x.name} <span class="chip-cnt c-down">${x.branches.length}家 ${x.totalLots.toLocaleString()}張</span></button>`).join("")}
+            ${coSell.slice(0, 8).map(x => `<button class="chip-pill" data-open-kb="${x.id}" data-open-kb-name="${x.name}" style="padding:4px 9px;font-size:11px;">${x.name} <span class="chip-cnt c-down">${x.branches.length}家 ${fmtCoVal(x.totalVal)}</span></button>`).join("")}
           </div>
         ` : ""}
       </div>
@@ -4953,6 +5438,7 @@
 
     return `
       <div class="panel-wrap">
+        ${metricBarHtml}
         ${!onlyFav ? `
           <div class="chips-scroll" style="padding:2px 0;">
             ${kbChips.map(c => `<button class="chip-pill ${cfg.kbFilter === c.id ? "active" : ""}" data-kb-flt="${c.id}">${c.label}</button>`).join("")}
@@ -5456,35 +5942,64 @@
     const instCardEl = document.getElementById("dInstTbl").closest(".info-card");
     if (instCardEl) instCardEl.style.display = st.isCustomOnly ? "none" : "block";
 
-    // Reverse lookup: which key broker branches bought/sold this stock today?
+    // Reverse lookup: merge both 張數 & 金額 top rankings for this stock
     const kbCard = document.getElementById("dKeyBranchCard");
     const kbBody = document.getElementById("dKeyBranchBody");
     if (kbCard && kbBody) {
       if (!KEY_BRANCHES.length) {
         kbCard.style.display = "none";
       } else {
-        const hits = [];
+        const hitMap = new Map();
         KEY_BRANCHES.forEach(b => {
-          (b.topBuy || []).forEach(r => { if (r[0] === st.id) hits.push({ branch: b.name, tags: b.tags || [], lots: Number(r[2]), ratio: Number(r[3]), wan: Number(r[4] || 0), dt: b.date }); });
-          (b.topSell || []).forEach(r => { if (r[0] === st.id) hits.push({ branch: b.name, tags: b.tags || [], lots: Number(r[2]), ratio: Number(r[3]), wan: Number(r[4] || 0), dt: b.date }); });
+          const ensure = () => {
+            if (!hitMap.has(b.name)) {
+              hitMap.set(b.name, { branch: b.name, tags: b.tags || [], lots: null, wan: null, ratio: 0 });
+            }
+            return hitMap.get(b.name);
+          };
+          [...(b.topBuy || []), ...(b.topSell || [])].forEach(r => {
+            if (r[0] === st.id) {
+              const h = ensure();
+              h.lots = Number(r[2]);
+              h.ratio = Math.max(h.ratio, Number(r[3]) || 0);
+              if (r[4] != null && Number(r[4]) !== 0) h.wan = Number(r[4]);
+            }
+          });
+          [...(b.topBuyAmt || []), ...(b.topSellAmt || [])].forEach(r => {
+            if (r[0] === st.id) {
+              const h = ensure();
+              h.wan = Number(r[2]);
+              h.ratio = Math.max(h.ratio, Number(r[3]) || 0);
+              if (h.lots == null && r[4] != null && Number(r[4]) !== 0) h.lots = Number(r[4]);
+            }
+          });
         });
-        hits.sort((a, b) => Math.abs(b.lots) - Math.abs(a.lots));
+        const hits = Array.from(hitMap.values()).sort((a, b) => (Math.abs(b.wan || 0) - Math.abs(a.wan || 0)) || (Math.abs(b.lots || 0) - Math.abs(a.lots || 0)));
         kbCard.style.display = "block";
         if (!hits.length) {
-          kbBody.innerHTML = `<div style="font-size:11.5px;color:var(--text-muted);">今日 18 大關鍵分點前 8 名買賣超清單中，未見本檔大量進出。</div>`;
+          kbBody.innerHTML = `<div style="font-size:11.5px;color:var(--text-muted);">今日 ${KEY_BRANCHES.length} 大關鍵分點前 8 名張數／金額排行中，未見本檔大量進出。</div>`;
         } else {
           kbBody.innerHTML = `
             <table class="mini-tbl">
-              <thead><tr><th>關鍵分點</th><th>屬性</th><th class="r">買賣超(張)</th><th class="r">買賣超比</th></tr></thead>
+              <thead><tr><th>關鍵分點</th><th class="r">買賣超(張)</th><th class="r">買賣超(金額)</th><th class="r">佔比</th></tr></thead>
               <tbody>
-                ${hits.map(h => `
-                  <tr>
-                    <td><strong>${h.branch}</strong></td>
-                    <td>${h.tags.map(t => `<span class="kb-tag">${t}</span>`).join(" ")}</td>
-                    <td class="r ${h.lots >= 0 ? "c-up" : "c-down"}"><strong>${h.lots >= 0 ? "+" : ""}${h.lots.toLocaleString()}</strong></td>
-                    <td class="r ${h.lots >= 0 ? "c-up" : "c-down"}">${h.ratio.toFixed(1)}%</td>
-                  </tr>
-                `).join("")}
+                ${hits.map(h => {
+                  const dirVal = h.wan != null ? h.wan : (h.lots || 0);
+                  const cls = dirVal >= 0 ? "c-up" : "c-down";
+                  const lotsTxt = h.lots != null ? `${h.lots >= 0 ? "+" : ""}${h.lots.toLocaleString()}` : "-";
+                  const wanTxt = h.wan != null ? fmtWanCompact(h.wan, true) : "-";
+                  return `
+                    <tr>
+                      <td>
+                        <strong>${h.branch}</strong>
+                        <div style="margin-top:2px;display:flex;gap:3px;flex-wrap:wrap;">${h.tags.map(t => `<span class="kb-tag">${t}</span>`).join("")}</div>
+                      </td>
+                      <td class="r ${cls}"><strong>${lotsTxt}</strong></td>
+                      <td class="r ${cls}"><strong>${wanTxt}</strong></td>
+                      <td class="r ${cls}">${h.ratio.toFixed(1)}%</td>
+                    </tr>
+                  `;
+                }).join("")}
               </tbody>
             </table>
           `;
@@ -6414,6 +6929,13 @@ if condition_big and (condition_buyA or condition_buyC) then ret = 1;`;
     // Key Broker Branch & Fav Sub-Tab controls (v4.8)
     const favSubBtn = e.target.closest("[data-fav-sub]");
     if (favSubBtn) { cfg.favSubTab = favSubBtn.dataset.favSub; renderApp(); return; }
+    const kbMetricBtn = e.target.closest("[data-kb-metric]");
+    if (kbMetricBtn) {
+      cfg.kbMetric = kbMetricBtn.dataset.kbMetric === "amt" ? "amt" : "lots";
+      try { localStorage.setItem("tw_bb_kb_metric_v51", cfg.kbMetric); } catch (_) {}
+      renderApp();
+      return;
+    }
     const kbFltBtn = e.target.closest("[data-kb-flt]");
     if (kbFltBtn) { cfg.kbFilter = kbFltBtn.dataset.kbFlt; renderApp(); return; }
     const favBrBtn = e.target.closest("[data-fav-branch]");
