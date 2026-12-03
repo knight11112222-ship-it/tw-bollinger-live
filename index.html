@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-<title>台股布林 × 即時指數 × 資金泡泡 v6.1</title>
+<title>台股布林 × 精準即時指數 × 資金泡泡 v6.2</title>
 <style>
   :root {
     --bg: #121212;
@@ -3430,13 +3430,13 @@
     });
 
     if (updated > 0) {
-      // Update Live TAIEX Index (exact quotes["t00"] if Worker supports 2-digit index, else weighted basket estimate)
+      // Update Live TAIEX Index strictly from official t00 / 00 index quote (never fake from 160-stock subset)
       if (!RAW_META) RAW_META = {};
       if (!RAW_META.marketMacro) RAW_META.marketMacro = {};
-      const qIdx = quotes["t00"] || quotes["tse_t00.tw"];
-      if (qIdx && Number(qIdx.p) > 1000) {
+      const qIdx = [quotes["t00"], quotes["00"], quotes["tse_t00.tw"]].find(q => q && Number(q.p) > 5000);
+      if (qIdx) {
         const idxP = Number(qIdx.p);
-        const idxY = Number(qIdx.y) > 1000 ? Number(qIdx.y) : (RAW_META._baseTaiexPrev || RAW_META._baseTaiex || idxP);
+        const idxY = Number(qIdx.y) > 5000 ? Number(qIdx.y) : (RAW_META._baseTaiex || idxP);
         const idxChg = +(idxP - idxY).toFixed(2);
         const idxPct = idxY > 0 ? +(((idxP / idxY) - 1) * 100).toFixed(2) : 0;
         const oldT = Number(RAW_META._baseTaiex) || idxP;
@@ -3449,33 +3449,10 @@
         RAW_META.marketMacro.taiexChg = idxChg;
         RAW_META.marketMacro.taiexChgPct = idxPct;
         RAW_META.marketMacro.taiexIsLive = true;
-      } else if (RAW_META._baseTaiex > 1000) {
-        // Fallback: compute live TAIEX from value-weighted return of TWSE liquid stocks
-        let wSum = 0, wRetSum = 0;
-        ALL_STOCKS.forEach(st => {
-          if (st.market !== "twse" || !(st.prevClose > 0) || !(st.price > 0)) return;
-          const wt = Math.max(1, st._baseValYi || st.valYi || 1);
-          const dayRet = (st.price / st.prevClose) - 1;
-          wSum += wt;
-          wRetSum += wt * dayRet;
-        });
-        if (wSum > 0) {
-          const avgRet = wRetSum / wSum;
-          const refPrev = RAW_META._baseTaiexPrev || RAW_META._baseTaiex;
-          const estTaiex = +(refPrev * (1 + avgRet)).toFixed(2);
-          const estChg = +(estTaiex - refPrev).toFixed(2);
-          const estPct = +(avgRet * 100).toFixed(2);
-          const oldT = Number(RAW_META._baseTaiex) || estTaiex;
-          const oldB20 = Number(RAW_META.marketMacro.taiexBias20);
-          if (Number.isFinite(oldB20) && oldT > 0) {
-            const ma20Est = oldT / (1 + oldB20 / 100);
-            if (ma20Est > 0) RAW_META.marketMacro.taiexBias20 = +(((estTaiex / ma20Est) - 1) * 100).toFixed(2);
-          }
-          RAW_META.marketMacro.taiex = estTaiex;
-          RAW_META.marketMacro.taiexChg = estChg;
-          RAW_META.marketMacro.taiexChgPct = estPct;
-          RAW_META.marketMacro.taiexIsLive = true;
-        }
+        RAW_META.marketMacro.taiexNeedsWorkerUpdate = false;
+      } else {
+        RAW_META.marketMacro.taiexIsLive = false;
+        RAW_META.marketMacro.taiexNeedsWorkerUpdate = true;
       }
 
       liveState.active = true;
@@ -4763,7 +4740,9 @@
     const dg = getDigestSummary();
     const th = dg.th;
     const stc = dg.stance;
-    const dtShort = dg.dateLabel ? dg.dateLabel.split(" ")[0] : "最新";
+    const dtShort = (liveState.active && liveState.lastDate)
+      ? liveState.lastDate.slice(5).replace("-", "/").replace(/^0/, "").replace("/0", "/")
+      : (dg.dateLabel ? dg.dateLabel.split(" ")[0] : "最新");
 
     // Index 3-column overview cards (matching Reference Screenshot 3)
     const taiexVal = th.taiex ? Math.round(th.taiex).toLocaleString() : "-";
@@ -4800,9 +4779,13 @@
 
         <div class="idx-grid-3">
           <div class="idx-mini-card" id="btnToggleThermo">
-            <div class="idx-lbl">加權指數</div>
+            <div class="idx-lbl">加權指數 ${(RAW_META && RAW_META.marketMacro && RAW_META.marketMacro.taiexIsLive) ? "⚡" : ""}</div>
             <div class="idx-val ${taiexCls}">${taiexVal}</div>
-            <div class="idx-sub ${taiexCls}">${taiexChg ? `${taiexChg} | ${taiexPct}` : taiexPct}</div>
+            <div class="idx-sub ${taiexCls}">${
+              (RAW_META && RAW_META.marketMacro && RAW_META.marketMacro.taiexNeedsWorkerUpdate)
+                ? `<span style="color:var(--gold);font-size:10px;">Worker待改\d{2,6}</span>`
+                : (taiexChg ? `${taiexChg} | ${taiexPct}` : taiexPct)
+            }</div>
           </div>
           <div class="idx-mini-card" id="btnToggleThermo2">
             <div class="idx-lbl">市場溫度</div>
