@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-<title>台股布林 × 籌碼動能看板 v6.0</title>
+<title>台股布林 × 即時指數 × 資金泡泡 v6.1</title>
 <style>
   :root {
     --bg: #121212;
@@ -2620,7 +2620,7 @@
   const cfg = {
     nav: "overview",      // overview | screener | chips | flow | fav
     chipsSubTab: "branches", // branches | warrant
-    flowSubTab: "momentum",  // momentum | sector
+    flowSubTab: "sector",    // sector | momentum
     listStyle: "list",    // list | card
     eventsSubTab: "events", // events | rank
     // Sector 4-Quadrant Bubble Chart sub-state (v4)
@@ -3171,6 +3171,11 @@
       nb.classList.remove("show");
     }
 
+    if (RAW_META && RAW_META.marketMacro && RAW_META.marketMacro.taiex) {
+      RAW_META._baseTaiex = Number(RAW_META.marketMacro.taiex) || 0;
+      const baseChg = Number(RAW_META.marketMacro.taiexChg) || 0;
+      RAW_META._baseTaiexPrev = RAW_META._baseTaiex > 0 ? +(RAW_META._baseTaiex - baseChg).toFixed(2) : 0;
+    }
     evaluateAll();
     if (cfg.chip === "sa_high" && EVALUATED.filter(x => x.passMoney && (x.grade === "S" || x.grade === "A")).length === 0 && EVALUATED.length > 0) {
       cfg.chip = "pool";
@@ -3425,6 +3430,54 @@
     });
 
     if (updated > 0) {
+      // Update Live TAIEX Index (exact quotes["t00"] if Worker supports 2-digit index, else weighted basket estimate)
+      if (!RAW_META) RAW_META = {};
+      if (!RAW_META.marketMacro) RAW_META.marketMacro = {};
+      const qIdx = quotes["t00"] || quotes["tse_t00.tw"];
+      if (qIdx && Number(qIdx.p) > 1000) {
+        const idxP = Number(qIdx.p);
+        const idxY = Number(qIdx.y) > 1000 ? Number(qIdx.y) : (RAW_META._baseTaiexPrev || RAW_META._baseTaiex || idxP);
+        const idxChg = +(idxP - idxY).toFixed(2);
+        const idxPct = idxY > 0 ? +(((idxP / idxY) - 1) * 100).toFixed(2) : 0;
+        const oldT = Number(RAW_META._baseTaiex) || idxP;
+        const oldB20 = Number(RAW_META.marketMacro.taiexBias20);
+        if (Number.isFinite(oldB20) && oldT > 0) {
+          const ma20Est = oldT / (1 + oldB20 / 100);
+          if (ma20Est > 0) RAW_META.marketMacro.taiexBias20 = +(((idxP / ma20Est) - 1) * 100).toFixed(2);
+        }
+        RAW_META.marketMacro.taiex = idxP;
+        RAW_META.marketMacro.taiexChg = idxChg;
+        RAW_META.marketMacro.taiexChgPct = idxPct;
+        RAW_META.marketMacro.taiexIsLive = true;
+      } else if (RAW_META._baseTaiex > 1000) {
+        // Fallback: compute live TAIEX from value-weighted return of TWSE liquid stocks
+        let wSum = 0, wRetSum = 0;
+        ALL_STOCKS.forEach(st => {
+          if (st.market !== "twse" || !(st.prevClose > 0) || !(st.price > 0)) return;
+          const wt = Math.max(1, st._baseValYi || st.valYi || 1);
+          const dayRet = (st.price / st.prevClose) - 1;
+          wSum += wt;
+          wRetSum += wt * dayRet;
+        });
+        if (wSum > 0) {
+          const avgRet = wRetSum / wSum;
+          const refPrev = RAW_META._baseTaiexPrev || RAW_META._baseTaiex;
+          const estTaiex = +(refPrev * (1 + avgRet)).toFixed(2);
+          const estChg = +(estTaiex - refPrev).toFixed(2);
+          const estPct = +(avgRet * 100).toFixed(2);
+          const oldT = Number(RAW_META._baseTaiex) || estTaiex;
+          const oldB20 = Number(RAW_META.marketMacro.taiexBias20);
+          if (Number.isFinite(oldB20) && oldT > 0) {
+            const ma20Est = oldT / (1 + oldB20 / 100);
+            if (ma20Est > 0) RAW_META.marketMacro.taiexBias20 = +(((estTaiex / ma20Est) - 1) * 100).toFixed(2);
+          }
+          RAW_META.marketMacro.taiex = estTaiex;
+          RAW_META.marketMacro.taiexChg = estChg;
+          RAW_META.marketMacro.taiexChgPct = estPct;
+          RAW_META.marketMacro.taiexIsLive = true;
+        }
+      }
+
       liveState.active = true;
       liveState.lastDate = liveDate;
       liveState.lastTime = liveTime;
@@ -3470,7 +3523,7 @@
 
     liveState.fetching = true;
     try {
-      const symTokens = ALL_STOCKS.map(s => (s.market === "tpex" ? "o" : "t") + s.id);
+      const symTokens = ["t00", "o00", ...ALL_STOCKS.map(s => (s.market === "tpex" ? "o" : "t") + s.id)];
       const reqUrl = `${workerBase}/?symbols=${encodeURIComponent(symTokens.join(","))}${isManual ? "&nocache=1" : ""}`;
       const resp = await fetch(reqUrl, { cache: "no-store" });
       if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
@@ -4802,6 +4855,33 @@
           </div>
         </div>
 
+        <!-- 2B. 板塊資金四象限速覽（一鍵直開資金泡泡圖） -->
+        ${(() => {
+          const ds = getActiveSectorFlowDataset();
+          const dts = ds.dates || [];
+          const ldt = dts[dts.length - 1];
+          const bList = (ds.snapshots && ldt && ds.snapshots[ldt]) || [];
+          if (!bList.length) return "";
+          const qCnt = { rising: 0, rotating: 0, watching: 0, ebbing: 0 };
+          bList.forEach(b => { const q = getBubbleMetrics(b).q; if (qCnt[q] != null) qCnt[q]++; });
+          const risingTop = bList.filter(b => getBubbleMetrics(b).q === "rising").slice(0, 3).map(b => b.name);
+          return `
+            <div class="ov-meter-card" style="padding:10px 12px;cursor:pointer;" id="btnJumpSectorTab">
+              <div class="ov-m-top">
+                <strong style="color:var(--text-strong);">🫧 板塊資金泡泡（${cfg.secFlow === "vol" ? "量價流" : "法人流"}）</strong>
+                <span style="font-size:11.5px;color:var(--gold);font-weight:700;">開啟泡泡圖 ›</span>
+              </div>
+              <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:6px;text-align:center;font-family:ui-monospace,monospace;font-size:11.5px;">
+                <div style="background:var(--bg-sub);padding:5px 4px;border-radius:8px;border:1px solid var(--border);"><span style="color:var(--up-text);font-weight:800;">🔴 漲潮 ${qCnt.rising}</span></div>
+                <div style="background:var(--bg-sub);padding:5px 4px;border-radius:8px;border:1px solid var(--border);"><span style="color:var(--gold);font-weight:800;">🟡 輪動 ${qCnt.rotating}</span></div>
+                <div style="background:var(--bg-sub);padding:5px 4px;border-radius:8px;border:1px solid var(--border);"><span style="color:var(--text-sub);font-weight:800;">⚪ 觀望 ${qCnt.watching}</span></div>
+                <div style="background:var(--bg-sub);padding:5px 4px;border-radius:8px;border:1px solid var(--border);"><span style="color:var(--down-text);font-weight:800;">🟢 退潮 ${qCnt.ebbing}</span></div>
+              </div>
+              ${risingTop.length ? `<div style="font-size:11px;color:var(--text-sub);">🔴 加速流入：<strong style="color:var(--text-strong);">${risingTop.join("、")}</strong></div>` : ""}
+            </div>
+          `;
+        })()}
+
         <!-- 3. 今日早報攻守定調卡 (預設精簡一格，點擊展開完整族群輪動與策略) -->
         <section class="digest-card tone-${stc.tone}" style="margin:0;">
           <div class="digest-head" id="btnToggleDigest">
@@ -5000,14 +5080,14 @@
   function renderFlowHubView() {
     const subTabs = `
       <div class="top-subtabs" style="margin-bottom:10px;">
-        <button class="top-subtab ${cfg.flowSubTab === "momentum" ? "active" : ""}" data-flow-sub="momentum">📈 動能節奏榜</button>
         <button class="top-subtab ${cfg.flowSubTab === "sector" ? "active" : ""}" data-flow-sub="sector">🫧 板塊資金泡泡</button>
+        <button class="top-subtab ${cfg.flowSubTab === "momentum" ? "active" : ""}" data-flow-sub="momentum">📈 動能節奏榜</button>
       </div>
     `;
-    if (cfg.flowSubTab === "sector") {
-      return subTabs + renderSectorBubbleView();
+    if (cfg.flowSubTab === "momentum") {
+      return subTabs + renderMomentumView();
     }
-    return subTabs + renderMomentumView();
+    return subTabs + renderSectorBubbleView();
   }
 
   // --- Tab 5: 我的自選 Hub (自選個股 + 自選分點 + 事件與排行) ---
@@ -5044,18 +5124,21 @@
       const cls = (th.taiexChgPct || 0) >= 0 ? "c-up" : "c-down";
       const chgS = th.taiexChg != null ? `${th.taiexChg >= 0 ? "+" : ""}${Math.round(th.taiexChg)}` : "";
       const pctS = th.taiexChgPct != null ? `(${th.taiexChgPct >= 0 ? "+" : ""}${th.taiexChgPct.toFixed(2)}%)` : "";
-      items.push(`<span class="mkt-tick-item">加權 <strong class="${cls}">${Math.round(th.taiex).toLocaleString()} ${chgS} ${pctS}</strong></span>`);
+      const liveDot = (RAW_META && RAW_META.marketMacro && RAW_META.marketMacro.taiexIsLive) ? "⚡" : "";
+      items.push(`<span class="mkt-tick-item">${liveDot}加權 <strong class="${cls}">${Math.round(th.taiex).toLocaleString()} ${chgS} ${pctS}</strong></span>`);
+    }
+    if (liveState.active && liveState.lastCount > 0) {
+      items.push(`<span class="mkt-tick-item" id="btnTickerRefresh" style="cursor:pointer;"><strong class="c-up">● 即時 ${liveState.lastTime.slice(0, 5)}</strong></span>`);
+    } else if (!LIVE_CFG.workerUrl) {
+      items.push(`<span class="mkt-tick-item" id="btnTickerConnect" style="cursor:pointer;color:var(--gold);font-weight:700;">⚡ 接即時</span>`);
+    } else {
+      items.push(`<span class="mkt-tick-item" id="btnTickerRefresh" style="cursor:pointer;color:var(--cyan);font-weight:700;">🔄 刷即時</span>`);
     }
     if (dg.isServer) {
       const fCls = dg.foreignYi >= 0 ? "c-up" : "c-down";
       items.push(`<span class="mkt-tick-item">外資 <strong class="${fCls}">${dg.foreignYi >= 0 ? "+" : ""}${dg.foreignYi.toFixed(0)}億</strong></span>`);
     }
     items.push(`<span class="mkt-tick-item">熱度 <strong style="color:${th.color};">${th.temp}° ${th.zoneLabel}</strong></span>`);
-    if (liveState.active && liveState.lastCount > 0) {
-      items.push(`<span class="mkt-tick-item"><strong class="c-up">● 即時 ${liveState.lastTime}</strong></span>`);
-    } else if (RAW_META && RAW_META.updatedAt) {
-      items.push(`<span class="mkt-tick-item">更新 ${RAW_META.updatedAt.slice(5, 16)}</span>`);
-    }
     bar.innerHTML = items.join(`<span style="color:var(--border);">|</span>`);
   }
 
@@ -6175,11 +6258,13 @@
       main.innerHTML = renderChipsHubView();
     } else if (cfg.nav === "flow") {
       main.innerHTML = renderFlowHubView();
-      if (cfg.flowSubTab === "sector") {
-        requestAnimationFrame(() => {
+      if (cfg.flowSubTab !== "momentum") {
+        const paintBubble = () => {
           drawSectorBubbleChart();
           bindBubbleCanvasEvents();
-        });
+        };
+        requestAnimationFrame(() => requestAnimationFrame(paintBubble));
+        setTimeout(paintBubble, 90);
       }
     } else {
       main.innerHTML = renderFavHubView();
@@ -7488,6 +7573,15 @@ if condition_big and (condition_buyA or condition_buyC) then ret = 1;`;
     if (LIVE_CFG.workerUrl) fetchLiveQuotesOnce(true);
     else loadLiveData();
   };
+  document.getElementById("mktTickerBar").addEventListener("click", e => {
+    if (e.target.closest("#btnTickerConnect")) {
+      syncLiveUiControls();
+      document.getElementById("settingsSheet").classList.add("open");
+      setTimeout(() => { const el = document.getElementById("inpWorkerUrl"); if (el) el.focus(); }, 120);
+    } else if (e.target.closest("#btnTickerRefresh")) {
+      fetchLiveQuotesOnce(true);
+    }
+  });
   document.getElementById("btnBellAlerts").onclick = () => {
     cfg.nav = "fav"; cfg.favSubTab = "events"; cfg.eventsSubTab = "events";
     document.querySelectorAll("#bottomNav .nav-item").forEach(b => b.classList.toggle("active", b.dataset.nav === "fav"));
