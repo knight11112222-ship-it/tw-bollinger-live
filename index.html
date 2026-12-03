@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-<title>台股布林 × 族群輪動早報 × 關鍵分點 v5.3</title>
+<title>台股布林 × 籌碼動能看板 v6.0</title>
 <style>
   :root {
     --bg: #121212;
@@ -1719,6 +1719,376 @@
   .theme-card-btn:hover { background: var(--bg-card-hover); }
   .theme-card-btn.active { border-color: var(--gold); background: var(--gold-dim); color: var(--text-strong); }
 
+
+  /* ==========================================================================
+     v6.0 Minimalist Stock App Layout (Inspired by Clean Mobile Market UI)
+     ========================================================================== */
+  .app-container {
+    padding-bottom: 92px;
+  }
+  .top-header {
+    padding: 10px 14px 8px;
+  }
+  .mkt-ticker {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    overflow-x: auto;
+    scrollbar-width: none;
+    padding: 6px 14px 7px;
+    border-bottom: 1px solid var(--border);
+    background: var(--bg);
+    font-size: 11.5px;
+    font-family: ui-monospace, SFMono-Regular, monospace;
+    white-space: nowrap;
+  }
+  .mkt-ticker::-webkit-scrollbar { display: none; }
+  .mkt-tick-item { display: inline-flex; align-items: center; gap: 5px; color: var(--text-sub); }
+  .mkt-tick-item strong { font-weight: 800; }
+
+  .quick-tv-bar {
+    display: none;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin-top: 8px;
+    padding: 7px 10px;
+    background: var(--bg-card);
+    border: 1px solid var(--gold);
+    border-radius: 10px;
+  }
+
+  .top-subtabs {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    padding: 0 14px;
+    border-bottom: 1px solid var(--border);
+    background: var(--bg);
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .top-subtabs::-webkit-scrollbar { display: none; }
+  .top-subtab {
+    flex-shrink: 0;
+    border: none;
+    background: transparent;
+    color: var(--text-muted);
+    padding: 10px 12px 9px;
+    font-size: 13.5px;
+    font-weight: 700;
+    cursor: pointer;
+    position: relative;
+    transition: color 0.15s;
+  }
+  .top-subtab:hover { color: var(--text); }
+  .top-subtab.active { color: var(--text-strong); }
+  .top-subtab.active::after {
+    content: "";
+    position: absolute;
+    bottom: 0;
+    left: 16%;
+    right: 16%;
+    height: 2.5px;
+    background: var(--gold);
+    border-radius: 2px 2px 0 0;
+  }
+
+  /* Floating 5-Tab Bottom Pill Dock */
+  .bottom-nav {
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 50;
+    height: auto;
+    background: transparent;
+    backdrop-filter: none;
+    border-top: none;
+    padding: 6px 12px calc(env(safe-area-inset-bottom, 0px) + 10px);
+    pointer-events: none;
+  }
+  .bottom-nav-inner {
+    pointer-events: auto;
+    width: 100%;
+    max-width: 540px;
+    margin: 0 auto;
+    height: 56px;
+    background: var(--bg-elev);
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    box-shadow: 0 10px 28px rgba(0, 0, 0, 0.42);
+    display: grid;
+    grid-template-columns: repeat(5, 1fr);
+    padding: 4px 6px;
+    gap: 2px;
+  }
+  .nav-item {
+    border: none;
+    background: transparent;
+    color: var(--text-muted);
+    border-radius: 999px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 2px;
+    font-size: 10px;
+    font-weight: 700;
+    cursor: pointer;
+    transition: all 0.16s;
+  }
+  .nav-item::after { display: none !important; }
+  .nav-item.active {
+    background: var(--bg-pill);
+    color: var(--gold);
+  }
+  .nav-item svg { width: 19px; height: 19px; }
+
+  .ov-wrap {
+    padding: 10px 14px 4px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+  .ov-sec-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .ov-sec-title {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 14.5px;
+    font-weight: 800;
+    color: var(--text-strong);
+  }
+  .ov-date-pill {
+    border: 1px solid var(--border);
+    background: var(--bg-card);
+    color: var(--text-sub);
+    padding: 3px 9px;
+    border-radius: 999px;
+    font-size: 11px;
+    font-weight: 600;
+    font-family: ui-monospace, monospace;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+  }
+  .ov-date-pill:hover { border-color: var(--gold); color: var(--gold); }
+
+  .idx-grid-3 {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 8px;
+  }
+  .idx-mini-card {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: 13px;
+    padding: 10px 9px 8px;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    cursor: pointer;
+    transition: border-color 0.15s;
+  }
+  .idx-mini-card:hover { border-color: var(--gold); }
+  .idx-lbl { font-size: 11.5px; font-weight: 700; color: var(--text-sub); }
+  .idx-val {
+    font-size: 17px;
+    font-weight: 800;
+    font-family: ui-monospace, SFMono-Regular, monospace;
+    margin: 3px 0 1px;
+    letter-spacing: -0.4px;
+  }
+  @media (min-width: 640px) { .idx-val { font-size: 20px; } }
+  .idx-sub {
+    font-size: 10.5px;
+    font-weight: 700;
+    font-family: ui-monospace, monospace;
+  }
+
+  .ov-meter-card {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: 13px;
+    padding: 11px 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 11px;
+  }
+  .ov-m-item { display: flex; flex-direction: column; gap: 5px; }
+  .ov-m-top {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 6px;
+    font-size: 12.5px;
+  }
+  .ov-m-tri {
+    display: grid;
+    grid-template-columns: 1fr 1fr 1fr;
+    text-align: center;
+    font-family: ui-monospace, monospace;
+  }
+  .ov-m-tri > div:first-child { text-align: left; }
+  .ov-m-tri > div:last-child { text-align: right; }
+  .ov-seg-bar {
+    height: 6px;
+    border-radius: 999px;
+    overflow: hidden;
+    display: flex;
+    gap: 2px;
+    background: var(--bg-pill);
+  }
+  .ov-grad-bar {
+    position: relative;
+    height: 6px;
+    border-radius: 999px;
+    background: linear-gradient(90deg, #10b981 0%, #38bdf8 28%, #f5b82e 55%, #fb923c 78%, #ef4444 100%);
+  }
+  .ov-grad-dot {
+    position: absolute;
+    top: 50%;
+    transform: translate(-50%, -50%);
+    width: 11px;
+    height: 11px;
+    border-radius: 50%;
+    background: #fff;
+    border: 2px solid var(--bg-card);
+    box-shadow: 0 0 4px rgba(0, 0, 0, 0.6);
+  }
+
+  .st-list-card {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    overflow: hidden;
+  }
+  .st-row-item {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 11px 12px;
+    border-bottom: 1px solid var(--border);
+    cursor: pointer;
+    transition: background 0.14s;
+  }
+  .st-row-item:last-child { border-bottom: none; }
+  .st-row-item:hover { background: var(--bg-card-hover); }
+  .st-row-left {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    min-width: 0;
+    flex: 1;
+  }
+  .rk-badge {
+    width: 22px;
+    height: 22px;
+    border-radius: 50%;
+    font-size: 11px;
+    font-weight: 800;
+    font-family: ui-monospace, monospace;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    background: var(--bg-pill);
+    color: var(--text-sub);
+  }
+  .rk-badge.rk-1 { background: rgba(245, 184, 46, 0.24); color: var(--gold); border: 1px solid rgba(245, 184, 46, 0.5); }
+  .rk-badge.rk-2 { background: rgba(156, 163, 175, 0.22); color: #e5e7eb; border: 1px solid rgba(156, 163, 175, 0.4); }
+  .rk-badge.rk-3 { background: rgba(217, 119, 6, 0.22); color: #fb923c; border: 1px solid rgba(217, 119, 6, 0.45); }
+
+  .st-accent-bar {
+    width: 3px;
+    height: 34px;
+    border-radius: 3px;
+    flex-shrink: 0;
+  }
+  .st-row-info { min-width: 0; flex: 1; }
+  .st-row-name-line {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+  }
+  .st-row-name {
+    font-size: 15px;
+    font-weight: 800;
+    color: var(--text-strong);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .st-row-sub {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    margin-top: 2px;
+    font-size: 11.5px;
+    color: var(--text-muted);
+    font-family: ui-monospace, monospace;
+  }
+  .st-row-spark {
+    width: 72px;
+    height: 20px;
+    flex-shrink: 0;
+  }
+  .st-row-right {
+    text-align: right;
+    flex-shrink: 0;
+    font-family: ui-monospace, SFMono-Regular, monospace;
+  }
+  .st-row-px {
+    font-size: 16.5px;
+    font-weight: 800;
+    line-height: 1.15;
+  }
+  .st-row-px-pill {
+    display: inline-block;
+    background: var(--up);
+    color: #fff;
+    padding: 2px 7px;
+    border-radius: 6px;
+    font-size: 15.5px;
+    font-weight: 800;
+  }
+  .st-row-chg {
+    font-size: 11.5px;
+    font-weight: 700;
+    margin-top: 2px;
+  }
+  .st-row-meta {
+    font-size: 11px;
+    color: var(--text-sub);
+    margin-top: 2px;
+  }
+
+  .scr-toolbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    padding: 8px 14px;
+    flex-wrap: wrap;
+  }
+  .scr-drawer {
+    margin: 0 14px 10px;
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: 13px;
+    padding: 10px 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
 </style>
 </head>
 <body>
@@ -1731,30 +2101,35 @@
       </button>
 
       <div class="header-title-wrap">
-        <span id="pageTitle">熱門看板</span>
+        <span id="pageTitle">市場總覽</span>
         <span class="status-dot" id="headerDot"></span>
       </div>
 
       <div class="header-actions">
-        <button class="theme-btn-badge" id="btnThemeMenu" title="切換護眼配色主題">🌙</button>
-        <button class="icon-btn" id="btnToggleSearch" title="搜尋代號、名稱或產業">
+        <button class="theme-btn-badge" id="btnThemeMenu" title="切換護眼配色主題">🌘</button>
+        <button class="icon-btn" id="btnToggleSearch" title="搜尋任意台股代號、股名或族群">
           <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
         </button>
-        <button class="icon-btn" id="btnBellAlerts" title="S級共振與四大買點事件">
+        <button class="icon-btn" id="btnBellAlerts" title="S級共振與買點事件">
           <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 8a6 6 0 10-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 01-3.46 0"/></svg>
           <span class="bell-badge" id="bellCount">0</span>
         </button>
-        <button class="icon-btn" id="btnOpenSettings" title="參數設定 (T20/T22、動能門檻) 與工具">
+        <button class="icon-btn" id="btnOpenSettings" title="參數設定 (T20/T22、Worker即時報價) 與工具">
           <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 6h16M4 12h16M4 18h16"/></svg>
         </button>
       </div>
     </div>
 
     <div class="search-bar-wrap" id="searchBarWrap">
-      <input type="text" class="search-input" id="searchInput" placeholder="搜尋代號、股名或產業（如 2313、華通、2316、4916）..." />
+      <input type="text" class="search-input" id="searchInput" placeholder="輸入代號、股名或族群（支援任意 4 碼代號直開 TV 圖）..." />
       <button class="btn" id="btnClearSearch">清除</button>
     </div>
+    <div class="quick-tv-bar" id="quickTvLookupBar"></div>
   </header>
+
+  <div class="mkt-ticker" id="mktTickerBar">
+    <span class="mkt-tick-item">載入盤勢數據中...</span>
+  </div>
 
   <div class="theme-popover" id="themePopover">
     <button class="theme-pop-item" data-set-theme="charcoal">
@@ -1775,9 +2150,9 @@
     </button>
   </div>
 
-  <div class="chips-scroll" id="filterChips"></div>
+  <div class="chips-scroll" id="filterChips" style="display:none;"></div>
 
-  <div class="subbar" id="subbar">
+  <div class="subbar" id="subbar" style="display:none;">
     <div class="mode-badge" id="modeBadge" title="點擊重新載入 data.json">
       <span>● 載入真實資料中...</span>
     </div>
@@ -1802,49 +2177,38 @@
   <div class="notice-box" id="noticeBox"></div>
 
   <main id="mainView">
-    <div class="card-grid">
-      <div class="skel-card"><div class="skel-line" style="height:18px;width:58%"></div><div class="skel-line" style="height:26px;width:45%"></div><div class="skel-line" style="height:36px;width:100%"></div><div class="skel-line" style="height:16px;width:72%"></div></div>
-      <div class="skel-card"><div class="skel-line" style="height:18px;width:58%"></div><div class="skel-line" style="height:26px;width:45%"></div><div class="skel-line" style="height:36px;width:100%"></div><div class="skel-line" style="height:16px;width:72%"></div></div>
-      <div class="skel-card"><div class="skel-line" style="height:18px;width:58%"></div><div class="skel-line" style="height:26px;width:45%"></div><div class="skel-line" style="height:36px;width:100%"></div><div class="skel-line" style="height:16px;width:72%"></div></div>
-      <div class="skel-card"><div class="skel-line" style="height:18px;width:58%"></div><div class="skel-line" style="height:26px;width:45%"></div><div class="skel-line" style="height:36px;width:100%"></div><div class="skel-line" style="height:16px;width:72%"></div></div>
+    <div class="ov-wrap">
+      <div class="skel-card"><div class="skel-line" style="height:18px;width:45%"></div><div class="skel-line" style="height:28px;width:65%"></div><div class="skel-line" style="height:36px;width:100%"></div></div>
+      <div class="skel-card"><div class="skel-line" style="height:18px;width:45%"></div><div class="skel-line" style="height:28px;width:65%"></div><div class="skel-line" style="height:36px;width:100%"></div></div>
     </div>
   </main>
 </div>
 
-<!-- Bottom Fixed 7-Tab Nav -->
+<!-- Floating 5-Tab Bottom Pill Dock -->
 <nav class="bottom-nav">
   <div class="bottom-nav-inner" id="bottomNav">
-    <button class="nav-item active" data-nav="hot">
-      <svg viewBox="0 0 24 24" fill="currentColor"><path d="M13.5 2.5c.3 2.7-1.4 4.5-2.6 5.9-1.4 1.6-2.4 3.1-2.4 5.1 0 2.5 1.8 4.5 4.2 4.5 2.6 0 4.8-2.2 4.8-5.3 0-2.5-1.1-4.8-2.5-6.6 2.8 1.3 5 4.4 5 8.1 0 4.6-3.6 8.3-8 8.3s-8-3.7-8-8.3c0-4.9 3.6-8.9 9.5-11.7z"/></svg>
-      <span>熱門</span>
+    <button class="nav-item active" data-nav="overview">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 10.5L12 3l9 7.5"/><path d="M5 9.5V20h14V9.5"/></svg>
+      <span>總覽</span>
     </button>
-    <button class="nav-item" data-nav="branches">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 10l9-6 9 6"/><path d="M4 10h16M5 10v8M10 10v8M14 10v8M19 10v8M3 18h18"/></svg>
-      <span>分點</span>
-    </button>
-    <button class="nav-item" data-nav="momentum">
+    <button class="nav-item" data-nav="screener">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 17l6-6 4 4 8-8"/><path d="M14 7h7v7"/></svg>
-      <span>動能</span>
+      <span>選股</span>
     </button>
-    <button class="nav-item" data-nav="sector">
+    <button class="nav-item" data-nav="chips">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 10l9-6 9 6"/><path d="M4 10h16M6 10v8M12 10v8M18 10v8M3 18h18"/></svg>
+      <span>籌碼</span>
+    </button>
+    <button class="nav-item" data-nav="flow">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="9" cy="9" r="4.5"/><circle cx="16.5" cy="15.5" r="3.5"/><circle cx="17" cy="7" r="2.2"/></svg>
-      <span>板塊</span>
-    </button>
-    <button class="nav-item" data-nav="warrant">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
-      <span>權證</span>
+      <span>動能板塊</span>
     </button>
     <button class="nav-item" data-nav="fav">
-      <svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/></svg>
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 20.5l-1.45-1.32C5.4 14.5 2 11.4 2 7.8 2 4.9 4.3 2.8 7.2 2.8c1.7 0 3.3.8 4.3 2.1 1-1.3 2.6-2.1 4.3-2.1 2.9 0 5.2 2.1 5.2 5 0 3.6-3.4 6.7-8.55 11.38L12 20.5z"/></svg>
       <span>自選</span>
-    </button>
-    <button class="nav-item" data-nav="events">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="4" y="5" width="16" height="15" rx="2"/><path d="M8 3v4M16 3v4M4 10h16"/></svg>
-      <span>事件</span>
     </button>
   </div>
 </nav>
-
 <!-- Detail Sheet -->
 <div class="sheet-backdrop" id="detailSheet">
   <div class="sheet-box">
@@ -2135,7 +2499,9 @@
 
 <div class="toast" id="toast">已更新</div>
 
+
 <script>
+
 (function() {
   "use strict";
 
@@ -2252,7 +2618,10 @@
   } catch (_) {}
 
   const cfg = {
-    nav: "hot",           // hot | branches | momentum | sector | warrant | fav | events
+    nav: "overview",      // overview | screener | chips | flow | fav
+    chipsSubTab: "branches", // branches | warrant
+    flowSubTab: "momentum",  // momentum | sector
+    listStyle: "list",    // list | card
     eventsSubTab: "events", // events | rank
     // Sector 4-Quadrant Bubble Chart sub-state (v4)
     secGroup: "theme",    // theme | sector | fav
@@ -2260,10 +2629,10 @@
     secQuad: "all",       // all | rising | rotating | watching | ebbing
     secSelected: null,    // selected bubble name (or stock id in fav mode)
     secReplayIdx: -1,     // -1 means latest date
-    // Multi-Dimensional Screener Filters (v4.1: 泡泡球象限/族群 + 動能分 + 籌碼分)
-    digestOpen: true,
+    // Multi-Dimensional Screener Filters (collapsed by default in v6.0 for clean layout)
+    digestOpen: false,
     thermoExpanded: false,
-    fltPanelOpen: true,
+    fltPanelOpen: false,
     fltQuad: "all",       // all | inflow | rising | rotating | watching | ebbing
     fltTheme: "all",      // all | specific theme name
     fltMinMomScore: 0,    // 0 | 60 | 70 | 80
@@ -3655,8 +4024,9 @@
     return `<svg width="10" height="24" viewBox="0 0 10 24" style="flex-shrink:0;"><line x1="5" y1="1" x2="5" y2="23" stroke="${col}" stroke-width="1.4"/><rect x="2" y="${yTop}" width="6" height="${bh}" fill="${col}" rx="1"/></svg>`;
   }
 
+
   // ==========================================================================
-  // 5. Views: Hot / Momentum / Warrant Dual-Core / Rank / Fav / Events
+  // 5. Minimalist Views (v6.0: 總覽 / 選股 / 籌碼 / 動能板塊 / 自選)
   // ==========================================================================
   function countActiveScreenerFilters() {
     let c = 0;
@@ -3681,7 +4051,7 @@
   function getFilteredList() {
     let list = EVALUATED.filter(st => st.passMoney || cfg.nav === "fav");
 
-    if (cfg.nav === "hot") {
+    if (cfg.nav === "screener") {
       if (cfg.chip === "sa_high") list = list.filter(x => x.grade === "S" || x.grade === "A");
       else if (cfg.chip === "full_res") list = list.filter(x => (x.sectorQuad === "rising" || x.sectorQuad === "rotating") && x.momScore >= 70 && x.chipScore >= 65);
       else if (cfg.chip === "rising_mom") list = list.filter(x => x.sectorQuad === "rising" && x.momScore >= 65);
@@ -3703,7 +4073,7 @@
     const q = cfg.search.trim().toLowerCase();
     if (q) list = list.filter(x => `${x.id} ${x.name} ${x.sector} ${x.theme}`.toLowerCase().includes(q));
 
-    const sortKey = (cfg.nav === "hot" && cfg.chip === "mom_strong" && cfg.sort === "score") ? "momScore" : cfg.sort;
+    const sortKey = (cfg.nav === "screener" && cfg.chip === "mom_strong" && cfg.sort === "score") ? "momScore" : cfg.sort;
     list.sort((a, b) => {
       let va, vb, asc = false;
       if (sortKey === "score") { va = a.score; vb = b.score; }
@@ -3725,23 +4095,21 @@
 
   function renderChips() {
     const wrap = document.getElementById("filterChips");
-    if (cfg.nav !== "hot") { wrap.style.display = "none"; return; }
+    if (cfg.nav !== "screener") { wrap.style.display = "none"; return; }
     wrap.style.display = "flex";
     const pool = applyScreenerSubFilters(EVALUATED.filter(x => x.passMoney));
     const items = [
-      { id: "sa_high", label: "🏆 S/A高分", cnt: pool.filter(x => x.grade === "S" || x.grade === "A").length },
-      { id: "full_res", label: "👑 漲潮×動×籌共振", cnt: pool.filter(x => (x.sectorQuad === "rising" || x.sectorQuad === "rotating") && x.momScore >= 70 && x.chipScore >= 65).length },
-      { id: "rising_mom", label: "🔴 漲潮×強動能", cnt: pool.filter(x => x.sectorQuad === "rising" && x.momScore >= 65).length },
-      { id: "mom_chip", label: "💎 動能×籌碼雙強", cnt: pool.filter(x => x.momScore >= 70 && x.chipScore >= 70).length },
-      { id: "mom_strong", label: `⚡ 強勢動能 ≥${cfg.momMin}`, cnt: pool.filter(x => x.momentum.daily >= cfg.momMin || x.momScore >= 75).length },
-      { id: "mom_new", label: "🚀 動能新點火", cnt: pool.filter(x => x.buyD || x.momFresh).length },
-      { id: "buy_a", label: "🔥 開口點火", cnt: pool.filter(x => x.buyA).length },
-      { id: "buy_b", label: "🛡 順大回測", cnt: pool.filter(x => x.buyB).length },
-      { id: "buy_c", label: "💎 區間低接", cnt: pool.filter(x => x.buyC).length },
-      { id: "warrant_hot", label: "⚡ 權證大單", cnt: pool.filter(x => x.warrantHot).length },
-      { id: "margin_dec", label: "🧹 資減洗盤", cnt: pool.filter(x => x.marginClean).length },
-      { id: "both_buy", label: "🏛 土洋同買", cnt: pool.filter(x => x.bothBuy).length },
-      { id: "pool", label: "全部高量池", cnt: pool.length }
+      { id: "sa_high", label: "S/A高分", cnt: pool.filter(x => x.grade === "S" || x.grade === "A").length },
+      { id: "full_res", label: "漲潮共振", cnt: pool.filter(x => (x.sectorQuad === "rising" || x.sectorQuad === "rotating") && x.momScore >= 70 && x.chipScore >= 65).length },
+      { id: "mom_strong", label: "強勢動能", cnt: pool.filter(x => x.momentum.daily >= cfg.momMin || x.momScore >= 75).length },
+      { id: "mom_new", label: "動能點火", cnt: pool.filter(x => x.buyD || x.momFresh).length },
+      { id: "buy_a", label: "開口點火", cnt: pool.filter(x => x.buyA).length },
+      { id: "buy_b", label: "順大回測", cnt: pool.filter(x => x.buyB).length },
+      { id: "buy_c", label: "區間低接", cnt: pool.filter(x => x.buyC).length },
+      { id: "warrant_hot", label: "權證大單", cnt: pool.filter(x => x.warrantHot).length },
+      { id: "margin_dec", label: "資減洗盤", cnt: pool.filter(x => x.marginClean).length },
+      { id: "both_buy", label: "土洋同買", cnt: pool.filter(x => x.bothBuy).length },
+      { id: "pool", label: "全部", cnt: pool.length }
     ];
     wrap.innerHTML = items.map(it =>
       `<button class="chip-pill ${cfg.chip === it.id ? "active" : ""}" data-chip="${it.id}">${it.label} <span class="chip-cnt">${it.cnt}</span></button>`
@@ -3749,7 +4117,7 @@
   }
 
   // ==========================================================================
-  // 5A-0. Detailed Daily Digest & Heat×Bias Stance Engine (v5.2)
+  // 5A-0. Detailed Daily Digest & Heat×Bias Stance Engine (v5.2 + v5.3)
   // ==========================================================================
   function computeDailyStance(th) {
     const poolN = Math.max(1, EVALUATED.length);
@@ -3835,7 +4203,6 @@
     const prevMap = new Map();
     if (prevDt) (snaps[prevDt] || []).forEach(b => prevMap.set(b.name, b));
 
-    // Group EVALUATED stocks by theme and compute 3d/5d returns
     const membersByTheme = new Map();
     EVALUATED.forEach(s => {
       const th = s.theme || "其他熱門族群";
@@ -3909,7 +4276,6 @@
       const lowPool = mems.filter(m => m.bias == null || m.bias <= 9.0);
       const topLowNames = (lowPool.length ? lowPool : mems).slice().sort((a, c) => (c.mom - a.mom) || (c.valYi - a.valYi)).slice(0, 3).map(m => m.name);
 
-      // A) Overheated / Multi-day surged themes (warn do not chase)
       const isHotActive = (avgBias >= 4.5) || (avgRet5d >= 7.0) || (avgMom >= 4.0);
       const condMultiDay = (surgeDays >= 3 && (avgBias >= 4.5 || avgRet5d >= 6.0));
       const condHighBias = (avgBias >= 6.5 && (avgMom >= 3.2 || avgRet5d >= 6.0));
@@ -3926,7 +4292,6 @@
         return;
       }
 
-      // B) Fresh inflow themes (healthy bias, newly turning into rising / fresh inst buy)
       if (avgBias >= -3.5 && avgBias <= 6.2 && avgRet5d < 8.5) {
         const newInstRising = (iq === "rising" && prevIq !== "rising" && i1d > 0);
         const newVolRising = (vq === "rising" && prevVq !== "rising" && v1d > 0 && vy > 0);
@@ -3962,17 +4327,14 @@
   function getDigestSummary() {
     const srv = RAW_META && RAW_META.dailyDigest;
     const th = computeMarketThermometer();
-    // Always compute live Heat×Bias stance so it reflects current thermometer & any live quotes!
     const stance = computeDailyStance(th);
 
-    // Live positive-momentum breakouts (fix: exclude negative daily change or >18% stretched stocks)
     const liveHotMom = EVALUATED
       .filter(s => s.passMoney && s.momentum.daily >= cfg.momMin && s.chgPct > 0.5 && (s.dBias == null || s.dBias <= 18.0))
       .sort((a, b) => ((b.strongStreak === 1 ? 1 : 0) - (a.strongStreak === 1 ? 1 : 0)) || ((b.chgPct >= 2 ? 1 : 0) - (a.chgPct >= 2 ? 1 : 0)) || (b.valYi - a.valYi))
       .slice(0, 4)
       .map(s => ({ id: s.id, name: s.name, chgPct: s.chgPct, bias: s.dBias || 0, isNew: s.strongStreak === 1 }));
 
-    // Live low-bias蓄勢 picks (0% <= bias <= 8%, positive inst or momentum)
     const liveLowBias = EVALUATED
       .filter(s => s.passMoney && s.dBias != null && s.dBias >= 0 && s.dBias <= 8.0 && s.chgPct >= -0.5 && (s.inst5dYi > 0 || s.momentum.daily >= 3.0))
       .sort((a, b) => ((b.inst5dYi > 0 ? 1 : 0) - (a.inst5dYi > 0 ? 1 : 0)) || (b.score - a.score) || (b.valYi - a.valYi))
@@ -3995,7 +4357,7 @@
     const dateLabel = isServer ? (srv.dateLabel || mDate) : (mDate ? mDate.slice(5).replace("-", "/") : "最新");
     const foreignYi = isServer ? (Number(srv.foreignYi) || 0) : 0;
     const trustYi = isServer ? (Number(srv.trustYi) || 0) : 0;
-    const lineForeign = isServer ? srv.lineForeign : `資料日期 ${mDate || "最新"}（待跑 Actions 補大盤外資金額）`;
+    const lineForeign = isServer ? srv.lineForeign : `資料日期 ${mDate || "最新"}`;
     const lineStreak = isServer ? srv.lineStreak : `站月線 ${th.above20Pct}% · 週中軌 ${th.aboveWPct}%`;
     const topBuyThemes = (isServer && srv.topBuyThemes && srv.topBuyThemes.length) ? srv.topBuyThemes : fbBuyThemes;
     const topSellThemes = (isServer && srv.topSellThemes && srv.topSellThemes.length) ? srv.topSellThemes : fbSellThemes;
@@ -4044,120 +4406,6 @@
     };
   }
 
-  function renderDailyDigestCard() {
-    if (!EVALUATED.length) return "";
-    const dg = getDigestSummary();
-    const stc = dg.stance;
-    const th = dg.th;
-    const fCls = dg.isServer ? (dg.foreignYi >= 0 ? "c-up" : "c-down") : "";
-    const tb20Txt = th.taiexBias20 != null ? `${th.taiexBias20 >= 0 ? "+" : ""}${th.taiexBias20}%` : "-";
-    const vixTxt = th.hasVix ? `${th.vix} (${th.vixTermRatio != null ? th.vixTermRatio : "-"})` : "-";
-
-    return `
-      <section class="digest-card tone-${stc.tone}">
-        <div class="digest-head" id="btnToggleDigest">
-          <div class="digest-title">
-            <span>📰</span>
-            <span>每日重點早報</span>
-            <span class="pill-tag t-gold">${dg.dateLabel}</span>
-            ${!cfg.digestOpen ? `<span class="pill-tag ${stc.tagCls}">${stc.short}</span>` : ""}
-          </div>
-          <div style="display:flex;align-items:center;gap:6px;">
-            <button class="smb-btn" id="btnCopyDigest" style="padding:2px 8px;">📋 複製早報</button>
-            <span style="font-size:11px;color:var(--text-muted);">${cfg.digestOpen ? "▲ 收合" : "▼ 展開"}</span>
-          </div>
-        </div>
-        ${cfg.digestOpen ? `
-          <div class="digest-lines">
-            <div class="digest-stance-box">
-              <div class="digest-stance-top">
-                <span class="digest-stance-badge ${stc.tagCls}">${stc.badge}</span>
-                <span class="digest-pos-pill">建議水位 ${stc.posRange}</span>
-              </div>
-              <div class="digest-metrics-row">
-                <div class="digest-mcell">市場熱度<strong style="color:${th.color};">${th.temp}° ${th.zoneLabel}</strong></div>
-                <div class="digest-mcell">大盤／池均乖離<strong class="${th.avgBias >= 3 ? "c-up" : (th.avgBias <= -2 ? "c-down" : "")}">${tb20Txt} ／ ${th.avgBias >= 0 ? "+" : ""}${th.avgBias}%</strong></div>
-                <div class="digest-mcell">月／週線廣度<strong>${th.above20Pct}% ／ 週${th.aboveWPct}%</strong></div>
-                <div class="digest-mcell">過熱(≥15%)／VIX<strong><span class="c-up">${th.extremeHot.length}檔</span> ／ ${vixTxt}</strong></div>
-              </div>
-              <div style="font-size:11.5px;color:var(--text-sub);margin-top:2px;"><strong>🔎 熱度×乖離診斷：</strong>${stc.summary}</div>
-              <div class="digest-tactics"><strong>🎯 今日操作建議：</strong>${stc.tactics}</div>
-            </div>
-
-            <div class="digest-sec-block">
-              <div class="digest-kv">
-                <strong class="${fCls}" style="font-size:13px;">${dg.lineForeign}</strong>
-                <span style="font-size:11.5px;color:var(--text-sub);">${dg.lineStreak}</span>
-              </div>
-              <div class="digest-kv">
-                <strong style="color:var(--gold);">${dg.lineTheme}</strong>
-                ${dg.topBuyThemes.length && dg.topBuyThemes[0].top && dg.topBuyThemes[0].top.length ? `<span style="font-size:11px;color:var(--text-muted);">(${dg.topBuyThemes[0].top.slice(0, 3).join("、")})</span>` : ""}
-              </div>
-            </div>
-
-            ${(dg.overheatedThemes.length || dg.freshInflowThemes.length) ? `
-              <div class="digest-rot-grid">
-                <div class="digest-rot-box warn">
-                  <div style="font-size:11.5px;font-weight:800;color:var(--up-text);">🚫 已連噴多日・防追高族群（動能高勿追價）</div>
-                  ${dg.overheatedThemes.length ? dg.overheatedThemes.map(t => `
-                    <div class="digest-rot-item" data-apply-theme="${t.name}" title="點擊篩選此族群成分股">
-                      <div class="digest-rot-top">
-                        <strong style="font-size:12px;color:var(--text-strong);">${t.name}</strong>
-                        <span class="pill-tag t-warn" style="font-size:10px;">${t.reason} · 均乖${t.avgBias >= 0 ? "+" : ""}${t.avgBias}%</span>
-                      </div>
-                      <div class="digest-rot-sub">5日 ${t.ret5d >= 0 ? "+" : ""}${t.ret5d}% ｜ 均動能 ${t.avgMom} ｜ ${(t.top || []).join("、")}</div>
-                    </div>
-                  `).join("") : `<div style="font-size:11px;color:var(--text-muted);padding:3px 2px;">目前無明顯連噴過熱族群，盤面結構健康。</div>`}
-                </div>
-                <div class="digest-rot-box fresh">
-                  <div style="font-size:11.5px;font-weight:800;color:var(--down-text);">🌱 新資金流入・可留意族群（乖離健康）</div>
-                  ${dg.freshInflowThemes.length ? dg.freshInflowThemes.map(t => `
-                    <div class="digest-rot-item" data-apply-theme="${t.name}" title="點擊篩選此族群成分股">
-                      <div class="digest-rot-top">
-                        <strong style="font-size:12px;color:var(--text-strong);">${t.name}</strong>
-                        <span class="pill-tag t-green" style="font-size:10px;">${t.tag} · 均乖${t.avgBias >= 0 ? "+" : ""}${t.avgBias}%</span>
-                      </div>
-                      <div class="digest-rot-sub">法人 ${t.i1d >= 0 ? "+" : ""}${t.i1d}億 ｜ 5日 ${t.ret5d >= 0 ? "+" : ""}${t.ret5d}% ｜ ${(t.top || []).join("、")}</div>
-                    </div>
-                  `).join("") : `<div style="font-size:11px;color:var(--text-muted);padding:3px 2px;">暫無剛轉入漲潮之低乖離新族群，待盤中觀察。</div>`}
-                </div>
-              </div>
-            ` : ""}
-
-            ${(dg.lowBiasFocus.length || dg.hotMomentum.length || dg.highBiasWarn.length || dg.branchCoBuy.length) ? `
-              <div class="digest-sec-block">
-                ${dg.lowBiasFocus.length ? `
-                  <div class="digest-grp-lbl">🎯 低乖離蓄勢（站月線 0～8%・不追高首選）：</div>
-                  <div class="digest-chip-row">
-                    ${dg.lowBiasFocus.slice(0, 4).map(x => `<button class="chip-pill" data-open="${x.id}" style="padding:3px 8px;font-size:11px;">${x.name} <span class="chip-cnt c-up">乖+${Number(x.bias).toFixed(1)}%</span></button>`).join("")}
-                  </div>
-                ` : ""}
-                ${dg.hotMomentum.length ? `
-                  <div class="digest-grp-lbl">🚀 動能點火強攻（收紅且未過熱）：</div>
-                  <div class="digest-chip-row">
-                    ${dg.hotMomentum.slice(0, 4).map(m => `<button class="chip-pill" data-open="${m.id}" style="padding:3px 8px;font-size:11px;">${m.isNew ? "✨" : "⚡"}${m.name} <span class="chip-cnt c-up">+${Number(m.chgPct).toFixed(1)}%</span></button>`).join("")}
-                  </div>
-                ` : ""}
-                ${dg.highBiasWarn.length ? `
-                  <div class="digest-grp-lbl">🔥 正乖離 ≥15% 過熱警戒（禁追高・守 8MA）：</div>
-                  <div class="digest-chip-row">
-                    ${dg.highBiasWarn.slice(0, 4).map(x => `<button class="chip-pill" data-open="${x.id}" style="padding:3px 8px;font-size:11px;">${x.name} <span class="chip-cnt c-up">乖+${Number(x.bias).toFixed(1)}%</span></button>`).join("")}
-                  </div>
-                ` : ""}
-                ${dg.branchCoBuy.length ? `
-                  <div class="digest-grp-lbl">🏦 關鍵分點同步集火（≥2 家買超）：</div>
-                  <div class="digest-chip-row">
-                    ${dg.branchCoBuy.slice(0, 4).map(c => `<button class="chip-pill" data-open-kb="${c.id}" data-open-kb-name="${c.name}" style="padding:3px 8px;font-size:11px;">${c.name} <span class="chip-cnt c-up">${c.cnt}家</span></button>`).join("")}
-                  </div>
-                ` : ""}
-              </div>
-            ` : ""}
-          </div>
-        ` : ""}
-      </section>
-    `;
-  }
-
   // ==========================================================================
   // 5A. Market Overheat / Fear Thermometer Engine (v4.6)
   // ==========================================================================
@@ -4168,20 +4416,19 @@
 
     if (!n) {
       return {
-        temp: 50, zoneKey: "neutral", zoneLabel: "等待資料", icon: "🌡️", color: "var(--gold)",
+        temp: 50, zoneKey: "neutral", zoneLabel: "等待資料", icon: "🌡️", color: "var(--gold)", badgeCls: "t-gold",
         advice: "載入個股資料後將自動計算市場過熱與恐慌溫度。",
         above20Pct: 0, aboveWPct: 0, avgBias: 0,
         extremeHot: [], extremeCold: [],
         hotCount: 0, coldCount: 0,
-        vix: null, vixChg: null, vix3m: null, vixTermRatio: null, vixInverted: false,
-        taiex: null, taiexChgPct: null, taiexBias20: null,
+        vix: null, vixChg: null, vix3m: null, vixTermRatio: null, vixInverted: false, hasVix: false,
+        taiex: null, taiexChg: null, taiexChgPct: null, taiexBias20: null,
         marginChgYi: 0, marginIsOfficial: false,
         sunStreak: 0, rainStreak: 0,
         alerts: [], dims: []
       };
     }
 
-    // 1) Market Breadth (30%): % above 20MA (Daily mid) & Weekly mid
     let validD = 0, aboveD = 0, validW = 0, aboveW = 0;
     let biasSum = 0, biasN = 0;
     const hotBias = [], coldBias = [], extremeHot = [], extremeCold = [];
@@ -4211,13 +4458,11 @@
     const aboveWPct = validW ? +((aboveW / validW) * 100).toFixed(1) : above20Pct;
     const breadthTemp = Math.round(clamp(above20Pct * 0.65 + aboveWPct * 0.35, 0, 100));
 
-    // 2) Stock Bias Heat (30%): average 20MA bias + hot/cold tail imbalance
     const avgBias = biasN ? +(biasSum / biasN).toFixed(2) : 0;
     const hotPct = (hotBias.length / Math.max(1, biasN)) * 100;
     const coldPct = (coldBias.length / Math.max(1, biasN)) * 100;
     const biasTemp = Math.round(clamp(50 + avgBias * 5.2 + (hotPct - coldPct) * 1.1, 0, 100));
 
-    // 3) Volatility / VIX & Term Structure (25% when available in v5 data.json)
     const macro = (RAW_META && RAW_META.marketMacro) || {};
     const vix = macro.vix != null ? Number(macro.vix) : null;
     const vixChg = macro.vixChg != null ? Number(macro.vixChg) : null;
@@ -4236,7 +4481,6 @@
       vixTemp = Math.round(clamp(vixTemp, 0, 100));
     }
 
-    // 4) Momentum Breadth + Margin Leverage + Weather Streak (15%)
     const weather = (RAW_META && RAW_META.marketWeather) || [];
     let sunStreak = 0, rainStreak = 0;
     for (let i = 0; i < weather.length; i++) {
@@ -4252,13 +4496,11 @@
     const marginAdj = clamp((marginChgYi / 25) * 10, -15, 15);
     const levTemp = Math.round(clamp(50 + momNetPct * 1.4 + (sunStreak - rainStreak) * 3.5 + marginAdj, 0, 100));
 
-    // Composite 0–100 Temperature
     const rawTemp = hasVix
       ? (breadthTemp * 0.30 + biasTemp * 0.30 + vixTemp * 0.25 + levTemp * 0.15)
       : (breadthTemp * 0.38 + biasTemp * 0.38 + levTemp * 0.24);
     const temp = Math.round(clamp(rawTemp, 0, 100));
 
-    // Zone & Actionable Guidance
     let zoneKey = "neutral", zoneLabel = "健康中性", icon = "🌤️", color = "var(--gold)", badgeCls = "t-gold";
     let advice = "市場溫度適中、類股健康輪動，依「漲潮板塊 × 布林買點 × 籌碼共振」正常布局。";
     if (temp >= 80) {
@@ -4297,7 +4539,7 @@
       extremeHot, extremeCold,
       hotCount: hotBias.length, coldCount: coldBias.length,
       vix, vixChg, vix3m, vixTermRatio, vixInverted, hasVix,
-      taiex: macro.taiex, taiexChgPct: macro.taiexChgPct, taiexBias20: macro.taiexBias20,
+      taiex: macro.taiex, taiexChg: macro.taiexChg, taiexChgPct: macro.taiexChgPct, taiexBias20: macro.taiexBias20,
       marginChgYi, marginIsOfficial, twseMarginBalYi: macro.twseMarginBalYi,
       sunStreak, rainStreak, alerts, dims
     };
@@ -4309,13 +4551,13 @@
     const isExp = forceExpanded || cfg.thermoExpanded;
     const vixTxt = th.hasVix
       ? `${th.vix}${th.vixTermRatio != null ? ` (${th.vixTermRatio}${th.vixInverted ? "逆" : ""})` : ""}`
-      : "待跑v4.6補抓";
+      : "待補抓";
     const marginLbl = th.marginIsOfficial ? "大盤融資增減" : "高量池融資估";
     const marginTxt = `${th.marginChgYi >= 0 ? "+" : ""}${th.marginChgYi.toFixed(1)}億`;
     const taiexTxt = th.taiex ? `加權 ${Math.round(th.taiex).toLocaleString()} (${th.taiexBias20 >= 0 ? "+" : ""}${th.taiexBias20}%)` : "";
 
     return `
-      <section class="thermo-card zone-${th.zoneKey}">
+      <section class="thermo-card zone-${th.zoneKey}" style="margin:0;">
         <div class="thermo-head" ${forceExpanded ? "" : 'id="btnToggleThermo"'}>
           <div class="thermo-left">
             <span style="font-size:16px;">🌡️</span>
@@ -4329,262 +4571,103 @@
             ${forceExpanded ? "" : `<span style="font-size:11px;color:var(--text-muted);">${isExp ? "▲ 收合" : "▼ 詳情"}</span>`}
           </div>
         </div>
-
         <div class="thermo-bar-wrap">
-          <div class="thermo-bar">
-            <div class="thermo-needle" style="left:${th.temp}%;"></div>
-          </div>
-          <div class="thermo-ticks">
-            <span>0° 恐慌</span>
-            <span>25° 偏冷</span>
-            <span>50° 中性</span>
-            <span>75° 偏熱</span>
-            <span>100° 過熱</span>
-          </div>
+          <div class="thermo-bar"><div class="thermo-needle" style="left:${th.temp}%;"></div></div>
+          <div class="thermo-ticks"><span>0° 恐慌</span><span>25° 偏冷</span><span>50° 中性</span><span>75° 偏熱</span><span>100° 過熱</span></div>
         </div>
-
         <div class="thermo-pills">
-          <div class="thermo-pill">
-            <span class="thermo-pill-l">站上 20MA 廣度</span>
-            <span class="thermo-pill-v" style="color:${th.above20Pct >= 75 ? "var(--up-text)" : (th.above20Pct <= 25 ? "var(--down-text)" : "var(--text-strong)")};">${th.above20Pct}% <span style="font-size:10px;color:var(--text-muted);">(週${th.aboveWPct}%)</span></span>
-          </div>
-          <div class="thermo-pill">
-            <span class="thermo-pill-l">高乖離 (≥±15%)</span>
-            <span class="thermo-pill-v">
-              <span class="c-up">+${th.extremeHot.length}</span> / <span class="c-down">-${th.extremeCold.length}</span>
-              <span style="font-size:10px;color:var(--text-muted);">均${th.avgBias >= 0 ? "+" : ""}${th.avgBias}%</span>
-            </span>
-          </div>
-          <div class="thermo-pill">
-            <span class="thermo-pill-l">美股 VIX / 期限比</span>
-            <span class="thermo-pill-v" style="color:${th.vixInverted ? "var(--up-text)" : (th.hasVix && th.vix < 13 ? "var(--orange)" : "var(--text-strong)")};">${vixTxt}</span>
-          </div>
-          <div class="thermo-pill">
-            <span class="thermo-pill-l">${marginLbl}</span>
-            <span class="thermo-pill-v ${th.marginChgYi >= 0 ? "c-up" : "c-down"}">${marginTxt} ${th.sunStreak >= 3 ? `<span style="font-size:10px;color:var(--gold);">☀${th.sunStreak}日</span>` : (th.rainStreak >= 3 ? `<span style="font-size:10px;color:var(--cyan);">🌧${th.rainStreak}日</span>` : "")}</span>
-          </div>
+          <div class="thermo-pill"><span class="thermo-pill-l">站上 20MA 廣度</span><span class="thermo-pill-v">${th.above20Pct}% <span style="font-size:10px;color:var(--text-muted);">(週${th.aboveWPct}%)</span></span></div>
+          <div class="thermo-pill"><span class="thermo-pill-l">高乖離 (≥±15%)</span><span class="thermo-pill-v"><span class="c-up">+${th.extremeHot.length}</span> / <span class="c-down">-${th.extremeCold.length}</span></span></div>
+          <div class="thermo-pill"><span class="thermo-pill-l">美股 VIX / 期限比</span><span class="thermo-pill-v">${vixTxt}</span></div>
+          <div class="thermo-pill"><span class="thermo-pill-l">${marginLbl}</span><span class="thermo-pill-v ${th.marginChgYi >= 0 ? "c-up" : "c-down"}">${marginTxt}</span></div>
         </div>
-
         ${isExp ? `
           <div class="thermo-detail">
             <div class="thermo-advice"><strong>💡 操作節奏建議：</strong>${th.advice}</div>
             <div class="thermo-sub-grid">
               ${th.dims.map(d => `
                 <div class="sb-item">
-                  <div class="sb-head">
-                    <span style="color:var(--text);font-weight:700;">${d.label}</span>
-                    <strong style="font-family:ui-monospace,monospace;color:${d.color};">${d.val}° <span style="font-size:9.5px;color:var(--text-muted);">(${d.wt})</span></strong>
-                  </div>
+                  <div class="sb-head"><span style="color:var(--text);font-weight:700;">${d.label}</span><strong style="font-family:ui-monospace,monospace;color:${d.color};">${d.val}°</strong></div>
                   <div class="sb-track"><div class="sb-fill" style="width:${d.val}%;background:${d.color};"></div></div>
                   <div class="sb-note" title="${d.note}">${d.note}</div>
                 </div>
               `).join("")}
             </div>
-            ${th.extremeHot.length ? `
-              <div>
-                <div style="font-size:11px;color:var(--up-text);font-weight:700;margin-bottom:5px;">🔥 日線正乖離 ≥ 15% 警戒名單（防追高，共 ${th.extremeHot.length} 檔，點股看圖）：</div>
-                <div class="thermo-bias-list">
-                  ${th.extremeHot.slice(0, 12).map(s => `<button class="chip-pill" data-open="${s.id}" style="padding:3.5px 8px;font-size:11px;">${s.name} <span class="chip-cnt c-up">+${s.dBias}%</span></button>`).join("")}
-                </div>
-              </div>
-            ` : ""}
-            ${th.extremeCold.length ? `
-              <div>
-                <div style="font-size:11px;color:var(--down-text);font-weight:700;margin-bottom:5px;">🥶 日線負乖離 ≤ -15% 超跌名單（等止跌，共 ${th.extremeCold.length} 檔）：</div>
-                <div class="thermo-bias-list">
-                  ${th.extremeCold.slice(0, 12).map(s => `<button class="chip-pill" data-open="${s.id}" style="padding:3.5px 8px;font-size:11px;">${s.name} <span class="chip-cnt c-down">${s.dBias}%</span></button>`).join("")}
-                </div>
-              </div>
-            ` : ""}
           </div>
         ` : ""}
       </section>
     `;
   }
 
-  function renderScreenerPanel() {
-    if (!ALL_STOCKS.length) return "";
-    const activeCnt = countActiveScreenerFilters();
-    const themeBubbleMap = getLatestThemeBubbleMap();
-    const pool = EVALUATED.filter(x => x.passMoney);
-
-    // Count stocks per theme and sort by sectorScore desc
-    const themeMap = new Map();
-    pool.forEach(s => {
-      if (!themeMap.has(s.theme)) {
-        const b = themeBubbleMap.get(s.theme);
-        const q = b ? getBubbleMetrics(b).q : s.sectorQuad;
-        themeMap.set(s.theme, { name: s.theme, cnt: 0, quad: q, score: s.sectorScore });
-      }
-      themeMap.get(s.theme).cnt++;
-    });
-    const themeList = Array.from(themeMap.values()).sort((a, b) => (b.score - a.score) || (b.cnt - a.cnt));
-
-    const quads = [
-      { id: "all", label: "全部" },
-      { id: "inflow", label: "🔴+🟡 資金流入" },
-      { id: "rising", label: "🔴 漲潮" },
-      { id: "rotating", label: "🟡 輪動" },
-      { id: "watching", label: "⚪ 觀望" },
-      { id: "ebbing", label: "🟢 退潮" }
-    ];
-    const scoreSteps = [0, 60, 70, 80];
-
-    return `
-      <section class="screener-panel">
-        <div class="scr-head" id="btnToggleScreener">
-          <div class="scr-title">
-            <span>🎯 複合選股濾網（泡泡球族群 × 動能評分 × 籌碼評分）</span>
-            ${activeCnt > 0 ? `<span class="pill-tag t-gold">啟用 ${activeCnt} 項</span>` : ""}
-          </div>
-          <div style="display:flex;align-items:center;gap:6px;">
-            ${activeCnt > 0 ? `<button class="smb-btn" id="btnResetScreener" style="padding:2px 7px;">清除</button>` : ""}
-            <span style="font-size:11px;color:var(--text-muted);">${cfg.fltPanelOpen ? "▲ 收合" : "▼ 展開"}</span>
-          </div>
-        </div>
-        <div class="scr-body ${cfg.fltPanelOpen ? "" : "collapsed"}">
-          <div class="scr-row">
-            <span class="scr-lbl">🫧 泡泡象限</span>
-            ${quads.map(q => `<button class="scr-pill ${cfg.fltQuad === q.id ? "active" : ""}" data-flt-quad="${q.id}">${q.label}</button>`).join("")}
-          </div>
-          <div class="scr-row">
-            <span class="scr-lbl">🫧 泡泡族群</span>
-            <select class="scr-select" id="selFltTheme">
-              <option value="all">全部泡泡球主題族群（${themeList.length} 類）</option>
-              ${themeList.map(t => {
-                const qm = quadMeta(t.quad);
-                return `<option value="${t.name}" ${cfg.fltTheme === t.name ? "selected" : ""}>${qm.dot} ${t.name}（${qm.label} · ${t.cnt}檔）</option>`;
-              }).join("")}
-            </select>
-            <button class="smb-btn" id="btnJumpSectorTab">看泡泡圖 →</button>
-          </div>
-          <div class="scr-row">
-            <span class="scr-lbl">🚀 動能評分</span>
-            ${scoreSteps.map(v => `<button class="scr-pill ${cfg.fltMinMomScore === v ? "active-orange" : ""}" data-flt-mom="${v}">${v === 0 ? "不限" : `≥ ${v}分`}</button>`).join("")}
-          </div>
-          <div class="scr-row">
-            <span class="scr-lbl">🏛 籌碼評分</span>
-            ${scoreSteps.map(v => `<button class="scr-pill ${cfg.fltMinChipScore === v ? "active-green" : ""}" data-flt-chip="${v}">${v === 0 ? "不限" : `≥ ${v}分`}</button>`).join("")}
-          </div>
-        </div>
-      </section>
-    `;
-  }
-
-  function getStrongMomBoxList() {
-    const q = cfg.search.trim().toLowerCase();
-    let pool = applyScreenerSubFilters(EVALUATED.filter(x => x.passMoney && (x.momentum.daily >= cfg.momMin || x.momScore >= 75)));
-    if (q) pool = pool.filter(x => `${x.id} ${x.name} ${x.sector} ${x.theme}`.toLowerCase().includes(q));
-
-    if (cfg.momBoxTab === "dual") {
-      pool = pool.filter(x => x.momentum.weekly >= 4.0);
-    } else if (cfg.momBoxTab === "fresh") {
-      pool = pool.filter(x => x.strongStreak === 1 || x.momentum.dailyDelta >= cfg.momDeltaMin);
-    } else if (cfg.momBoxTab === "sa") {
-      pool = pool.filter(x => x.chipScore >= 70 && x.momScore >= 70);
+  // --- Clean Stock List Renderer (Matches Reference Screenshots 1 & 2) ---
+  function renderCleanStockListHtml(list, options = {}) {
+    const showRank = options.showRank !== false;
+    const emptyMsg = options.emptyMsg || "目前篩選條件下無符合個股";
+    if (!list.length) {
+      return `<div class="empty-state">${emptyMsg}</div>`;
     }
 
-    pool.sort((a, b) => (b.momScore - a.momScore) || (b.momentum.daily - a.momentum.daily));
-    return pool;
-  }
+    if (cfg.listStyle === "card" && !options.forceList) {
+      return renderCardsHtml(list);
+    }
 
-  function renderStrongMomentumBox() {
-    if (!ALL_STOCKS.length) return "";
-    const baseStrong = applyScreenerSubFilters(EVALUATED.filter(x => x.passMoney && (x.momentum.daily >= cfg.momMin || x.momScore >= 75)));
-    const dualCnt = baseStrong.filter(x => x.momentum.weekly >= 4.0).length;
-    const freshCnt = baseStrong.filter(x => x.strongStreak === 1 || x.momentum.dailyDelta >= cfg.momDeltaMin).length;
-    const saCnt = baseStrong.filter(x => x.chipScore >= 70 && x.momScore >= 70).length;
+    return `<div class="st-list-card">` + list.map((st, idx) => {
+      const rank = idx + 1;
+      const rkCls = rank === 1 ? "rk-1" : (rank === 2 ? "rk-2" : (rank === 3 ? "rk-3" : ""));
+      const isUp = st.chgPct > 0;
+      const isDn = st.chgPct < 0;
+      const pxCls = isUp ? "c-up" : (isDn ? "c-down" : "c-flat");
+      const accentCol = isUp ? "var(--up)" : (isDn ? "var(--down)" : "var(--text-muted)");
+      const chgDiff = st.price - st.prevClose;
+      const chgDiffStr = `${chgDiff >= 0 ? "+" : ""}${chgDiff.toFixed(st.price >= 100 ? 1 : 2)}`;
+      const chgPctStr = `${st.chgPct >= 0 ? "+" : ""}${st.chgPct.toFixed(2)}%`;
+      const pxStr = st.price.toFixed(st.price >= 1000 ? 0 : (st.price >= 100 ? 1 : 2));
+      const isSurge = st.chgPct >= 6.5;
 
-    const list = getStrongMomBoxList();
-    const limit = cfg.momBoxExpanded ? list.length : 8;
-    const shown = list.slice(0, limit);
+      const metaRight = options.metaMode === "bias"
+        ? `日乖離 ${st.dBias != null ? (st.dBias >= 0 ? "+" : "") + st.dBias.toFixed(1) + "%" : "-"}`
+        : (options.metaMode === "mom"
+          ? `日動能 ${st.momentum.daily.toFixed(1)} · ${st.buyTag}`
+          : `綜合 ${st.score} · 動${st.momScore} 籌${st.chipScore}`);
 
-    const tabs = [
-      { id: "all", label: `全部強動能 (${baseStrong.length})` },
-      { id: "dual", label: `🔥 日+週雙強 (${dualCnt})` },
-      { id: "fresh", label: `✨ 首日新轉強 (${freshCnt})` },
-      { id: "sa", label: `👑 動能×籌碼≥70 (${saCnt})` }
-    ];
-
-    return `
-      <section class="strong-mom-box">
-        <div class="smb-head">
-          <div class="smb-title">
-            <span>⚡ 強勢動能專區</span>
-            <span class="pill-tag t-orange">動能分 ≥ 75 或日動 ≥ ${cfg.momMin} · 共 ${list.length} 檔</span>
+      return `
+        <div class="st-row-item" data-id="${st.id}">
+          <div class="st-row-left">
+            ${showRank ? `<span class="rk-badge ${rkCls}">${rank}</span>` : ""}
+            <span class="st-accent-bar" style="background:${accentCol};"></span>
+            <div class="st-row-info">
+              <div class="st-row-name-line">
+                <span class="st-row-name">${st.name}</span>
+                <span class="score-pill sc-${st.grade}" style="font-size:9.5px;padding:1px 5px;">${st.grade}${st.score}</span>
+              </div>
+              <div class="st-row-sub">
+                <span>${st.id}</span>
+                <span>${quadMeta(st.sectorQuad).dot}${st.theme.split("/")[0]}</span>
+              </div>
+            </div>
+            <div class="st-row-spark">${buildMiniSvg(st)}</div>
           </div>
-          <div class="smb-actions">
-            <button class="smb-btn" id="btnCopyStrongMom">📋 複製代號</button>
-            ${list.length > 8 ? `<button class="smb-btn" id="btnToggleMomBox">${cfg.momBoxExpanded ? "收合" : `展開全部 (${list.length})`}</button>` : ""}
-            <button class="smb-btn" id="btnGoMomentumTab">完整動能榜 →</button>
+
+          <div class="st-row-right">
+            ${isSurge
+              ? `<span class="st-row-px-pill">${pxStr}</span>`
+              : `<div class="st-row-px ${pxCls}">${pxStr}</div>`}
+            <div class="st-row-chg ${pxCls}">${chgDiffStr} <span style="opacity:0.45;">|</span> ${chgPctStr}</div>
+            <div class="st-row-meta">${metaRight}</div>
           </div>
         </div>
-        <div class="smb-tabs">
-          ${tabs.map(t => `<button class="smb-tab ${cfg.momBoxTab === t.id ? "active" : ""}" data-smb-tab="${t.id}">${t.label}</button>`).join("")}
-        </div>
-        ${shown.length ? `
-          <div class="smb-grid">
-            ${shown.map(st => {
-              const pxCls = st.chgPct > 0 ? "c-up" : (st.chgPct < 0 ? "c-down" : "c-flat");
-              const qm = quadMeta(st.sectorQuad);
-              const streakTag = st.strongStreak === 1
-                ? `<span class="badge-new" style="width:20px;height:18px;font-size:10px;">新</span>`
-                : (st.strongStreak > 1 ? `<span class="badge-day" style="width:auto;height:18px;padding:0 5px;font-size:10px;">${st.strongStreak}天</span>` : `<span style="font-size:10px;">${qm.dot}</span>`);
-              return `
-                <div class="smb-item" data-id="${st.id}">
-                  <div class="smb-item-top">
-                    <div style="display:flex;align-items:center;gap:4px;min-width:0;">
-                      ${streakTag}
-                      <span class="smb-item-name">${st.name}</span>
-                      <span style="font-size:10px;color:var(--text-muted);">${st.id}</span>
-                    </div>
-                    <span class="score-pill sc-${st.grade}" style="font-size:10px;padding:1px 5px;">${st.grade}${st.score}</span>
-                  </div>
-                  <div class="smb-item-mid">
-                    <span class="${pxCls}" style="font-size:14px;font-weight:800;">${st.price.toFixed(st.price >= 1000 ? 0 : 1)}</span>
-                    <span class="${pxCls}" style="font-size:11px;font-weight:700;">${st.chgPct >= 0 ? "+" : ""}${st.chgPct.toFixed(2)}%</span>
-                  </div>
-                  <div class="smb-item-bot">
-                    <span style="color:#fdba74;font-weight:700;">動${st.momScore} (${st.momentum.daily.toFixed(1)})</span>
-                    <span style="color:${st.chipScore >= 70 ? "#34d399" : (st.chipScore < 50 ? "#f87171" : "#9ca3af")};font-weight:700;">籌${st.chipScore} ${qm.dot}</span>
-                  </div>
-                </div>
-              `;
-            }).join("")}
-          </div>
-        ` : `<div class="smb-empty">此篩選條件目前無符合強勢動能標的</div>`}
-      </section>
-    `;
+      `;
+    }).join("") + `</div>`;
   }
 
   function renderCardsHtml(list) {
     if (!list.length) {
-      const hint = ALL_STOCKS.length === 0
-        ? "等待載入真實台股資料（data.json）"
-        : (cfg.nav === "fav"
-          ? "尚未加入自選股，點卡片右上角「♡」即可收藏"
-          : "目前條件下 0 檔，可切至「全部高量池」或進「動能」頁籤瀏覽");
-      return `<div class="card-grid"><div class="empty-state">${hint}</div></div>`;
+      return `<div class="card-grid"><div class="empty-state">目前條件下無符合個股</div></div>`;
     }
-
     return `<div class="card-grid">` + list.map(st => {
       const isFav = FAVORITES.has(st.id);
       const pxCls = st.chgPct > 0 ? "c-up" : (st.chgPct < 0 ? "c-down" : "c-flat");
       const chgTxt = `${st.chgPct > 0 ? "+" : ""}${st.chgPct.toFixed(2)}%`;
-
-      let rightTag = `<span class="pill-tag t-muted">${st.valYi.toFixed(0)}億</span>`;
-      if (st.strongStreak === 1 && st.momentum.daily >= cfg.momMin) {
-        rightTag = `<span class="pill-tag t-gold">新 動${st.momentum.daily}</span>`;
-      } else if (st.momentum.daily >= cfg.momMin) {
-        rightTag = `<span class="pill-tag t-orange">動能${st.momentum.daily}</span>`;
-      } else if (st.hedge1dLots >= 30) {
-        rightTag = `<span class="pill-tag t-gold">避險+${st.hedge1dLots}</span>`;
-      } else if (st.bothBuy) {
-        rightTag = `<span class="pill-tag t-red">土洋買</span>`;
-      } else if (st.marginClean && st.margin.chg < 0) {
-        rightTag = `<span class="pill-tag t-green">資${st.margin.chg}</span>`;
-      }
-
       const qm = quadMeta(st.sectorQuad);
       const scCls = v => v >= 78 ? "cs-hi" : (v >= 62 ? "cs-mid" : (v < 45 ? "cs-bad" : "cs-low"));
       return `
@@ -4611,11 +4694,369 @@
           <div class="mini-svg-wrap">${buildMiniSvg(st)}</div>
           <div class="card-tags">
             <span class="pill-tag ${st.buyTagCls}">${st.buyTag}</span>
-            ${rightTag}
+            <span class="pill-tag t-muted">${st.valYi.toFixed(0)}億</span>
           </div>
         </article>
       `;
     }).join("") + `</div>`;
+  }
+
+  // --- Tab 1: 市場總覽 (Overview — Clean 3-Card Index + Progress Bars + Digest + Top 3 Lists) ---
+  function renderOverviewView() {
+    if (!EVALUATED.length) {
+      return `<div class="ov-wrap"><div class="empty-state">等待載入台股資料（data.json）...</div></div>`;
+    }
+
+    const dg = getDigestSummary();
+    const th = dg.th;
+    const stc = dg.stance;
+    const dtShort = dg.dateLabel ? dg.dateLabel.split(" ")[0] : "最新";
+
+    // Index 3-column overview cards (matching Reference Screenshot 3)
+    const taiexVal = th.taiex ? Math.round(th.taiex).toLocaleString() : "-";
+    const taiexChg = th.taiexChg != null ? `${th.taiexChg >= 0 ? "+" : ""}${Math.round(th.taiexChg)}` : "";
+    const taiexPct = th.taiexChgPct != null ? `${th.taiexChgPct >= 0 ? "+" : ""}${th.taiexChgPct.toFixed(2)}%` : "加權指數";
+    const taiexCls = (th.taiexChgPct || 0) >= 0 ? "c-up" : "c-down";
+
+    const fYi = dg.foreignYi || 0;
+    const fStr = dg.isServer ? `${fYi >= 0 ? "+" : ""}${Math.abs(fYi) >= 10 ? Math.round(fYi) : fYi.toFixed(1)}億` : "待更新";
+    const fCls = fYi >= 0 ? "c-up" : "c-down";
+    const fSub = dg.isServer ? `投信 ${dg.trustYi >= 0 ? "+" : ""}${dg.trustYi.toFixed(0)}億` : "三大法人";
+
+    const below20Pct = Math.max(0, +(100 - th.above20Pct).toFixed(1));
+    const vixVal = th.hasVix ? th.vix.toFixed(2) : "-";
+    const vixStatus = !th.hasVix ? "待更新" : (th.vixInverted ? "逆價差警戒" : (th.vix >= 22 ? "波動升溫" : "溫和可控"));
+    const vixCls = th.vixInverted || (th.hasVix && th.vix >= 22) ? "c-up" : "c-down";
+    const vixBarPct = th.hasVix ? Math.min(100, Math.max(8, Math.round(((th.vix - 10) / 30) * 100))) : 30;
+
+    // Top 3 curated lists for Overview
+    const topSA = EVALUATED.filter(x => x.passMoney && (x.grade === "S" || x.grade === "A"))
+      .sort((a, b) => b.score - a.score).slice(0, 3);
+    const topMom = EVALUATED.filter(x => x.passMoney && (x.buyD || x.momentum.daily >= cfg.momMin) && x.chgPct > 0)
+      .sort((a, b) => b.momScore - a.momScore).slice(0, 3);
+    const topLowBias = EVALUATED.filter(x => x.passMoney && x.dBias != null && x.dBias >= 0 && x.dBias <= 8.0 && (x.inst5dYi > 0 || x.momentum.daily >= 3.0))
+      .sort((a, b) => ((b.inst5dYi > 0 ? 1 : 0) - (a.inst5dYi > 0 ? 1 : 0)) || (b.score - a.score)).slice(0, 3);
+
+    return `
+      <div class="ov-wrap">
+        <!-- 1. 指數與熱度全覽 (3-Column Horizontal Mini Cards) -->
+        <div class="ov-sec-head">
+          <div class="ov-sec-title"><span>📊 指數與市場熱度</span></div>
+          <button class="ov-date-pill" id="modeBadge">📅 ${dtShort} 刷新 ↻</button>
+        </div>
+
+        <div class="idx-grid-3">
+          <div class="idx-mini-card" id="btnToggleThermo">
+            <div class="idx-lbl">加權指數</div>
+            <div class="idx-val ${taiexCls}">${taiexVal}</div>
+            <div class="idx-sub ${taiexCls}">${taiexChg ? `${taiexChg} | ${taiexPct}` : taiexPct}</div>
+          </div>
+          <div class="idx-mini-card" id="btnToggleThermo2">
+            <div class="idx-lbl">市場溫度</div>
+            <div class="idx-val" style="color:${th.color};">${th.temp}°</div>
+            <div class="idx-sub" style="color:${th.color};">${th.icon} ${th.zoneLabel}</div>
+          </div>
+          <div class="idx-mini-card" data-go-chip="both_buy">
+            <div class="idx-lbl">外資動向</div>
+            <div class="idx-val ${fCls}">${fStr}</div>
+            <div class="idx-sub ${dg.trustYi >= 0 ? "c-up" : "c-down"}">${fSub}</div>
+          </div>
+        </div>
+
+        <!-- 2. 廣度 / 熱度 / VIX 橫向進度條 (Clean Reference Style) -->
+        <div class="ov-meter-card">
+          <div class="ov-m-item">
+            <div class="ov-m-top">
+              <strong style="color:var(--text-strong);">📈 站上 20MA 廣度</strong>
+              <span style="font-size:11px;color:var(--text-sub);font-family:ui-monospace,monospace;">均乖離 ${th.avgBias >= 0 ? "+" : ""}${th.avgBias}%</span>
+            </div>
+            <div class="ov-m-tri">
+              <div><div style="font-size:10px;color:var(--text-muted);">站上月線</div><strong class="c-up" style="font-size:14px;">${th.above20Pct}%</strong></div>
+              <div><div style="font-size:10px;color:var(--text-muted);">站上週中軌</div><strong style="font-size:14px;color:var(--gold);">${th.aboveWPct}%</strong></div>
+              <div><div style="font-size:10px;color:var(--text-muted);">月線下方</div><strong class="c-down" style="font-size:14px;">${below20Pct}%</strong></div>
+            </div>
+            <div class="ov-seg-bar">
+              <div style="width:${th.above20Pct}%;background:var(--up);"></div>
+              <div style="width:${below20Pct}%;background:var(--down);"></div>
+            </div>
+          </div>
+
+          <div class="ov-m-item">
+            <div class="ov-m-top">
+              <strong style="color:var(--text-strong);">🌡️ 熱度指標 <span style="color:${th.color};font-family:ui-monospace,monospace;margin-left:4px;">${th.temp}</span><span style="font-size:11px;color:var(--text-muted);">/100</span> <span style="color:${th.color};font-size:12px;">${th.zoneLabel}</span></strong>
+              <span style="font-size:11px;color:var(--text-sub);font-family:ui-monospace,monospace;">過熱 +${th.extremeHot.length} / 超跌 -${th.extremeCold.length}</span>
+            </div>
+            <div class="ov-grad-bar">
+              <div class="ov-grad-dot" style="left:${th.temp}%;"></div>
+            </div>
+          </div>
+
+          <div class="ov-m-item">
+            <div class="ov-m-top">
+              <strong style="color:var(--text-strong);">⚡ 美股 VIX <span class="${vixCls}" style="font-family:ui-monospace,monospace;margin-left:4px;">${vixVal}</span> <span class="${vixCls}" style="font-size:12px;">${vixStatus}</span></strong>
+              <span style="font-size:11px;color:var(--text-sub);font-family:ui-monospace,monospace;">融資 ${th.marginChgYi >= 0 ? "+" : ""}${th.marginChgYi.toFixed(1)}億</span>
+            </div>
+            <div class="ov-grad-bar">
+              <div class="ov-grad-dot" style="left:${vixBarPct}%;"></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- 3. 今日早報攻守定調卡 (預設精簡一格，點擊展開完整族群輪動與策略) -->
+        <section class="digest-card tone-${stc.tone}" style="margin:0;">
+          <div class="digest-head" id="btnToggleDigest">
+            <div class="digest-title">
+              <span>📰</span>
+              <span>早報定調</span>
+              <span class="pill-tag ${stc.tagCls}">${stc.short}</span>
+              <span style="font-size:11px;color:var(--text-sub);font-family:ui-monospace,monospace;">水位 ${stc.posRange}</span>
+            </div>
+            <div style="display:flex;align-items:center;gap:6px;">
+              <button class="smb-btn" id="btnCopyDigest" style="padding:2px 8px;">📋 複製</button>
+              <span style="font-size:11px;color:var(--text-muted);">${cfg.digestOpen ? "▲ 收合" : "▼ 詳情"}</span>
+            </div>
+          </div>
+          <div style="font-size:11.5px;color:var(--text-sub);margin-top:6px;line-height:1.5;">
+            ${dg.lineForeign} · <strong style="color:var(--gold);">${dg.lineTheme}</strong>
+          </div>
+          ${cfg.digestOpen ? `
+            <div class="digest-lines">
+              <div class="digest-stance-box">
+                <div style="font-size:11.5px;color:var(--text-sub);"><strong>🔎 熱度×乖離診斷：</strong>${stc.summary}</div>
+                <div class="digest-tactics"><strong>🎯 今日操作建議：</strong>${stc.tactics}</div>
+              </div>
+              ${(dg.overheatedThemes.length || dg.freshInflowThemes.length) ? `
+                <div class="digest-rot-grid">
+                  <div class="digest-rot-box warn">
+                    <div style="font-size:11.5px;font-weight:800;color:var(--up-text);">🚫 已連噴多日・防追高族群</div>
+                    ${dg.overheatedThemes.length ? dg.overheatedThemes.map(t => `
+                      <div class="digest-rot-item" data-apply-theme="${t.name}">
+                        <div class="digest-rot-top"><strong style="font-size:12px;color:var(--text-strong);">${t.name}</strong><span class="pill-tag t-warn" style="font-size:10px;">${t.reason} · 均乖${t.avgBias >= 0 ? "+" : ""}${t.avgBias}%</span></div>
+                        <div class="digest-rot-sub">5日 ${t.ret5d >= 0 ? "+" : ""}${t.ret5d}% ｜ ${(t.top || []).join("、")}</div>
+                      </div>
+                    `).join("") : `<div style="font-size:11px;color:var(--text-muted);">目前無連噴過熱族群</div>`}
+                  </div>
+                  <div class="digest-rot-box fresh">
+                    <div style="font-size:11.5px;font-weight:800;color:var(--down-text);">🌱 新資金流入・可留意族群</div>
+                    ${dg.freshInflowThemes.length ? dg.freshInflowThemes.map(t => `
+                      <div class="digest-rot-item" data-apply-theme="${t.name}">
+                        <div class="digest-rot-top"><strong style="font-size:12px;color:var(--text-strong);">${t.name}</strong><span class="pill-tag t-green" style="font-size:10px;">${t.tag} · 均乖${t.avgBias >= 0 ? "+" : ""}${t.avgBias}%</span></div>
+                        <div class="digest-rot-sub">法人 ${t.i1d >= 0 ? "+" : ""}${t.i1d}億 ｜ ${(t.top || []).join("、")}</div>
+                      </div>
+                    `).join("") : `<div style="font-size:11px;color:var(--text-muted);">暫無剛轉入漲潮之低乖離新族群</div>`}
+                  </div>
+                </div>
+              ` : ""}
+              ${(dg.lowBiasFocus.length || dg.hotMomentum.length || dg.highBiasWarn.length || dg.branchCoBuy.length) ? `
+                <div class="digest-sec-block">
+                  ${dg.lowBiasFocus.length ? `<div class="digest-grp-lbl">🎯 低乖離蓄勢（0～8%）：</div><div class="digest-chip-row">${dg.lowBiasFocus.slice(0, 4).map(x => `<button class="chip-pill" data-open="${x.id}" style="padding:3px 8px;font-size:11px;">${x.name} <span class="chip-cnt c-up">乖+${Number(x.bias).toFixed(1)}%</span></button>`).join("")}</div>` : ""}
+                  ${dg.hotMomentum.length ? `<div class="digest-grp-lbl">🚀 動能點火強攻：</div><div class="digest-chip-row">${dg.hotMomentum.slice(0, 4).map(m => `<button class="chip-pill" data-open="${m.id}" style="padding:3px 8px;font-size:11px;">${m.isNew ? "✨" : "⚡"}${m.name} <span class="chip-cnt c-up">+${Number(m.chgPct).toFixed(1)}%</span></button>`).join("")}</div>` : ""}
+                  ${dg.highBiasWarn.length ? `<div class="digest-grp-lbl">🔥 正乖離 ≥15% 警戒：</div><div class="digest-chip-row">${dg.highBiasWarn.slice(0, 4).map(x => `<button class="chip-pill" data-open="${x.id}" style="padding:3px 8px;font-size:11px;">${x.name} <span class="chip-cnt c-up">乖+${Number(x.bias).toFixed(1)}%</span></button>`).join("")}</div>` : ""}
+                  ${dg.branchCoBuy.length ? `<div class="digest-grp-lbl">🏦 關鍵分點同步集火：</div><div class="digest-chip-row">${dg.branchCoBuy.slice(0, 4).map(c => `<button class="chip-pill" data-open-kb="${c.id}" data-open-kb-name="${c.name}" style="padding:3px 8px;font-size:11px;">${c.name} <span class="chip-cnt c-up">${c.cnt}家</span></button>`).join("")}</div>` : ""}
+                </div>
+              ` : ""}
+            </div>
+          ` : ""}
+        </section>
+
+        <!-- 4. 精選榜單區塊 (Top 3 Clean List Rows per Strategy) -->
+        <div class="ov-sec-head" style="margin-top:2px;">
+          <div>
+            <div class="ov-sec-title"><span>🏆 S/A 高分共振</span></div>
+            <div style="font-size:11px;color:var(--text-muted);">布林格局 × 動能 × 籌碼 × 漲潮板塊綜合前 3 名</div>
+          </div>
+          <button class="ov-date-pill" data-go-chip="sa_high">${dtShort} 全部 ›</button>
+        </div>
+        ${renderCleanStockListHtml(topSA, { showRank: true, forceList: true, metaMode: "score" })}
+
+        <div class="ov-sec-head" style="margin-top:2px;">
+          <div>
+            <div class="ov-sec-title"><span>🚀 動能點火強攻</span></div>
+            <div style="font-size:11px;color:var(--text-muted);">日動能強勢轉強且收紅之領漲標的</div>
+          </div>
+          <button class="ov-date-pill" data-go-chip="mom_strong">${dtShort} 全部 ›</button>
+        </div>
+        ${renderCleanStockListHtml(topMom, { showRank: true, forceList: true, metaMode: "mom" })}
+
+        <div class="ov-sec-head" style="margin-top:2px;">
+          <div>
+            <div class="ov-sec-title"><span>🎯 低乖離蓄勢</span></div>
+            <div style="font-size:11px;color:var(--text-muted);">站上月線 0～8% 且法人買超，不追高首選</div>
+          </div>
+          <button class="ov-date-pill" data-go-chip="pool">${dtShort} 全部 ›</button>
+        </div>
+        ${renderCleanStockListHtml(topLowBias, { showRank: true, forceList: true, metaMode: "bias" })}
+      </div>
+    `;
+  }
+
+  // --- Tab 2: 精選選股 (Screener — Clean Horizontal Tabs + Collapsible Filter Drawer + List/Card Toggle) ---
+  function renderScreenerFilterDrawer() {
+    if (!cfg.fltPanelOpen) return "";
+    const themeBubbleMap = getLatestThemeBubbleMap();
+    const pool = EVALUATED.filter(x => x.passMoney);
+    const themeMap = new Map();
+    pool.forEach(s => {
+      if (!themeMap.has(s.theme)) {
+        const b = themeBubbleMap.get(s.theme);
+        const q = b ? getBubbleMetrics(b).q : s.sectorQuad;
+        themeMap.set(s.theme, { name: s.theme, cnt: 0, quad: q, score: s.sectorScore });
+      }
+      themeMap.get(s.theme).cnt++;
+    });
+    const themeList = Array.from(themeMap.values()).sort((a, b) => (b.score - a.score) || (b.cnt - a.cnt));
+    const quads = [
+      { id: "all", label: "全部" },
+      { id: "inflow", label: "🔴+🟡 流入" },
+      { id: "rising", label: "🔴 漲潮" },
+      { id: "rotating", label: "🟡 輪動" },
+      { id: "ebbing", label: "🟢 退潮" }
+    ];
+    const scoreSteps = [0, 60, 70, 80];
+
+    return `
+      <div class="scr-drawer">
+        <div class="scr-row">
+          <span class="scr-lbl">泡泡象限</span>
+          ${quads.map(q => `<button class="scr-pill ${cfg.fltQuad === q.id ? "active" : ""}" data-flt-quad="${q.id}">${q.label}</button>`).join("")}
+        </div>
+        <div class="scr-row">
+          <span class="scr-lbl">主題族群</span>
+          <select class="scr-select" id="selFltTheme">
+            <option value="all">全部主題族群（${themeList.length} 類）</option>
+            ${themeList.map(t => {
+              const qm = quadMeta(t.quad);
+              return `<option value="${t.name}" ${cfg.fltTheme === t.name ? "selected" : ""}>${qm.dot} ${t.name} (${t.cnt}檔)</option>`;
+            }).join("")}
+          </select>
+          ${countActiveScreenerFilters() > 0 ? `<button class="smb-btn" id="btnResetScreener">清除</button>` : ""}
+        </div>
+        <div class="scr-row">
+          <span class="scr-lbl">動能評分</span>
+          ${scoreSteps.map(v => `<button class="scr-pill ${cfg.fltMinMomScore === v ? "active-orange" : ""}" data-flt-mom="${v}">${v === 0 ? "不限" : `≥${v}分`}</button>`).join("")}
+        </div>
+        <div class="scr-row">
+          <span class="scr-lbl">籌碼評分</span>
+          ${scoreSteps.map(v => `<button class="scr-pill ${cfg.fltMinChipScore === v ? "active-green" : ""}" data-flt-chip="${v}">${v === 0 ? "不限" : `≥${v}分`}</button>`).join("")}
+        </div>
+      </div>
+    `;
+  }
+
+  function renderScreenerView() {
+    const list = getFilteredList();
+    const activeFlt = countActiveScreenerFilters();
+    const sortOptions = [
+      ["score", "綜合評分"],
+      ["momScore", "動能評分"],
+      ["chipScore", "籌碼評分"],
+      ["techScore", "布林格局"],
+      ["momDaily", "日動能原值"],
+      ["pb", "貼近下軌%b"],
+      ["warrant", "權證金額"],
+      ["valYi", "成交值"]
+    ];
+
+    return `
+      <div class="scr-toolbar">
+        <div style="display:flex;align-items:center;gap:6px;">
+          <span style="font-size:12px;color:var(--text-sub);font-family:ui-monospace,monospace;">共 <strong>${list.length}</strong> 檔</span>
+          <button class="chip-pill ${cfg.fltPanelOpen || activeFlt > 0 ? "active" : ""}" id="btnToggleScreener" style="padding:4px 9px;font-size:11.5px;">
+            🎯 濾網${activeFlt > 0 ? ` (${activeFlt})` : ""}
+          </button>
+        </div>
+        <div style="display:flex;align-items:center;gap:6px;">
+          <div class="pill-switch" style="padding:2px;">
+            <button class="pill-sw-btn ${cfg.listStyle === "list" ? "active" : ""}" data-list-style="list" style="padding:3px 8px;font-size:11px;">清單</button>
+            <button class="pill-sw-btn ${cfg.listStyle === "card" ? "active" : ""}" data-list-style="card" style="padding:3px 8px;font-size:11px;">卡片</button>
+          </div>
+          <select class="sort-select" id="scrSortInline">
+            ${sortOptions.map(([v, l]) => `<option value="${v}" ${cfg.sort === v ? "selected" : ""}>排序：${l}</option>`).join("")}
+          </select>
+        </div>
+      </div>
+      ${renderScreenerFilterDrawer()}
+      <div style="padding:0 14px;">
+        ${renderCleanStockListHtml(list, { showRank: true })}
+      </div>
+    `;
+  }
+
+  // --- Tab 3: 籌碼追蹤 Hub (關鍵分點 + 權證雙核雷達) ---
+  function renderChipsHubView() {
+    const subTabs = `
+      <div class="top-subtabs" style="margin-bottom:10px;">
+        <button class="top-subtab ${cfg.chipsSubTab === "branches" ? "active" : ""}" data-chips-sub="branches">🏦 關鍵分點追蹤</button>
+        <button class="top-subtab ${cfg.chipsSubTab === "warrant" ? "active" : ""}" data-chips-sub="warrant">⚡ 權證雙核雷達</button>
+      </div>
+    `;
+    if (cfg.chipsSubTab === "warrant") {
+      return subTabs + renderWarrantView();
+    }
+    return subTabs + renderKeyBranchesSection(false);
+  }
+
+  // --- Tab 4: 動能板塊 Hub (動能節奏 + 板塊資金泡泡) ---
+  function renderFlowHubView() {
+    const subTabs = `
+      <div class="top-subtabs" style="margin-bottom:10px;">
+        <button class="top-subtab ${cfg.flowSubTab === "momentum" ? "active" : ""}" data-flow-sub="momentum">📈 動能節奏榜</button>
+        <button class="top-subtab ${cfg.flowSubTab === "sector" ? "active" : ""}" data-flow-sub="sector">🫧 板塊資金泡泡</button>
+      </div>
+    `;
+    if (cfg.flowSubTab === "sector") {
+      return subTabs + renderSectorBubbleView();
+    }
+    return subTabs + renderMomentumView();
+  }
+
+  // --- Tab 5: 我的自選 Hub (自選個股 + 自選分點 + 事件與排行) ---
+  function renderFavHubView() {
+    const favBrCnt = KEY_BRANCHES.filter(b => FAV_BRANCHES.has(b.name)).length;
+    const subTabs = `
+      <div class="top-subtabs" style="margin-bottom:10px;">
+        <button class="top-subtab ${cfg.favSubTab === "stock" ? "active" : ""}" data-fav-sub="stock">♥ 自選個股 (${FAVORITES.size})</button>
+        <button class="top-subtab ${cfg.favSubTab === "branch" ? "active" : ""}" data-fav-sub="branch">🏦 自選分點 (${favBrCnt})</button>
+        <button class="top-subtab ${cfg.favSubTab === "events" ? "active" : ""}" data-fav-sub="events">📋 事件與排行</button>
+      </div>
+    `;
+    if (cfg.favSubTab === "branch") {
+      return subTabs + renderKeyBranchesSection(true);
+    }
+    if (cfg.favSubTab === "events") {
+      return subTabs + renderEventsView();
+    }
+    const list = getFilteredList();
+    return subTabs + `<div style="padding:0 14px;">${renderCleanStockListHtml(list, { showRank: false, emptyMsg: "尚未加入自選股，點個股詳情右上角「♡ 自選」即可收藏" })}</div>`;
+  }
+
+  function updateTopMarketTicker() {
+    const bar = document.getElementById("mktTickerBar");
+    if (!bar) return;
+    if (!EVALUATED.length) {
+      bar.innerHTML = `<span class="mkt-tick-item">讀取盤勢中...</span>`;
+      return;
+    }
+    const dg = getDigestSummary();
+    const th = dg.th;
+    const items = [];
+    if (th.taiex) {
+      const cls = (th.taiexChgPct || 0) >= 0 ? "c-up" : "c-down";
+      const chgS = th.taiexChg != null ? `${th.taiexChg >= 0 ? "+" : ""}${Math.round(th.taiexChg)}` : "";
+      const pctS = th.taiexChgPct != null ? `(${th.taiexChgPct >= 0 ? "+" : ""}${th.taiexChgPct.toFixed(2)}%)` : "";
+      items.push(`<span class="mkt-tick-item">加權 <strong class="${cls}">${Math.round(th.taiex).toLocaleString()} ${chgS} ${pctS}</strong></span>`);
+    }
+    if (dg.isServer) {
+      const fCls = dg.foreignYi >= 0 ? "c-up" : "c-down";
+      items.push(`<span class="mkt-tick-item">外資 <strong class="${fCls}">${dg.foreignYi >= 0 ? "+" : ""}${dg.foreignYi.toFixed(0)}億</strong></span>`);
+    }
+    items.push(`<span class="mkt-tick-item">熱度 <strong style="color:${th.color};">${th.temp}° ${th.zoneLabel}</strong></span>`);
+    if (liveState.active && liveState.lastCount > 0) {
+      items.push(`<span class="mkt-tick-item"><strong class="c-up">● 即時 ${liveState.lastTime}</strong></span>`);
+    } else if (RAW_META && RAW_META.updatedAt) {
+      items.push(`<span class="mkt-tick-item">更新 ${RAW_META.updatedAt.slice(5, 16)}</span>`);
+    }
+    bar.innerHTML = items.join(`<span style="color:var(--border);">|</span>`);
   }
 
   // --- Tab 2: 動能節奏看板 (對應手機截圖：日動能 / 週動能 / 法人動能 + 強勢/弱勢 + 新上榜) ---
@@ -5705,53 +6146,43 @@
     `;
   }
 
+
   function renderApp() {
-    const titles = { hot: "熱門看板", branches: "關鍵分點追蹤", momentum: "動能節奏", sector: "板塊資金泡泡", warrant: "權證雙核雷達", fav: "我的自選", events: "事件與排行" };
-    document.getElementById("pageTitle").textContent = titles[cfg.nav] || "熱門看板";
+    const titles = {
+      overview: "市場總覽",
+      screener: "精選選股",
+      chips: "籌碼追蹤",
+      flow: "動能板塊",
+      fav: "我的自選"
+    };
+    document.getElementById("pageTitle").textContent = titles[cfg.nav] || "市場總覽";
     const alertCnt = EVALUATED.filter(x => x.passMoney && (x.buyA || x.buyB || x.buyC || x.buyD || x.grade === "S")).length;
     document.getElementById("bellCount").textContent = alertCnt;
 
+    updateTopMarketTicker();
     renderChips();
-    const sortSel = document.getElementById("sortSelect");
-    sortSel.style.display = (cfg.nav === "branches" || cfg.nav === "momentum" || cfg.nav === "sector" || cfg.nav === "warrant" || (cfg.nav === "events" && cfg.eventsSubTab === "events")) ? "none" : "inline-block";
 
     const main = document.getElementById("mainView");
-    if (cfg.nav === "hot") {
-      const list = getFilteredList();
-      document.getElementById("countLabel").textContent = `${list.length} 檔`;
-      main.innerHTML = renderDailyDigestCard() + renderMarketThermometerCard(false) + renderScreenerPanel() + renderStrongMomentumBox() + renderCardsHtml(list);
-    } else if (cfg.nav === "fav") {
-      const favBar = `
-        <div class="fav-mode-bar">
-          <div class="pill-switch">
-            <button class="pill-sw-btn gold-active ${cfg.favSubTab === "stock" ? "active" : ""}" data-fav-sub="stock">個股 (${FAVORITES.size})</button>
-            <button class="pill-sw-btn gold-active ${cfg.favSubTab === "branch" ? "active" : ""}" data-fav-sub="branch">分點 (${KEY_BRANCHES.filter(b => FAV_BRANCHES.has(b.name)).length})</button>
-          </div>
-        </div>
-      `;
-      if (cfg.favSubTab === "branch") {
-        sortSel.style.display = "none";
-        main.innerHTML = favBar + renderKeyBranchesSection(true);
-      } else {
-        const list = getFilteredList();
-        document.getElementById("countLabel").textContent = `${list.length} 檔`;
-        main.innerHTML = favBar + renderCardsHtml(list);
+    if (cfg.nav === "overview") {
+      main.innerHTML = renderOverviewView();
+    } else if (cfg.nav === "screener") {
+      main.innerHTML = renderScreenerView();
+      const inlineSort = document.getElementById("scrSortInline");
+      if (inlineSort) {
+        inlineSort.onchange = e => { cfg.sort = e.target.value; cfg.sortReverse = false; renderApp(); };
       }
-    } else if (cfg.nav === "branches") {
-      main.innerHTML = renderKeyBranchesSection(false);
-    } else if (cfg.nav === "momentum") {
-      main.innerHTML = renderMomentumView();
-    } else if (cfg.nav === "sector") {
-      main.innerHTML = renderSectorBubbleView();
-      requestAnimationFrame(() => {
-        drawSectorBubbleChart();
-        bindBubbleCanvasEvents();
-      });
-    } else if (cfg.nav === "warrant") {
-      main.innerHTML = renderWarrantView();
+    } else if (cfg.nav === "chips") {
+      main.innerHTML = renderChipsHubView();
+    } else if (cfg.nav === "flow") {
+      main.innerHTML = renderFlowHubView();
+      if (cfg.flowSubTab === "sector") {
+        requestAnimationFrame(() => {
+          drawSectorBubbleChart();
+          bindBubbleCanvasEvents();
+        });
+      }
     } else {
-      document.getElementById("countLabel").textContent = `${EVALUATED.length} 檔`;
-      main.innerHTML = renderEventsView();
+      main.innerHTML = renderFavHubView();
     }
   }
 
@@ -6793,7 +7224,7 @@ if condition_big and (condition_buyA or condition_buyC) then ret = 1;`;
     if (!btn) return;
     document.querySelectorAll("#bottomNav .nav-item").forEach(b => b.classList.remove("active"));
     btn.classList.add("active");
-    if (bubbleReplayTimer && btn.dataset.nav !== "sector") {
+    if (bubbleReplayTimer && !(btn.dataset.nav === "flow" && cfg.flowSubTab === "sector")) {
       clearInterval(bubbleReplayTimer); bubbleReplayTimer = null; cfg.secReplayIdx = -1;
     }
     cfg.nav = btn.dataset.nav;
@@ -6825,7 +7256,7 @@ if condition_big and (condition_buyA or condition_buyC) then ret = 1;`;
     if (e.target.closest("#btnToggleDigest")) {
       cfg.digestOpen = !cfg.digestOpen; renderApp(); return;
     }
-    if (e.target.closest("#btnToggleThermo")) {
+    if (e.target.closest("#btnToggleThermo") || e.target.closest("#btnToggleThermo2")) {
       cfg.thermoExpanded = !cfg.thermoExpanded; renderApp(); return;
     }
     if (e.target.closest("#btnToggleScreener")) {
@@ -6838,8 +7269,8 @@ if condition_big and (condition_buyA or condition_buyC) then ret = 1;`;
     const fcBtn = e.target.closest("[data-flt-chip]");
     if (fcBtn) { cfg.fltMinChipScore = Number(fcBtn.dataset.fltChip); renderApp(); return; }
     if (e.target.closest("#btnJumpSectorTab")) {
-      cfg.nav = "sector";
-      document.querySelectorAll("#bottomNav .nav-item").forEach(b => b.classList.toggle("active", b.dataset.nav === "sector"));
+      cfg.nav = "flow"; cfg.flowSubTab = "sector";
+      document.querySelectorAll("#bottomNav .nav-item").forEach(b => b.classList.toggle("active", b.dataset.nav === "flow"));
       renderApp(); window.scrollTo({ top: 0, behavior: "smooth" }); return;
     }
     const applyThemeBtn = e.target.closest("[data-apply-theme]");
@@ -6847,11 +7278,11 @@ if condition_big and (condition_buyA or condition_buyC) then ret = 1;`;
       cfg.fltTheme = applyThemeBtn.dataset.applyTheme;
       cfg.fltQuad = "all";
       cfg.chip = "pool";
-      cfg.nav = "hot";
+      cfg.nav = "screener";
       cfg.fltPanelOpen = true;
-      document.querySelectorAll("#bottomNav .nav-item").forEach(b => b.classList.toggle("active", b.dataset.nav === "hot"));
+      document.querySelectorAll("#bottomNav .nav-item").forEach(b => b.classList.toggle("active", b.dataset.nav === "screener"));
       renderApp(); window.scrollTo({ top: 0, behavior: "smooth" });
-      showToast(`已鎖定泡泡球族群：${cfg.fltTheme}`);
+      showToast(`已鎖定族群：${cfg.fltTheme}`);
       return;
     }
 
@@ -6860,8 +7291,8 @@ if condition_big and (condition_buyA or condition_buyC) then ret = 1;`;
     if (smbTab) { cfg.momBoxTab = smbTab.dataset.smbTab; cfg.momBoxExpanded = false; renderApp(); return; }
     if (e.target.closest("#btnToggleMomBox")) { cfg.momBoxExpanded = !cfg.momBoxExpanded; renderApp(); return; }
     if (e.target.closest("#btnGoMomentumTab")) {
-      cfg.nav = "momentum";
-      document.querySelectorAll("#bottomNav .nav-item").forEach(b => b.classList.toggle("active", b.dataset.nav === "momentum"));
+      cfg.nav = "flow"; cfg.flowSubTab = "momentum";
+      document.querySelectorAll("#bottomNav .nav-item").forEach(b => b.classList.toggle("active", b.dataset.nav === "flow"));
       renderApp(); window.scrollTo({ top: 0, behavior: "smooth" }); return;
     }
     if (e.target.closest("#btnCopyStrongMom")) {
@@ -6927,6 +7358,28 @@ if condition_big and (condition_buyA or condition_buyC) then ret = 1;`;
     if (e.target.closest("#btnMomOnlyNew")) { cfg.momOnlyNew = !cfg.momOnlyNew; renderApp(); return; }
 
     // Key Broker Branch & Fav Sub-Tab controls (v4.8)
+    const chipsSubBtn = e.target.closest("[data-chips-sub]");
+    if (chipsSubBtn) { cfg.chipsSubTab = chipsSubBtn.dataset.chipsSub; renderApp(); return; }
+    const flowSubBtn = e.target.closest("[data-flow-sub]");
+    if (flowSubBtn) {
+      if (bubbleReplayTimer && flowSubBtn.dataset.flowSub !== "sector") {
+        clearInterval(bubbleReplayTimer); bubbleReplayTimer = null; cfg.secReplayIdx = -1;
+      }
+      cfg.flowSubTab = flowSubBtn.dataset.flowSub;
+      renderApp();
+      return;
+    }
+    const listStyleBtn = e.target.closest("[data-list-style]");
+    if (listStyleBtn) { cfg.listStyle = listStyleBtn.dataset.listStyle; renderApp(); return; }
+    const goChipBtn = e.target.closest("[data-go-chip]");
+    if (goChipBtn) {
+      cfg.chip = goChipBtn.dataset.goChip;
+      cfg.nav = "screener";
+      document.querySelectorAll("#bottomNav .nav-item").forEach(b => b.classList.toggle("active", b.dataset.nav === "screener"));
+      renderApp();
+      window.scrollTo({ top: 0, behavior: "smooth" });
+      return;
+    }
     const favSubBtn = e.target.closest("[data-fav-sub]");
     if (favSubBtn) { cfg.favSubTab = favSubBtn.dataset.favSub; renderApp(); return; }
     const kbMetricBtn = e.target.closest("[data-kb-metric]");
@@ -7004,7 +7457,30 @@ if condition_big and (condition_buyA or condition_buyC) then ret = 1;`;
     w.classList.toggle("open");
     if (w.classList.contains("open")) document.getElementById("searchInput").focus();
   };
-  document.getElementById("searchInput").oninput = e => { cfg.search = e.target.value; renderApp(); };
+  document.getElementById("searchInput").oninput = e => {
+    cfg.search = e.target.value;
+    updateQuickSearchTvHint();
+    renderApp();
+  };
+  function updateQuickSearchTvHint() {
+    const bar = document.getElementById("quickTvLookupBar");
+    if (!bar) return;
+    const raw = (cfg.search || "").trim();
+    if (/^[1-9]\d{3}$/.test(raw) && !EVALUATED.some(x => x.id === raw)) {
+      bar.style.display = "flex";
+      bar.innerHTML = `<span style="font-size:12px;color:var(--text-sub);">代號 <strong>${raw}</strong> 不在高量池內</span><button class="btn btn-gold" id="btnOpenCustomTv" data-tv-code="${raw}" style="padding:4px 10px;font-size:11.5px;">📺 開啟 ${raw} TradingView K線</button>`;
+    } else {
+      bar.style.display = "none";
+    }
+  }
+  document.addEventListener("click", e => {
+    const btn = e.target.closest("#btnOpenCustomTv");
+    if (btn) {
+      const code = btn.dataset.tvCode;
+      _tempPlaceholderStock = buildTwOfficialPlaceholder(code, code);
+      openDetail(code);
+    }
+  });
   document.getElementById("btnClearSearch").onclick = () => { cfg.search = ""; document.getElementById("searchInput").value = ""; renderApp(); };
   document.getElementById("sortSelect").onchange = e => { cfg.sort = e.target.value; cfg.sortReverse = false; renderApp(); };
   document.getElementById("btnQuickSort").onclick = () => { cfg.sortReverse = !cfg.sortReverse; renderApp(); showToast(cfg.sortReverse ? "已反轉排序" : "已恢復預設排序"); };
@@ -7013,8 +7489,8 @@ if condition_big and (condition_buyA or condition_buyC) then ret = 1;`;
     else loadLiveData();
   };
   document.getElementById("btnBellAlerts").onclick = () => {
-    cfg.nav = "events";
-    document.querySelectorAll("#bottomNav .nav-item").forEach(b => b.classList.toggle("active", b.dataset.nav === "events"));
+    cfg.nav = "fav"; cfg.favSubTab = "events"; cfg.eventsSubTab = "events";
+    document.querySelectorAll("#bottomNav .nav-item").forEach(b => b.classList.toggle("active", b.dataset.nav === "fav"));
     renderApp();
   };
 
@@ -7569,7 +8045,7 @@ if condition_big and (condition_buyA or condition_buyC) then ret = 1;`;
 
   window.addEventListener("resize", () => {
     if (document.getElementById("detailSheet").classList.contains("open") && chartCache) drawDetailChart(chartCache.st);
-    if (cfg.nav === "sector") drawSectorBubbleChart();
+    if (cfg.nav === "flow" && cfg.flowSubTab === "sector") drawSectorBubbleChart();
   });
 
   // ==========================================================================
@@ -7631,6 +8107,7 @@ if condition_big and (condition_buyA or condition_buyC) then ret = 1;`;
   syncThemeButtonsUi();
   loadLiveData();
 })();
+
 </script>
 </body>
 </html>
