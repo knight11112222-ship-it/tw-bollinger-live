@@ -1,4 +1,5 @@
 import json
+from concurrent.futures import ThreadPoolExecutor, as_completed
 import os
 import re
 import time
@@ -23,7 +24,7 @@ TW_WARRANT_ISSUERS = (
 )
 
 CONFIG = {
-    "SCHEMA_VERSION": 9,
+    "SCHEMA_VERSION": 11,
     "FINMIND_TOKEN": os.getenv("FINMIND_TOKEN", "").strip(),
     "FINMIND_URL": "https://api.finmindtrade.com/api/v4/data",
 
@@ -39,6 +40,10 @@ CONFIG = {
     "TWSE_WARRANT_OPENAPI_URL": "https://openapi.twse.com.tw/v1/opendata/t187ap42_L",
     "TWSE_MI_INDEX_URL": "https://www.twse.com.tw/rwd/zh/afterTrading/MI_INDEX",
     "TPEX_WARRANT_OPENAPI_URL": "https://www.tpex.org.tw/openapi/v1/mopsfin_t187ap42_O",
+
+    # 期交所官方免費個股期貨（股期）端點（0 FinMind 額度消耗）
+    "TAIFEX_FUT_DAILY_URL": "https://openapi.taifex.com.tw/v1/DailyMarketReportFut",
+    "TAIFEX_STOCK_LIST_URL": "https://www.taifex.com.tw/cht/2/stockLists",
 
     # 撈取門檻：納入成交值 >= 3 億元前 160 檔普通股
     "FETCH_MIN_TRADING_MONEY": 300_000_000,
@@ -1336,6 +1341,259 @@ def update_rolling_warrant(prev_rec: dict | None, latest_w: dict | None, market_
 
 
 # ==============================================================================
+# 3B. 期交所官方免費 OpenAPI：個股期貨（股期）日成交口數、未平倉 OI 與價差
+# ==============================================================================
+# 常見熱門個股期貨備援對照表（當期交所 stockLists HTML 暫時無法連線時自動啟用）
+BUILTIN_STF_MAP: dict[str, tuple[str, int]] = {
+    "CDF": ("2330", 2000), "QDF": ("2330", 100),
+    "DHF": ("2454", 2000), "QLF": ("2454", 100),
+    "CLF": ("2317", 2000), "QEF": ("2317", 100),
+    "CEF": ("2308", 2000), "CMF": ("2303", 2000), "CNF": ("2301", 2000),
+    "DNF": ("2382", 2000), "DXF": ("3231", 2000), "GZF": ("3017", 2000),
+    "GXF": ("3324", 2000), "HBF": ("2376", 2000), "DOF": ("2356", 2000),
+    "QVF": ("6669", 100),  "OWF": ("3653", 2000), "QWF": ("3653", 100),
+    "IIF": ("2408", 2000), "DKF": ("2344", 2000), "FQF": ("2337", 2000),
+    "OJF": ("8299", 2000), "QRF": ("8299", 100),  "NLF": ("3260", 2000),
+    "QFF": ("2383", 2000), "RBF": ("6274", 2000), "FRF": ("3037", 2000),
+    "IPF": ("8046", 2000), "IXF": ("3189", 2000), "DUF": ("2313", 2000),
+    "DGF": ("2368", 2000), "GLF": ("4958", 2000), "LMF": ("3044", 2000),
+    "IOF": ("2345", 2000), "QZF": ("3163", 2000), "OYF": ("4979", 2000),
+    "NVF": ("3081", 2000), "QTF": ("3081", 100),  "NEF": ("3105", 2000),
+    "LWF": ("2455", 2000), "PAF": ("8086", 2000), "PBF": ("3491", 2000),
+    "IYF": ("5388", 2000), "KBF": ("6285", 2000), "DLF": ("3034", 2000),
+    "DSF": ("2379", 2000), "IJF": ("3443", 2000), "QUF": ("3443", 100),
+    "NUF": ("3661", 2000), "QSF": ("3661", 100),  "OKF": ("3529", 2000),
+    "OLF": ("5269", 2000), "IRF": ("3711", 2000), "DTF": ("2449", 2000),
+    "NWF": ("3131", 2000), "PFF": ("3583", 2000), "DBF": ("1519", 2000),
+    "OAF": ("1513", 2000), "CAF": ("1503", 2000), "PEF": ("1514", 2000),
+    "CFF": ("1605", 2000), "CZF": ("2603", 2000), "DFF": ("2609", 2000),
+    "DIF": ("2615", 2000), "HSF": ("2618", 2000), "DDF": ("2610", 2000),
+    "FOF": ("2049", 2000), "OHF": ("1590", 2000), "QPF": ("1590", 100),
+    "DQF": ("2354", 2000), "LGF": ("3019", 2000), "GSF": ("2634", 2000),
+    "CKF": ("2881", 2000), "CQF": ("2882", 2000), "FAF": ("2891", 2000),
+    "EHF": ("2886", 2000), "FBF": ("2884", 2000), "FHF": ("2885", 2000),
+    "CBF": ("1301", 2000), "CCF": ("1303", 2000), "CWF": ("2002", 2000),
+}
+
+
+def fetch_taifex_stf_contract_map(prev_map: dict | None = None) -> dict[str, tuple[str, int]]:
+    """
+    從期交所 stockLists 取得所有個股期貨契約代碼 -> (標的股票代號, 契約乘數 2000或100) 對照表。
+    自動相容標準股期 (2,000股) 與小型股期 (100股)。
+    """
+    mapping: dict[str, tuple[str, int]] = dict(BUILTIN_STF_MAP)
+    if isinstance(prev_map, dict):
+        for k, v in prev_map.items():
+            if isinstance(v, (list, tuple)) and len(v) >= 2:
+                mapping[str(k).strip().upper()] = (str(v[0]).strip(), int(v[1]))
+
+    headers = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)"}
+    try:
+        resp = requests.get(CONFIG["TAIFEX_STOCK_LIST_URL"], headers=headers, timeout=22)
+        resp.raise_for_status()
+        html = resp.text
+        parsed_cnt = 0
+        for tr_html in re.findall(r"<tr[^>]*>(.*?)</tr>", html, re.I | re.S):
+            tds = [
+                re.sub(r"\s+", " ", re.sub(r"<[^>]+>", "", td)).strip()
+                for td in re.findall(r"<td[^>]*>(.*?)</td>", tr_html, re.I | re.S)
+            ]
+            if len(tds) < 4:
+                continue
+            root_code = ""
+            stock_id = ""
+            is_mini = any("小型" in c for c in tds)
+            for cell in tds[:6]:
+                c_up = cell.strip().upper()
+                if not root_code and re.match(r"^[A-Z]{2,3}$", c_up):
+                    root_code = c_up
+                elif not stock_id and ORDINARY_STOCK_RE.match(c_up):
+                    stock_id = c_up
+            if root_code and stock_id:
+                fut_code = root_code if (len(root_code) == 3 and root_code.endswith("F")) else f"{root_code}F"
+                mult = 100 if is_mini else 2000
+                mapping[fut_code] = (stock_id, mult)
+                parsed_cnt += 1
+        if parsed_cnt > 0:
+            print(f"📈 解析期交所個股期貨標的對照表: {parsed_cnt} 檔 (累計 {len(mapping)} 組契約)")
+    except Exception as e:
+        print(f"⚠️ 期交所 stockLists 讀取異常 ({e})，使用內建＋快取個股期貨對照表 ({len(mapping)} 組)")
+
+    return mapping
+
+
+def fetch_official_stock_futures(
+    stf_map: dict[str, tuple[str, int]],
+    spot_prices: dict[str, float],
+    spot_vol_lots: dict[str, float],
+) -> tuple[dict[str, dict], str]:
+    """
+    從期交所 OpenAPI DailyMarketReportFut 抓取最新一般交易時段個股期貨行情（0 FinMind 額度）：
+    - 彙總同標的各到期月份之總成交口數、總未平倉口數 (OI)
+    - 取成交量最大之近月主契約計算期貨收盤價、期現價差 (basis / basisPct) 與折合現股張數比 (toSpotPct)
+    """
+    headers = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)"}
+    try:
+        resp = requests.get(CONFIG["TAIFEX_FUT_DAILY_URL"], headers=headers, timeout=30)
+        resp.raise_for_status()
+        rows = resp.json()
+    except Exception as e:
+        print(f"⚠️ 期交所 DailyMarketReportFut 讀取異常 ({e})，將略過或延用快取")
+        return {}, ""
+
+    if not isinstance(rows, list) or not rows:
+        return {}, ""
+
+    fut_date = ""
+    by_stock: dict[str, dict] = {}
+
+    for r in rows:
+        if not isinstance(r, dict):
+            continue
+        session_lbl = str(get_any(r, ["TradingSession", "交易時段"], "")).strip()
+        if session_lbl and session_lbl != "一般":
+            continue
+
+        contract = str(get_any(r, ["Contract", "契約"], "")).strip().upper()
+        if not contract or contract not in stf_map:
+            continue
+
+        month_str = str(get_any(r, ["ContractMonth(Week)", "到期月份(週別)"], "")).strip()
+        # 排除跨月價差單 (含 '/')
+        if not month_str or "/" in month_str:
+            continue
+
+        d_raw = parse_roc_date(get_any(r, ["Date", "交易日期"], ""))
+        if d_raw and d_raw > fut_date:
+            fut_date = d_raw
+
+        vol_v = parse_number(get_any(r, ["Volume", "成交量"]))
+        oi_v = parse_number(get_any(r, ["OpenInterest", "未沖銷契約數", "未平倉契約數"]))
+        close_v = parse_number(get_any(r, ["Last", "Close", "最後成交價", "收盤價"]))
+        settle_v = parse_number(get_any(r, ["SettlementPrice", "結算價"]))
+        chg_pct_v = parse_number(get_any(r, ["Change%", "漲跌%"]))
+
+        vol_c = 0 if np.isnan(vol_v) else int(round(max(0.0, vol_v)))
+        oi_c = 0 if np.isnan(oi_v) else int(round(max(0.0, oi_v)))
+        px_c = close_v if (not np.isnan(close_v) and close_v > 0) else (
+            settle_v if (not np.isnan(settle_v) and settle_v > 0) else 0.0
+        )
+
+        sid, mult = stf_map[contract]
+        bucket = by_stock.setdefault(sid, {
+            "primaryCode": contract,
+            "primaryMult": mult,
+            "volContracts": 0,
+            "oiContracts": 0,
+            "eqSpotLots": 0.0,
+            "eqOiLots": 0.0,
+            "nearMonth": "",
+            "nearClose": 0.0,
+            "nearChgPct": 0.0,
+            "bestRank": (-1, -1, ""),
+            "contracts": {},
+        })
+
+        # 累計折合現股張數（標準股期 1口=2張, 小型股期 1口=0.1張）
+        lot_factor = mult / 1000.0
+        bucket["eqSpotLots"] += vol_c * lot_factor
+        bucket["eqOiLots"] += oi_c * lot_factor
+
+        # 標準契約 (mult=2000) 優先作為主顯示契約，其次比總口數
+        c_rec = bucket["contracts"].setdefault(contract, {"code": contract, "mult": mult, "vol": 0, "oi": 0})
+        c_rec["vol"] += vol_c
+        c_rec["oi"] += oi_c
+
+        # 挑選主近月價格（標準契約優先、當月成交口數最大、到期月最近）
+        rank_key = (1 if mult == 2000 else 0, vol_c, -len(month_str))
+        if px_c > 0 and rank_key > bucket["bestRank"]:
+            bucket["bestRank"] = rank_key
+            bucket["primaryCode"] = contract
+            bucket["primaryMult"] = mult
+            bucket["nearMonth"] = month_str
+            bucket["nearClose"] = round(float(px_c), 2)
+            bucket["nearChgPct"] = 0.0 if np.isnan(chg_pct_v) else round(float(chg_pct_v), 2)
+
+    out: dict[str, dict] = {}
+    for sid, b in by_stock.items():
+        # 主契約口數（若有標準與小型同時掛牌，優先取標準契約口數，並保留折合總張數）
+        std_contracts = [c for c in b["contracts"].values() if c["mult"] == 2000]
+        main_list = std_contracts if std_contracts else list(b["contracts"].values())
+        main_list.sort(key=lambda x: x["vol"], reverse=True)
+        main_c = main_list[0]
+
+        spot_px = float(spot_prices.get(sid, 0.0))
+        near_px = float(b["nearClose"] or spot_px)
+        basis = round(near_px - spot_px, 2) if (spot_px > 0 and near_px > 0) else 0.0
+        basis_pct = round(((near_px / spot_px) - 1.0) * 100.0, 2) if (spot_px > 0 and near_px > 0) else 0.0
+
+        spot_lots = float(spot_vol_lots.get(sid, 0.0))
+        eq_lots = round(b["eqSpotLots"], 1)
+        to_spot_pct = round((eq_lots / spot_lots) * 100.0, 1) if spot_lots > 0 else 0.0
+
+        out[sid] = {
+            "code": main_c["code"],
+            "mult": main_c["mult"],
+            "nearMonth": b["nearMonth"],
+            "nearClose": near_px,
+            "nearChgPct": b["nearChgPct"],
+            "basis": basis,
+            "basisPct": basis_pct,
+            "volContracts": int(main_c["vol"]),
+            "oiContracts": int(main_c["oi"]),
+            "eqSpotLots": eq_lots,
+            "eqOiLots": round(b["eqOiLots"], 1),
+            "toSpotPct": to_spot_pct,
+        }
+
+    print(f"📈 取得期交所個股期貨（股期）有效標的: {len(out)} 檔 (日期: {fut_date or '最新'})")
+    return out, fut_date
+
+
+def update_rolling_futures(prev_rec: dict | None, latest_f: dict | None, market_date: str) -> dict:
+    """維護近 5 日個股期貨成交口數與未平倉 OI 滾動紀錄，計算爆量倍數 (volRatio) 與 OI 單日增減"""
+    prev_f = (prev_rec or {}).get("futures") or {}
+    prev_hist = list(prev_f.get("hist") or [])
+
+    if not latest_f:
+        if prev_f and prev_f.get("code"):
+            return prev_f
+        return {
+            "code": "", "mult": 2000, "nearMonth": "", "nearClose": 0.0, "nearChgPct": 0.0,
+            "basis": 0.0, "basisPct": 0.0, "volContracts": 0, "oiContracts": 0, "oiChg": 0,
+            "eqSpotLots": 0.0, "toSpotPct": 0.0, "volRatio": 0.0, "avg5dVol": 0, "hist": [],
+        }
+
+    f_date = market_date or ""
+    hist = [h for h in prev_hist if h and h[0] != f_date]
+    prev_oi = hist[-1][2] if (hist and len(hist[-1]) >= 3) else int(prev_f.get("oiContracts") or latest_f["oiContracts"])
+    hist.append([f_date, int(latest_f["volContracts"]), int(latest_f["oiContracts"])])
+    hist = hist[-5:]
+
+    avg_vol = (sum(int(h[1]) for h in hist) / len(hist)) if hist else 0.0
+    vol_ratio = round(latest_f["volContracts"] / avg_vol, 2) if avg_vol > 0 else (1.0 if latest_f["volContracts"] > 0 else 0.0)
+    oi_chg = int(latest_f["oiContracts"]) - int(prev_oi)
+
+    return {
+        "code": latest_f["code"],
+        "mult": int(latest_f["mult"]),
+        "nearMonth": latest_f["nearMonth"],
+        "nearClose": latest_f["nearClose"],
+        "nearChgPct": latest_f["nearChgPct"],
+        "basis": latest_f["basis"],
+        "basisPct": latest_f["basisPct"],
+        "volContracts": int(latest_f["volContracts"]),
+        "oiContracts": int(latest_f["oiContracts"]),
+        "oiChg": oi_chg,
+        "eqSpotLots": latest_f["eqSpotLots"],
+        "toSpotPct": latest_f["toSpotPct"],
+        "volRatio": vol_ratio,
+        "avg5dVol": int(round(avg_vol)),
+        "hist": hist,
+    }
+
+
+# ==============================================================================
 # 5C. 市場過熱／恐慌溫度計宏觀數據（^VIX、^VIX3M 期限結構、^TWII 加權乖離、大盤融資）
 # ==============================================================================
 def _yf_close_series(symbol: str, period: str = "6mo") -> pd.Series:
@@ -1590,130 +1848,209 @@ def parse_zgb_table_rows(html: str) -> tuple[str, list[dict]]:
     return data_date, list(rows_by_id.values())
 
 
+KEY_BRANCH_DAY_WINDOWS = (1, 3, 5, 10, 20)
+
+
 def fetch_key_broker_branches(
     all_vol_lots: dict[str, float],
     all_val_k: dict[str, float] | None = None,
     latest_market_date: str = "",
     prev_branches: list[dict] | None = None,
+    output_stocks: list[dict] | None = None,
 ) -> list[dict]:
     """
-    從 MoneyDJ 公開分點報表抓取 18 檔關鍵分點（國泰-敦南、凱基-城中、凱基-台北、元大-土城永寧等）
-    當日買賣超 TOP 8（張數與佔個股成交比%）與買賣總金額（億元）。
-    單一分點抓取失敗時自動保留前次快取不中斷主流程。
+    從 MoneyDJ 公開分點報表抓取 20 大關鍵分點（國泰-敦南、凱基-城中、凱基-台北、元大-土城永寧等）
+    不同天數（1日 / 3日 / 5日 / 10日 / 20日）買賣超 TOP 8（張數與金額雙排行）與買賣總金額（億元）。
+    採用多執行緒並發抓取並保留前次快取備援，兼顧速度與穩定度。
     """
     prev_by_name = {
         b.get("name", ""): b for b in (prev_branches or []) if isinstance(b, dict) and b.get("name")
     }
-    session = requests.Session()
+    val_k_map = all_val_k or {}
+
+    # 預先計算各天期 (1, 3, 5, 10, 20日) 的個股累計成交張數與成交金額(仟元)，讓多日佔比更精準
+    period_vol_lots: dict[int, dict[str, float]] = {d: dict(all_vol_lots) for d in KEY_BRANCH_DAY_WINDOWS}
+    period_val_k: dict[int, dict[str, float]] = {d: dict(val_k_map) for d in KEY_BRANCH_DAY_WINDOWS}
+    for d in KEY_BRANCH_DAY_WINDOWS:
+        if d <= 1:
+            continue
+        for sid, v in all_vol_lots.items():
+            period_vol_lots[d][sid] = float(v) * d
+        for sid, vk in val_k_map.items():
+            period_val_k[d][sid] = float(vk) * d
+
+    for st in (output_stocks or []):
+        sid = str(st.get("id", "")).strip()
+        bars_d = st.get("bars", {}).get("D", [])
+        if not sid or not bars_d:
+            continue
+        for d in KEY_BRANCH_DAY_WINDOWS:
+            sub = bars_d[-d:]
+            sum_lots = sum(max(0.0, float(b[5])) for b in sub if len(b) >= 6)
+            sum_val_k = sum(max(0.0, float(b[5]) * float(b[4])) for b in sub if len(b) >= 6)
+            if sum_lots > 0:
+                period_vol_lots[d][sid] = sum_lots
+            if sum_val_k > 0:
+                period_val_k[d][sid] = sum_val_k
+
+    # 先解析所有無明確分點代碼的券商下拉選單
+    init_session = requests.Session()
     broker_opt_cache: dict[str, dict[str, str]] = {}
-    results: list[dict] = []
+    resolved_targets: list[tuple[int, str, str, str, list[str], bool]] = []
 
-    for broker_code, explicit_b, display_name, tags, default_fav in KEY_BROKER_BRANCHES:
+    for idx_b, (broker_code, explicit_b, display_name, tags, default_fav) in enumerate(KEY_BROKER_BRANCHES):
+        b_code = explicit_b
+        if not b_code:
+            if broker_code not in broker_opt_cache:
+                opt_html = _fetch_zgb_html(init_session, {"a": broker_code, "b": broker_code, "c": "E", "d": "1"})
+                broker_opt_cache[broker_code] = parse_zgb_branch_options(opt_html)
+                time.sleep(0.10)
+            opts = broker_opt_cache.get(broker_code, {})
+            b_code = opts.get(display_name) or opts.get(display_name.replace("-", "")) or ""
+            if not b_code:
+                short_key = display_name.split("-")[-1]
+                for k, v in opts.items():
+                    if short_key and short_key in k:
+                        b_code = v
+                        break
+        resolved_targets.append((idx_b, broker_code, b_code, display_name, list(tags), bool(default_fav)))
+
+    def _fetch_one_window(sess: requests.Session, broker_code: str, b_code: str, days: int) -> dict | None:
+        d_str = str(days)
+        # 1) 張數報表 (MoneyDJ 規範: c=E 為買進/賣出張數, d=天數)
+        html_lots = _fetch_zgb_html(sess, {"a": broker_code, "b": b_code, "c": "E", "d": d_str})
+        dt_lots, rows_lots = parse_zgb_table_rows(html_lots)
+        time.sleep(0.07)
+
+        # 2) 金額報表 (MoneyDJ 規範: c=B 為買進/賣出金額[仟元], d=天數)
+        html_amt = _fetch_zgb_html(sess, {"a": broker_code, "b": b_code, "c": "B", "d": d_str})
+        dt_amt, rows_amt = parse_zgb_table_rows(html_amt)
+        time.sleep(0.07)
+
+        # 防呆保護：依表頭關鍵字二次確認「買進張數」與「買進金額」不顛倒
+        if ("買進金額" in html_lots and "買進張數" not in html_lots) and ("買進張數" in html_amt):
+            dt_lots, dt_amt = dt_amt, dt_lots
+            rows_lots, rows_amt = rows_amt, rows_lots
+
+        if not rows_lots and not rows_amt:
+            return None
+
+        lots_by_id = {r["id"]: r for r in rows_lots}
+        amt_by_id = {r["id"]: r for r in rows_amt}
+        vol_map_d = period_vol_lots.get(days, all_vol_lots)
+        val_map_d = period_val_k.get(days, val_k_map)
+
+        total_buy_yi = round(sum(max(0.0, r["buy"]) for r in rows_amt) / 100_000.0, 2) if rows_amt else 0.0
+        total_sell_yi = round(sum(max(0.0, r["sell"]) for r in rows_amt) / 100_000.0, 2) if rows_amt else 0.0
+        net_yi = round(total_buy_yi - total_sell_yi, 2)
+
+        def _format_top_lots(items: list[dict], limit: int = 8) -> list:
+            out_list = []
+            for r in items[:limit]:
+                sid = r["id"]
+                net_lots = int(round(r["net"]))
+                vol_lots = float(vol_map_d.get(sid, 0.0))
+                ratio = round(min(100.0, (abs(net_lots) / vol_lots) * 100.0), 1) if vol_lots > 0 else 0.0
+                a_rec = amt_by_id.get(sid)
+                net_wan = round(a_rec["net"] / 10.0, 1) if a_rec else 0.0
+                # [代號, 名稱, 買賣超張數, 買賣超量比%, 買賣超萬元]
+                out_list.append([sid, r["name"], net_lots, ratio, net_wan])
+            return out_list
+
+        def _format_top_amt(items: list[dict], limit: int = 8) -> list:
+            out_list = []
+            for r in items[:limit]:
+                sid = r["id"]
+                net_k = float(r["net"])
+                net_wan = round(net_k / 10.0, 1)
+                val_k = float(val_map_d.get(sid, 0.0))
+                ratio = round(min(100.0, (abs(net_k) / val_k) * 100.0), 1) if val_k > 0 else 0.0
+                l_rec = lots_by_id.get(sid)
+                net_lots = int(round(l_rec["net"])) if l_rec else 0
+                # [代號, 名稱, 買賣超萬元, 買賣超金額比%, 買賣超張數]
+                out_list.append([sid, r["name"], net_wan, ratio, net_lots])
+            return out_list
+
+        buys_lots = sorted([r for r in rows_lots if r["net"] > 0], key=lambda x: x["net"], reverse=True)
+        sells_lots = sorted([r for r in rows_lots if r["net"] < 0], key=lambda x: x["net"])
+        buys_amt = sorted([r for r in rows_amt if r["net"] > 0], key=lambda x: x["net"], reverse=True)
+        sells_amt = sorted([r for r in rows_amt if r["net"] < 0], key=lambda x: x["net"])
+
+        return {
+            "date": dt_lots or dt_amt or latest_market_date,
+            "buyYi": total_buy_yi,
+            "sellYi": total_sell_yi,
+            "netYi": net_yi,
+            "topBuy": _format_top_lots(buys_lots, 8),
+            "topSell": _format_top_lots(sells_lots, 8),
+            "topBuyAmt": _format_top_amt(buys_amt, 8),
+            "topSellAmt": _format_top_amt(sells_amt, 8),
+        }
+
+    def _worker_branch(item: tuple[int, str, str, str, list[str], bool]) -> tuple[int, dict | None]:
+        idx_b, broker_code, b_code, display_name, tags, default_fav = item
+        prev_obj = prev_by_name.get(display_name)
+        if not b_code:
+            return idx_b, prev_obj
+        sess = requests.Session()
+        prev_by_days = (prev_obj or {}).get("byDays") or {}
+        by_days: dict[str, dict] = {}
         try:
-            b_code = explicit_b
-            if not b_code:
-                if broker_code not in broker_opt_cache:
-                    opt_html = _fetch_zgb_html(session, {"a": broker_code, "b": broker_code, "c": "E", "d": "1"})
-                    broker_opt_cache[broker_code] = parse_zgb_branch_options(opt_html)
-                    time.sleep(0.12)
-                opts = broker_opt_cache.get(broker_code, {})
-                b_code = opts.get(display_name) or opts.get(display_name.replace("-", "")) or ""
-                if not b_code:
-                    # 嘗試部分比對（如含括號或簡稱）
-                    short_key = display_name.split("-")[-1]
-                    for k, v in opts.items():
-                        if short_key and short_key in k:
-                            b_code = v
-                            break
+            for d in KEY_BRANCH_DAY_WINDOWS:
+                d_key = str(d)
+                win_data = _fetch_one_window(sess, broker_code, b_code, d)
+                if win_data:
+                    by_days[d_key] = win_data
+                elif d_key in prev_by_days:
+                    by_days[d_key] = prev_by_days[d_key]
+                elif d == 1 and prev_obj and prev_obj.get("topBuy"):
+                    by_days["1"] = {
+                        "date": prev_obj.get("date", latest_market_date),
+                        "buyYi": prev_obj.get("buyYi", 0.0),
+                        "sellYi": prev_obj.get("sellYi", 0.0),
+                        "netYi": prev_obj.get("netYi", 0.0),
+                        "topBuy": prev_obj.get("topBuy", []),
+                        "topSell": prev_obj.get("topSell", []),
+                        "topBuyAmt": prev_obj.get("topBuyAmt", []),
+                        "topSellAmt": prev_obj.get("topSellAmt", []),
+                    }
 
-            if not b_code:
-                if display_name in prev_by_name:
-                    results.append(prev_by_name[display_name])
-                continue
+            d1 = by_days.get("1")
+            if not d1:
+                return idx_b, prev_obj
 
-            # 1) 張數報表 (MoneyDJ 規範: c=E 為買進/賣出張數, d=1)
-            html_lots = _fetch_zgb_html(session, {"a": broker_code, "b": b_code, "c": "E", "d": "1"})
-            dt_lots, rows_lots = parse_zgb_table_rows(html_lots)
-            time.sleep(0.12)
-
-            # 2) 金額報表 (MoneyDJ 規範: c=B 為買進/賣出金額[仟元], d=1)
-            html_amt = _fetch_zgb_html(session, {"a": broker_code, "b": b_code, "c": "B", "d": "1"})
-            dt_amt, rows_amt = parse_zgb_table_rows(html_amt)
-            time.sleep(0.12)
-
-            # 防呆保護：依表頭關鍵字二次確認「買進張數」與「買進金額」不顛倒
-            if ("買進金額" in html_lots and "買進張數" not in html_lots) and ("買進張數" in html_amt):
-                dt_lots, dt_amt = dt_amt, dt_lots
-                rows_lots, rows_amt = rows_amt, rows_lots
-
-            if not rows_lots and not rows_amt:
-                if display_name in prev_by_name:
-                    results.append(prev_by_name[display_name])
-                continue
-
-            lots_by_id = {r["id"]: r for r in rows_lots}
-            amt_by_id = {r["id"]: r for r in rows_amt}
-            val_k_map = all_val_k or {}
-            total_buy_yi = round(sum(max(0.0, r["buy"]) for r in rows_amt) / 100_000.0, 2) if rows_amt else 0.0
-            total_sell_yi = round(sum(max(0.0, r["sell"]) for r in rows_amt) / 100_000.0, 2) if rows_amt else 0.0
-            net_yi = round(total_buy_yi - total_sell_yi, 2)
-
-            def _format_top_lots(items: list[dict], limit: int = 8) -> list:
-                out_list = []
-                for r in items[:limit]:
-                    sid = r["id"]
-                    net_lots = int(round(r["net"]))
-                    vol_lots = float(all_vol_lots.get(sid, 0.0))
-                    ratio = round(min(100.0, (abs(net_lots) / vol_lots) * 100.0), 1) if vol_lots > 0 else 0.0
-                    a_rec = amt_by_id.get(sid)
-                    net_wan = round(a_rec["net"] / 10.0, 1) if a_rec else 0.0
-                    # [代號, 名稱, 買賣超張數, 買賣超量比%, 買賣超萬元]
-                    out_list.append([sid, r["name"], net_lots, ratio, net_wan])
-                return out_list
-
-            def _format_top_amt(items: list[dict], limit: int = 8) -> list:
-                out_list = []
-                for r in items[:limit]:
-                    sid = r["id"]
-                    net_k = float(r["net"])
-                    net_wan = round(net_k / 10.0, 1)
-                    val_k = float(val_k_map.get(sid, 0.0))
-                    ratio = round(min(100.0, (abs(net_k) / val_k) * 100.0), 1) if val_k > 0 else 0.0
-                    l_rec = lots_by_id.get(sid)
-                    net_lots = int(round(l_rec["net"])) if l_rec else 0
-                    # [代號, 名稱, 買賣超萬元, 買賣超金額比%, 買賣超張數]
-                    out_list.append([sid, r["name"], net_wan, ratio, net_lots])
-                return out_list
-
-            buys_lots = sorted([r for r in rows_lots if r["net"] > 0], key=lambda x: x["net"], reverse=True)
-            sells_lots = sorted([r for r in rows_lots if r["net"] < 0], key=lambda x: x["net"])
-            buys_amt = sorted([r for r in rows_amt if r["net"] > 0], key=lambda x: x["net"], reverse=True)
-            sells_amt = sorted([r for r in rows_amt if r["net"] < 0], key=lambda x: x["net"])
-
-            results.append({
+            return idx_b, {
                 "id": f"{broker_code}_{b_code}",
                 "name": display_name,
                 "brokerCode": broker_code,
                 "branchCode": b_code,
-                "tags": list(tags),
-                "defaultFav": bool(default_fav),
-                "date": dt_lots or dt_amt or latest_market_date,
-                "buyYi": total_buy_yi,
-                "sellYi": total_sell_yi,
-                "netYi": net_yi,
-                "topBuy": _format_top_lots(buys_lots, 8),
-                "topSell": _format_top_lots(sells_lots, 8),
-                "topBuyAmt": _format_top_amt(buys_amt, 8),
-                "topSellAmt": _format_top_amt(sells_amt, 8),
-            })
+                "tags": tags,
+                "defaultFav": default_fav,
+                "date": d1.get("date") or latest_market_date,
+                "buyYi": d1.get("buyYi", 0.0),
+                "sellYi": d1.get("sellYi", 0.0),
+                "netYi": d1.get("netYi", 0.0),
+                "topBuy": d1.get("topBuy", []),
+                "topSell": d1.get("topSell", []),
+                "topBuyAmt": d1.get("topBuyAmt", []),
+                "topSellAmt": d1.get("topSellAmt", []),
+                "byDays": by_days,
+            }
         except Exception as e:
             print(f"   [關鍵分點略過 {display_name}] {e}")
-            if display_name in prev_by_name:
-                results.append(prev_by_name[display_name])
+            return idx_b, prev_obj
 
-    print(f"🏦 取得關鍵分點進出明細: {len(results)}/{len(KEY_BROKER_BRANCHES)} 家")
+    ordered_map: dict[int, dict] = {}
+    with ThreadPoolExecutor(max_workers=5) as pool:
+        futures = [pool.submit(_worker_branch, item) for item in resolved_targets]
+        for fut in as_completed(futures):
+            idx_b, res_obj = fut.result()
+            if res_obj:
+                ordered_map[idx_b] = res_obj
+
+    results = [ordered_map[i] for i in sorted(ordered_map.keys())]
+    print(f"🏦 取得關鍵分點多天期進出明細 (1/3/5/10/20日): {len(results)}/{len(KEY_BROKER_BRANCHES)} 家")
     return results
-
 
 
 # ==============================================================================
@@ -2583,12 +2920,15 @@ def main():
 
     valid_dates = [d for d in market_dates.values() if d]
     latest_market_date = max(valid_dates) if valid_dates else now_tw.strftime("%Y-%m-%d")
+    existing = load_existing_cache(CONFIG["OUTPUT_FILE"])
+    stf_map = fetch_taifex_stf_contract_map(existing.get("meta", {}).get("stfContractMap"))
+    spot_px_map = {s["id"]: float(s.get("openapiClose") or 0.0) for s in liquid_stocks}
+    futures_map, futures_date = fetch_official_stock_futures(stf_map, spot_px_map, all_vol_lots)
     print(
         f"📊 TWSE日: {market_dates['twse']} | TPEx日: {market_dates['tpex']} | "
         f"高量池: {len(liquid_stocks)} 檔 | 權證對應標的: {len(warrant_map)} 檔"
     )
 
-    existing = load_existing_cache(CONFIG["OUTPUT_FILE"])
     prev_by_id = {s["id"]: s for s in existing.get("stocks", [])}
 
     is_same_schema = existing.get("meta", {}).get("schemaVersion", 0) >= 3
@@ -2709,6 +3049,7 @@ def main():
             mom_obj = compute_momentum_metrics(bars_d, bars_w, inst_info, item["valYi"], inst_5d_yi)
             margin_obj = update_rolling_margin(prev_rec, margin_map.get(sid), latest_market_date)
             warrant_obj = update_rolling_warrant(prev_rec, warrant_map.get(sid), latest_market_date, item["valYi"])
+            futures_obj = update_rolling_futures(prev_rec, futures_map.get(sid), futures_date or latest_market_date)
 
             output_stocks.append({
                 "id": sid,
@@ -2734,6 +3075,7 @@ def main():
                 "momentum": mom_obj,
                 "margin": margin_obj,
                 "warrant": warrant_obj,
+                "futures": futures_obj,
                 "bars": {
                     "M": bars_m,
                     "W": bars_w,
@@ -2763,6 +3105,7 @@ def main():
         all_val_k=all_val_k,
         latest_market_date=latest_market_date,
         prev_branches=existing.get("keyBranches"),
+        output_stocks=output_stocks,
     )
     prev_inst_hist = existing.get("meta", {}).get("dailyDigest", {}).get("instHist")
     market_inst_hist, market_inst_summary = fetch_twse_market_inst_history(
@@ -2791,6 +3134,8 @@ def main():
             "keyBranchCount": len(key_branches),
             "marginCount": len(margin_map),
             "warrantUnderlyingCount": len(warrant_map),
+            "futuresUnderlyingCount": len(futures_map),
+            "stfContractMap": {k: list(v) for k, v in stf_map.items()},
             "marketWeather": market_weather,
             "marketMacro": market_macro,
             "sectorFlows": sector_flows,
