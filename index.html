@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-<title>台股布林 × 精準即時指數 × 資金泡泡 v6.2</title>
+<title>台股布林 × 順滑手勢看盤版 v6.3</title>
 <style>
   :root {
     --bg: #121212;
@@ -37,6 +37,8 @@
     line-height: 1.4;
     min-height: 100vh;
     overflow-x: hidden;
+    overscroll-behavior-x: none;
+    -webkit-overflow-scrolling: touch;
   }
 
   ::-webkit-scrollbar { width: 6px; height: 6px; }
@@ -823,7 +825,7 @@
     border-radius: 14px; border: 1px solid #363a45; box-shadow: 0 18px 50px rgba(0,0,0,0.85);
     margin: 0;
   }
-  #detailCanvas { width: 100%; height: 100%; display: block; touch-action: none; cursor: crosshair; }
+  #detailCanvas { width: 100%; height: 100%; display: block; touch-action: pan-y; cursor: crosshair; }
   .canvas-legend {
     position: absolute; top: 6px; left: 8px; right: 68px; display: flex; flex-wrap: wrap; gap: 7px;
     font-size: 10.5px; background: rgba(19, 23, 34, 0.78); padding: 3px 7px; border-radius: 6px;
@@ -2089,6 +2091,80 @@
     flex-direction: column;
     gap: 8px;
   }
+
+  /* ==========================================================================
+     v6.3 Smooth Touch Scroll & Swipe Gesture System
+     ========================================================================== */
+  .sheet-body {
+    -webkit-overflow-scrolling: touch;
+    overscroll-behavior-y: contain;
+    scroll-behavior: smooth;
+  }
+  .chips-scroll, .top-subtabs, .mkt-ticker, .tv-fav-bar, .mom-tbl-wrap {
+    -webkit-overflow-scrolling: touch;
+    scroll-behavior: smooth;
+  }
+  .sheet-grabber {
+    width: 38px;
+    height: 4px;
+    border-radius: 99px;
+    background: var(--border);
+    margin: 7px auto 0;
+    flex-shrink: 0;
+  }
+  .swipe-edge-pill {
+    position: fixed;
+    top: 50%;
+    transform: translateY(-50%) scale(0.92);
+    z-index: 190;
+    background: var(--bg-elev);
+    border: 1.5px solid var(--gold);
+    color: var(--text-strong);
+    padding: 8px 14px;
+    border-radius: 999px;
+    font-size: 13px;
+    font-weight: 800;
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+    pointer-events: none;
+    opacity: 0;
+    transition: opacity 0.14s ease, transform 0.14s ease;
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    white-space: nowrap;
+  }
+  .swipe-edge-pill.left { left: 12px; }
+  .swipe-edge-pill.right { right: 12px; }
+  .swipe-edge-pill.show {
+    opacity: 1;
+    transform: translateY(-50%) scale(1);
+  }
+  #mainView {
+    will-change: transform;
+    transition: transform 0.18s cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  .detail-nav-arrows {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+  }
+  .detail-step-btn {
+    border: 1px solid var(--border);
+    background: var(--bg-pill);
+    color: var(--text);
+    width: 26px;
+    height: 26px;
+    border-radius: 7px;
+    font-size: 14px;
+    font-weight: 800;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+  }
+  .detail-step-btn:hover { border-color: var(--gold); color: var(--gold); }
+  .detail-step-btn:disabled { opacity: 0.35; pointer-events: none; }
+
 </style>
 </head>
 <body>
@@ -2211,10 +2287,15 @@
 </nav>
 <!-- Detail Sheet -->
 <div class="sheet-backdrop" id="detailSheet">
-  <div class="sheet-box">
-    <div class="sheet-head">
+  <div class="sheet-box" id="detailSheetBox">
+    <div class="sheet-grabber"></div>
+    <div class="sheet-head" id="detailSheetHead">
       <div style="min-width:0;">
-        <div style="display:flex;align-items:center;gap:7px;flex-wrap:wrap;">
+        <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+          <div class="detail-nav-arrows">
+            <button class="detail-step-btn" id="dPrevBtn" title="上一檔個股（或向右滑動詳情頁）">‹</button>
+            <button class="detail-step-btn" id="dNextBtn" title="下一檔個股（或向左滑動詳情頁）">›</button>
+          </div>
           <strong style="font-size:17px;color:var(--text-strong);" id="dTitle">--</strong>
           <span class="score-pill sc-S" id="dScorePill">S 88</span>
           <span style="font-size:16.5px;font-weight:800;font-family:ui-monospace,monospace;" id="dPrice">--</span>
@@ -2498,6 +2579,7 @@
 </div>
 
 <div class="toast" id="toast">已更新</div>
+<div class="swipe-edge-pill right" id="swipeEdgePill"></div>
 
 
 <script>
@@ -6305,10 +6387,38 @@
     return new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Taipei", year: "numeric", month: "2-digit", day: "2-digit" }).format(d);
   }
 
-  function openDetail(stockId) {
+  let detailNavList = [];
+
+  function buildDetailNavList() {
+    if (cfg.nav === "screener" || cfg.nav === "fav") {
+      const curList = getFilteredList().map(x => x.id);
+      if (curList.includes(cfg.detailId)) return curList;
+    }
+    const poolIds = EVALUATED.filter(x => x.passMoney).sort((a, b) => b.score - a.score).map(x => x.id);
+    if (poolIds.includes(cfg.detailId)) return poolIds;
+    return [cfg.detailId];
+  }
+
+  function stepDetailStock(delta) {
+    if (!detailNavList.length) detailNavList = buildDetailNavList();
+    const idx = detailNavList.indexOf(cfg.detailId);
+    if (idx < 0) return;
+    const nextIdx = idx + delta;
+    if (nextIdx < 0 || nextIdx >= detailNavList.length) {
+      showToast(delta < 0 ? "已是第一檔" : "已是最後一檔");
+      return;
+    }
+    const nextId = detailNavList[nextIdx];
+    const sb = document.querySelector("#detailSheet .sheet-body");
+    if (sb) sb.scrollTo({ top: 0, behavior: "smooth" });
+    openDetail(nextId, true);
+  }
+
+  function openDetail(stockId, keepNavList = false) {
     const st = findAnyStock(stockId);
     if (!st) return;
     cfg.detailId = stockId;
+    if (!keepNavList) detailNavList = buildDetailNavList();
     cfg.detailTf = st.primaryTf || "D";
     if (!st.bars[cfg.detailTf] || st.bars[cfg.detailTf].length < 5) cfg.detailTf = "D";
     if (st.isCustomOnly) {
@@ -6359,6 +6469,11 @@
     }
     document.getElementById("dMeta").textContent = `${st.sector}${secQuadStr} ｜ 成交值 ${st.valYi.toFixed(1)} 億 ｜ 日動能 ${st.momentum.daily} (${st.momentum.dailyDelta >= 0 ? "+" : ""}${st.momentum.dailyDelta})`;
     document.getElementById("dFavBtn").textContent = FAVORITES.has(st.id) ? "♥ 已自選" : "♡ 自選";
+    const navIdx = detailNavList.indexOf(st.id);
+    const prevBtn = document.getElementById("dPrevBtn");
+    const nextBtn = document.getElementById("dNextBtn");
+    if (prevBtn) prevBtn.disabled = (navIdx <= 0);
+    if (nextBtn) nextBtn.disabled = (navIdx < 0 || navIdx >= detailNavList.length - 1);
     document.getElementById("dBbSettingLbl").textContent = `T${cfg.bbLen} · ${cfg.bbStd.toFixed(1)}σ`;
 
     document.getElementById("dPenaltyWrap").innerHTML = st.penalties.length
@@ -7121,6 +7236,8 @@
   }
 
   function updateTvToolbarUi() {
+    const cvEl = document.getElementById("detailCanvas");
+    if (cvEl) cvEl.style.touchAction = (tvState.tool === "cursor") ? "pan-y" : "none";
     const curBtn = document.getElementById("btnTvCursor");
     if (curBtn) curBtn.classList.toggle("active", tvState.tool === "cursor");
     const magBtn = document.getElementById("btnTvMagnet");
@@ -7287,18 +7404,195 @@ if condition_big and (condition_buyA or condition_buyC) then ret = 1;`;
   // ==========================================================================
   // 9. Event Bindings
   // ==========================================================================
+  const NAV_ORDER = ["overview", "screener", "chips", "flow", "fav"];
+  const NAV_LABELS = { overview: "總覽", screener: "選股", chips: "籌碼", flow: "動能板塊", fav: "自選" };
+  const tabScrollPos = { overview: 0, screener: 0, chips: 0, flow: 0, fav: 0 };
+
+  function switchMainNav(nextNav, restoreScroll = true) {
+    if (!NAV_ORDER.includes(nextNav)) return;
+    if (cfg.nav === nextNav) {
+      window.scrollTo({ top: 0, behavior: "smooth" });
+      return;
+    }
+    tabScrollPos[cfg.nav] = window.scrollY || 0;
+    if (bubbleReplayTimer && !(nextNav === "flow" && cfg.flowSubTab === "sector")) {
+      clearInterval(bubbleReplayTimer); bubbleReplayTimer = null; cfg.secReplayIdx = -1;
+    }
+    cfg.nav = nextNav;
+    document.querySelectorAll("#bottomNav .nav-item").forEach(b => b.classList.toggle("active", b.dataset.nav === nextNav));
+    renderApp();
+    const targetY = restoreScroll ? (tabScrollPos[nextNav] || 0) : 0;
+    window.scrollTo({ top: targetY, behavior: "auto" });
+  }
+
   document.getElementById("bottomNav").addEventListener("click", e => {
     const btn = e.target.closest(".nav-item[data-nav]");
     if (!btn) return;
-    document.querySelectorAll("#bottomNav .nav-item").forEach(b => b.classList.remove("active"));
-    btn.classList.add("active");
-    if (bubbleReplayTimer && !(btn.dataset.nav === "flow" && cfg.flowSubTab === "sector")) {
-      clearInterval(bubbleReplayTimer); bubbleReplayTimer = null; cfg.secReplayIdx = -1;
-    }
-    cfg.nav = btn.dataset.nav;
-    renderApp();
-    window.scrollTo({ top: 0, behavior: "smooth" });
+    switchMainNav(btn.dataset.nav, true);
   });
+
+  document.getElementById("dPrevBtn").onclick = () => stepDetailStock(-1);
+  document.getElementById("dNextBtn").onclick = () => stepDetailStock(1);
+
+  // ==========================================================================
+  // 11. Global Touch Swipe Engine (Main Tabs + Bubble Timeline + Detail Sheet)
+  // ==========================================================================
+  (function initSmoothGestures() {
+    const mainEl = document.getElementById("mainView");
+    const edgePill = document.getElementById("swipeEdgePill");
+    let sx = 0, sy = 0, lock = "none", blocked = false;
+
+    function isHorizScrollable(target) {
+      if (!target || !target.closest) return false;
+      return !!target.closest(".chips-scroll, .top-subtabs, .mkt-ticker, .tv-fav-bar, .mom-tbl-wrap, #sectorBubbleCanvas, input[type='range']");
+    }
+
+    mainEl.addEventListener("touchstart", e => {
+      if (e.touches.length !== 1) { blocked = true; return; }
+      sx = e.touches[0].clientX;
+      sy = e.touches[0].clientY;
+      lock = "none";
+      blocked = isHorizScrollable(e.target);
+      mainEl.style.transition = "none";
+    }, { passive: true });
+
+    mainEl.addEventListener("touchmove", e => {
+      if (blocked || e.touches.length !== 1) return;
+      const dx = e.touches[0].clientX - sx;
+      const dy = e.touches[0].clientY - sy;
+      if (lock === "none") {
+        if (Math.abs(dx) < 12 && Math.abs(dy) < 12) return;
+        lock = (Math.abs(dx) > Math.abs(dy) * 1.35) ? "x" : "y";
+      }
+      if (lock !== "x") return;
+
+      const curIdx = NAV_ORDER.indexOf(cfg.nav);
+      const nextIdx = dx < 0 ? curIdx + 1 : curIdx - 1;
+      const hasTarget = nextIdx >= 0 && nextIdx < NAV_ORDER.length;
+      const damp = hasTarget ? 0.24 : 0.08;
+      mainEl.style.transform = `translate3d(${Math.round(dx * damp)}px, 0, 0)`;
+
+      if (edgePill) {
+        if (hasTarget && Math.abs(dx) > 24) {
+          const tName = NAV_LABELS[NAV_ORDER[nextIdx]];
+          edgePill.className = `swipe-edge-pill ${dx < 0 ? "right" : "left"} show`;
+          edgePill.textContent = dx < 0 ? `${tName} ›` : `‹ ${tName}`;
+        } else {
+          edgePill.classList.remove("show");
+        }
+      }
+    }, { passive: true });
+
+    mainEl.addEventListener("touchend", e => {
+      mainEl.style.transition = "transform 0.18s cubic-bezier(0.22, 1, 0.36, 1)";
+      mainEl.style.transform = "translate3d(0, 0, 0)";
+      if (edgePill) edgePill.classList.remove("show");
+      if (blocked || lock !== "x" || !e.changedTouches || !e.changedTouches[0]) {
+        lock = "none"; return;
+      }
+      const dx = e.changedTouches[0].clientX - sx;
+      const curIdx = NAV_ORDER.indexOf(cfg.nav);
+      if (dx <= -62 && curIdx < NAV_ORDER.length - 1) {
+        switchMainNav(NAV_ORDER[curIdx + 1], true);
+      } else if (dx >= 62 && curIdx > 0) {
+        switchMainNav(NAV_ORDER[curIdx - 1], true);
+      }
+      lock = "none";
+    }, { passive: true });
+
+    // Bubble Chart Horizontal Swipe -> Step through 5-Day Capital Flow Dates
+    let bSx = 0, bSy = 0;
+    document.addEventListener("touchstart", e => {
+      if (e.target && e.target.id === "sectorBubbleCanvas" && e.touches.length === 1) {
+        bSx = e.touches[0].clientX;
+        bSy = e.touches[0].clientY;
+      } else {
+        bSx = 0;
+      }
+    }, { passive: true });
+
+    document.addEventListener("touchend", e => {
+      if (!bSx || !e.changedTouches || !e.changedTouches[0]) return;
+      const dx = e.changedTouches[0].clientX - bSx;
+      const dy = e.changedTouches[0].clientY - bSy;
+      bSx = 0;
+      if (Math.abs(dx) > 45 && Math.abs(dx) > Math.abs(dy) * 1.4) {
+        const ds = getActiveSectorFlowDataset();
+        const dates = ds.dates || [];
+        if (dates.length >= 2) {
+          if (bubbleReplayTimer) { clearInterval(bubbleReplayTimer); bubbleReplayTimer = null; }
+          const cur = (cfg.secReplayIdx >= 0 && cfg.secReplayIdx < dates.length) ? cfg.secReplayIdx : (dates.length - 1);
+          const next = dx < 0 ? Math.min(dates.length - 1, cur + 1) : Math.max(0, cur - 1);
+          if (next !== cur) {
+            cfg.secReplayIdx = next;
+            renderApp();
+            showToast(`📅 資金軌跡：${dates[next]} (${next + 1}/${dates.length})`);
+          }
+        }
+      }
+    }, { passive: true });
+
+    // Detail Sheet: Pull-Down Header to Close + Horizontal Swipe on Info Area for Prev/Next Stock
+    const dSheet = document.getElementById("detailSheet");
+    const dBox = document.getElementById("detailSheetBox");
+    const dHead = document.getElementById("detailSheetHead");
+    let dhStartY = 0, dhDragging = false;
+
+    if (dHead && dBox) {
+      dHead.addEventListener("touchstart", e => {
+        if (e.touches.length !== 1 || e.target.closest("button")) return;
+        dhStartY = e.touches[0].clientY;
+        dhDragging = true;
+        dBox.style.transition = "none";
+      }, { passive: true });
+
+      dHead.addEventListener("touchmove", e => {
+        if (!dhDragging || e.touches.length !== 1) return;
+        const dy = Math.max(0, e.touches[0].clientY - dhStartY);
+        if (dy > 4) {
+          dBox.style.transform = `translate3d(0, ${Math.round(dy * 0.85)}px, 0)`;
+        }
+      }, { passive: true });
+
+      dHead.addEventListener("touchend", e => {
+        if (!dhDragging) return;
+        dhDragging = false;
+        dBox.style.transition = "transform 0.2s cubic-bezier(0.22, 1, 0.36, 1)";
+        const dy = (e.changedTouches && e.changedTouches[0]) ? (e.changedTouches[0].clientY - dhStartY) : 0;
+        if (dy > 75) {
+          dBox.style.transform = "translate3d(0, 100%, 0)";
+          setTimeout(() => {
+            dSheet.classList.remove("open");
+            dBox.style.transform = "";
+            toggleTvFullscreen(true);
+          }, 160);
+        } else {
+          dBox.style.transform = "translate3d(0, 0, 0)";
+        }
+      }, { passive: true });
+    }
+
+    // Horizontal swipe on Detail Sheet info cards (below chart) to step Prev/Next stock
+    const dBody = dSheet ? dSheet.querySelector(".sheet-body") : null;
+    let dbSx = 0, dbSy = 0, dbBlocked = false;
+    if (dBody) {
+      dBody.addEventListener("touchstart", e => {
+        if (e.touches.length !== 1) { dbBlocked = true; return; }
+        dbSx = e.touches[0].clientX;
+        dbSy = e.touches[0].clientY;
+        dbBlocked = !!e.target.closest("#detailCanvasBox, #tvOfficialWrap, .tv-fav-bar, .tf-group");
+      }, { passive: true });
+
+      dBody.addEventListener("touchend", e => {
+        if (dbBlocked || !e.changedTouches || !e.changedTouches[0]) return;
+        const dx = e.changedTouches[0].clientX - dbSx;
+        const dy = e.changedTouches[0].clientY - dbSy;
+        if (Math.abs(dx) > 68 && Math.abs(dx) > Math.abs(dy) * 1.5) {
+          stepDetailStock(dx < 0 ? 1 : -1);
+        }
+      }, { passive: true });
+    }
+  })();
 
   document.getElementById("filterChips").addEventListener("click", e => {
     const btn = e.target.closest(".chip-pill[data-chip]");
@@ -7906,14 +8200,24 @@ if condition_big and (condition_buyA or condition_buyC) then ret = 1;`;
     if (chartCache) drawDetailChart(chartCache.st);
   });
 
-  // Mobile Touch interactions (2-finger Pinch Zoom, 1-finger Pan or Tap-to-Draw)
+  // Mobile Touch interactions (Smart Direction Lock: Vertical Sheet Scroll vs Horizontal K-Line Pan + Inertia)
   let touchMoved = false;
+  let canvasTouchStartY = 0;
+  let canvasAxisLock = "none"; // none | pending | x | y
+  let canvasLastMoveX = 0;
+  let canvasLastMoveT = 0;
+  let canvasVelX = 0;
+  let canvasInertiaRaf = null;
+
   dCanvas.addEventListener("touchstart", e => {
     if (!chartCache) return;
+    if (canvasInertiaRaf) { cancelAnimationFrame(canvasInertiaRaf); canvasInertiaRaf = null; }
     touchMoved = false;
+    canvasVelX = 0;
     if (e.touches.length === 2) {
       e.preventDefault();
       tvState.dragging = false;
+      canvasAxisLock = "x";
       tvState.pinchStartDist = Math.hypot(
         e.touches[0].clientX - e.touches[1].clientX,
         e.touches[0].clientY - e.touches[1].clientY
@@ -7923,9 +8227,14 @@ if condition_big and (condition_buyA or condition_buyC) then ret = 1;`;
       if (tvState.tool === "cursor") {
         tvState.dragging = true;
         tvState.dragStartX = e.touches[0].clientX;
+        canvasTouchStartY = e.touches[0].clientY;
+        canvasLastMoveX = e.touches[0].clientX;
+        canvasLastMoveT = performance.now();
         tvState.dragStartPan = tvState.panOffset;
+        canvasAxisLock = "pending";
       } else {
         e.preventDefault();
+        canvasAxisLock = "x";
         handleChartHover(e.touches[0].clientX, e.touches[0].clientY);
       }
     }
@@ -7947,14 +8256,24 @@ if condition_big and (condition_buyA or condition_buyC) then ret = 1;`;
       const t = e.touches[0];
       if (tvState.tool === "cursor" && tvState.dragging) {
         const dx = t.clientX - tvState.dragStartX;
-        if (Math.abs(dx) > 6) {
-          e.preventDefault();
-          touchMoved = true;
-          tvState.panOffset = tvState.dragStartPan + Math.round(dx / Math.max(4, chartCache.stepX));
-          drawDetailChart(chartCache.st);
-        } else {
-          handleChartHover(t.clientX, t.clientY);
+        const dy = t.clientY - canvasTouchStartY;
+        if (canvasAxisLock === "pending") {
+          if (Math.abs(dx) < 8 && Math.abs(dy) < 8) return;
+          canvasAxisLock = (Math.abs(dx) > Math.abs(dy) * 1.15) ? "x" : "y";
         }
+        if (canvasAxisLock === "y") {
+          // Yield completely to native vertical sheet scroll!
+          return;
+        }
+        e.preventDefault();
+        touchMoved = true;
+        const now = performance.now();
+        const dt = Math.max(1, now - canvasLastMoveT);
+        canvasVelX = (t.clientX - canvasLastMoveX) / dt;
+        canvasLastMoveX = t.clientX;
+        canvasLastMoveT = now;
+        tvState.panOffset = tvState.dragStartPan + Math.round(dx / Math.max(4, chartCache.stepX));
+        drawDetailChart(chartCache.st);
       } else if (tvState.tool !== "cursor") {
         e.preventDefault();
         handleChartHover(t.clientX, t.clientY);
@@ -7964,7 +8283,27 @@ if condition_big and (condition_buyA or condition_buyC) then ret = 1;`;
 
   dCanvas.addEventListener("touchend", e => {
     if (!chartCache) return;
-    if (tvState.dragging) tvState.dragging = false;
+    if (tvState.dragging) {
+      tvState.dragging = false;
+      // Tap on chart in cursor mode shows crosshair & OHLCV at that candle
+      if (!touchMoved && canvasAxisLock !== "y" && e.changedTouches && e.changedTouches[0]) {
+        handleChartHover(e.changedTouches[0].clientX, e.changedTouches[0].clientY);
+      } else if (canvasAxisLock === "x" && Math.abs(canvasVelX) > 0.25) {
+        // Smooth momentum/inertia pan glide
+        let v = canvasVelX * 14;
+        let panFloat = tvState.panOffset;
+        const step = () => {
+          if (!chartCache || Math.abs(v) < 0.35) { canvasInertiaRaf = null; return; }
+          panFloat += v / Math.max(5, chartCache.stepX);
+          tvState.panOffset = Math.round(panFloat);
+          drawDetailChart(chartCache.st);
+          v *= 0.88;
+          canvasInertiaRaf = requestAnimationFrame(step);
+        };
+        canvasInertiaRaf = requestAnimationFrame(step);
+      }
+    }
+    canvasAxisLock = "none";
     if (tvState.tool !== "cursor" && e.changedTouches && e.changedTouches[0] && !touchMoved) {
       handleTvPlacePoint(e.changedTouches[0].clientX, e.changedTouches[0].clientY);
     }
