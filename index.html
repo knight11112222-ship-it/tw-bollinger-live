@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-<title>台股布林 × 股期雷達 × 08:30早報＋即時推播版 v6.7</title>
+<title>台股布林 × 股期雷達 × 08:30早報＋即時推播版 v6.8</title>
 <style>
   :root {
     --bg: #121212;
@@ -3654,25 +3654,27 @@
     const cas = document.getElementById("chkAlertSound");
     if (cas) cas.checked = !!LIVE_CFG.alertSound;
     const sam = document.getElementById("selAlertMult");
-    if (sam) sam.value = String(LIVE_CFG.alertMult || 2.0);
+    if (sam) sam.value = Number(LIVE_CFG.alertMult || 2.0).toFixed(1);
     const ibu = document.getElementById("inpBarkUrl");
     if (ibu) ibu.value = LIVE_CFG.barkUrl || "";
 
     const lbl = document.getElementById("lblWorkerStatus");
     if (!lbl) return;
+    const isLight = getTP().isLight;
+    const barkTag = LIVE_CFG.barkUrl ? " ｜ 📲 Bark推播已儲存" : "";
     if (!LIVE_CFG.workerUrl) {
-      lbl.textContent = "尚未設定 Worker 網址（目前使用 data.json 排程報價）";
+      lbl.textContent = `尚未設定 Worker 網址${barkTag}`;
       lbl.style.color = "var(--text-sub)";
     } else if (liveState.lastError) {
-      lbl.textContent = `⚠ 連線異常：${liveState.lastError}`;
-      lbl.style.color = "#fca5a5";
+      lbl.textContent = `⚠ 連線異常：${liveState.lastError}${barkTag}`;
+      lbl.style.color = isLight ? "#b91c1c" : "#fca5a5";
     } else if (liveState.active && liveState.lastCount > 0) {
-      const mTxt = liveState.isIntraday ? ` ｜ 預估量倍率 ×${liveState.estMult}` : " ｜ 盤後實量";
-      lbl.textContent = `✅ 即時連線正常：更新 ${liveState.lastCount} 檔 (${liveState.lastDate} ${liveState.lastTime}${mTxt})`;
-      lbl.style.color = "#34d399";
+      const mTxt = liveState.isIntraday ? ` ｜ 預估量×${liveState.estMult}` : " ｜ 盤後實量";
+      lbl.textContent = `✅ 已儲存並連線：${liveState.lastCount} 檔 (${liveState.lastTime}${mTxt})${barkTag}`;
+      lbl.style.color = isLight ? "#15803d" : "#34d399";
     } else {
-      lbl.textContent = `已儲存 Worker 網址（${isTwMarketOpenNow() ? "盤中待機" : "目前非盤中時段，可勾選強制測試或等 09:00 自動啟動"}）`;
-      lbl.style.color = "#fde68a";
+      lbl.textContent = `✅ 設定已儲存（${isTwMarketOpenNow() ? "盤中自動輪詢中" : "非盤中待機，09:00自動啟動"}）${barkTag}`;
+      lbl.style.color = isLight ? "#92400e" : "#fde68a";
     }
   }
 
@@ -9138,11 +9140,16 @@ if condition_big and (condition_buyA or condition_buyC) then ret = 1;`;
     }
   };
 
-  document.getElementById("btnSaveWorker").onclick = () => {
+  function persistWorkerAndAlertForm(triggerPoll = false, notifyMsg = "") {
     const raw = (document.getElementById("inpWorkerUrl").value || "").trim().replace(/\/+$/, "");
     if (raw && !/^https?:\/\//i.test(raw)) {
       showToast("請輸入完整的 https:// Worker 網址");
-      return;
+      return false;
+    }
+    const barkRaw = (document.getElementById("inpBarkUrl").value || "").trim();
+    if (barkRaw && !/^https?:\/\//i.test(barkRaw)) {
+      showToast("Bark 網址請以 https://api.day.app/ 開頭");
+      return false;
     }
     LIVE_CFG.workerUrl = raw;
     LIVE_CFG.cleared = !raw;
@@ -9152,19 +9159,36 @@ if condition_big and (condition_buyA or condition_buyC) then ret = 1;`;
     LIVE_CFG.alertEnabled = document.getElementById("chkAlertEnabled").checked;
     LIVE_CFG.alertSound = document.getElementById("chkAlertSound").checked;
     LIVE_CFG.alertMult = Number(document.getElementById("selAlertMult").value) || 2.0;
-    LIVE_CFG.barkUrl = (document.getElementById("inpBarkUrl").value || "").trim();
+    LIVE_CFG.barkUrl = barkRaw;
     saveLiveCfg();
     liveState.lastError = "";
-    if (LIVE_CFG.workerUrl) {
-      startLivePolling(true);
-      showToast(`已儲存 Worker，每 ${LIVE_CFG.intervalSec} 秒自動更新`);
-    } else {
-      stopLivePolling();
-      liveState.active = false;
-      showToast("已停用盤中即時連線");
+    if (triggerPoll) {
+      if (LIVE_CFG.workerUrl) startLivePolling(true);
+      else { stopLivePolling(); liveState.active = false; }
     }
     syncLiveUiControls();
     renderApp();
+    if (notifyMsg) showToast(notifyMsg);
+    return true;
+  }
+
+  ["inpWorkerUrl", "inpBarkUrl", "selLiveSec", "chkLiveAuto", "chkLiveForce", "selAlertMult", "chkAlertEnabled", "chkAlertSound"].forEach(elId => {
+    const el = document.getElementById(elId);
+    if (!el) return;
+    el.addEventListener("change", () => {
+      const shouldPoll = ["inpWorkerUrl", "selLiveSec", "chkLiveAuto", "chkLiveForce"].includes(elId);
+      persistWorkerAndAlertForm(shouldPoll, "✅ 設定已自動儲存");
+    });
+  });
+
+  document.getElementById("btnSaveWorker").onclick = () => {
+    const ok = persistWorkerAndAlertForm(true);
+    if (!ok) return;
+    if (LIVE_CFG.workerUrl) {
+      showToast(`✅ 已儲存設定（${LIVE_CFG.barkUrl ? "Worker＋Bark推播已啟用" : `每 ${LIVE_CFG.intervalSec} 秒更新`}）`);
+    } else {
+      showToast("已儲存設定（盤中即時輪詢已停用）");
+    }
   };
 
   document.getElementById("btnTestWorker").onclick = async () => {
@@ -9179,7 +9203,7 @@ if condition_big and (condition_buyA or condition_buyC) then ret = 1;`;
     LIVE_CFG.forceOutsideHours = document.getElementById("chkLiveForce").checked;
     saveLiveCfg();
     const lbl = document.getElementById("lblWorkerStatus");
-    if (lbl) { lbl.textContent = "⏳ 連線 Cloudflare Worker 抓取即時報價中..."; lbl.style.color = "#fde68a"; }
+    if (lbl) { lbl.textContent = "⏳ 連線 Cloudflare Worker 抓取即時報價中..."; lbl.style.color = getTP().isLight ? "#92400e" : "#fde68a"; }
     const n = await fetchLiveQuotesOnce(true);
     if (n > 0 && LIVE_CFG.autoPoll) startLivePolling(false);
   };
