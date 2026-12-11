@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-<title>台股布林 × 股期雷達 × 08:30早報＋即時推播版 v6.8</title>
+<title>台股布林 × 大盤貢獻排行 × 細產業漲跌分佈 v6.9</title>
 <style>
   :root {
     --bg: #121212;
@@ -2228,6 +2228,164 @@
   .alert-log-item.type-fut { border-left-color: var(--cyan); }
   .alert-log-item.type-dual { border-left-color: var(--gold); }
 
+
+  /* ==========================================================================
+     v6.9 Taiwan 3-Index Cards, TAIEX Contribution Ranking & Sub-Industry Breadth
+     ========================================================================== */
+  .idx-mini-card.idx-focus {
+    border-color: rgba(245, 184, 46, 0.55);
+    box-shadow: inset 0 0 0 1px rgba(245, 184, 46, 0.16);
+  }
+  .ov-quick-2 {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+  }
+  .ov-qpill {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 8px 11px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    cursor: pointer;
+    transition: border-color 0.15s;
+  }
+  .ov-qpill:hover { border-color: var(--gold); }
+
+  .contrib-card {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    overflow: hidden;
+  }
+  .contrib-hdr-grid {
+    display: grid;
+    grid-template-columns: 26px 1fr 1fr;
+    background: var(--bg-sub);
+    border-bottom: 1px solid var(--border);
+    font-size: 12px;
+    font-weight: 800;
+  }
+  .contrib-hdr-pos {
+    background: #b91c1c;
+    color: #ffffff;
+    text-align: center;
+    padding: 6px 4px;
+    letter-spacing: 0.5px;
+  }
+  .contrib-hdr-neg {
+    background: #15803d;
+    color: #ffffff;
+    text-align: center;
+    padding: 6px 4px;
+    letter-spacing: 0.5px;
+  }
+  [data-theme="paper"] .contrib-hdr-pos { background: #c94a4a; }
+  [data-theme="paper"] .contrib-hdr-neg { background: #1f8a68; }
+
+  .contrib-row {
+    display: grid;
+    grid-template-columns: 26px 1fr 1fr;
+    border-bottom: 1px solid var(--border);
+    align-items: stretch;
+  }
+  .contrib-row:last-child { border-bottom: none; }
+  .contrib-rk {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 12px;
+    font-weight: 800;
+    color: var(--gold);
+    font-family: ui-monospace, monospace;
+    background: var(--bg-sub);
+    border-right: 1px solid var(--border);
+  }
+  .contrib-cell {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 4px;
+    padding: 7px 8px;
+    min-width: 0;
+    cursor: pointer;
+    transition: background 0.13s;
+  }
+  .contrib-cell:hover { background: var(--bg-card-hover); }
+  .contrib-cell.pos-side { border-right: 1px solid var(--border); }
+  .contrib-st {
+    min-width: 0;
+    overflow: hidden;
+  }
+  .contrib-st-name {
+    font-size: 12.5px;
+    font-weight: 700;
+    color: var(--text-strong);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .contrib-st-id {
+    font-size: 10px;
+    color: var(--text-muted);
+    font-family: ui-monospace, monospace;
+  }
+  .contrib-pts {
+    font-size: 12.5px;
+    font-weight: 800;
+    font-family: ui-monospace, monospace;
+    flex-shrink: 0;
+  }
+
+  .subind-card {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    padding: 11px 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .subind-row {
+    display: grid;
+    grid-template-columns: minmax(88px, 1.15fr) 1fr 64px;
+    align-items: center;
+    gap: 8px;
+    padding: 5px 4px;
+    border-radius: 8px;
+    cursor: pointer;
+    transition: background 0.13s;
+  }
+  .subind-row:hover { background: var(--bg-card-hover); }
+  .subind-bar-track {
+    position: relative;
+    height: 14px;
+    background: var(--bg-sub);
+    border-radius: 6px;
+    overflow: hidden;
+    display: flex;
+    align-items: center;
+  }
+  .subind-bar-mid {
+    position: absolute;
+    left: 50%;
+    top: 0;
+    bottom: 0;
+    width: 1px;
+    background: var(--border);
+    z-index: 2;
+  }
+  .subind-bar-fill {
+    position: absolute;
+    top: 2px;
+    bottom: 2px;
+    border-radius: 4px;
+    transition: width 0.25s ease;
+  }
+
 </style>
 </head>
 <body>
@@ -2801,6 +2959,9 @@
     // Multi-Dimensional Screener Filters (collapsed by default in v6.0 for clean layout)
     digestOpen: false,
     thermoExpanded: false,
+    contribExpanded: false,
+    subIndTab: "concept", // concept | twse | tpex
+    subIndExpanded: false,
     fltPanelOpen: false,
     fltQuad: "all",       // all | inflow | rising | rotating | watching | ebbing
     fltTheme: "all",      // all | specific theme name
@@ -3294,6 +3455,7 @@
         sector: String(st.sector || ""),
         theme: String(st.theme || resolveThemeJs(String(st.id || ""), String(st.sector || ""))),
         valYi,
+        issuedSharesYi: Number(st.issuedSharesYi) || 0,
         price: Number(st.price) || 0,
         prevClose: Number(st.prevClose) || Number(st.price) || 0,
         foreign1dLots: st.foreign1dLots != null ? Number(st.foreign1dLots) : lastInst.foreign,
@@ -3906,6 +4068,26 @@
       } else {
         RAW_META.marketMacro.taiexIsLive = false;
         RAW_META.marketMacro.taiexNeedsWorkerUpdate = true;
+      }
+
+      const qOtc = [quotes["o00"], quotes["otc_o00.tw"]].find(q => q && Number(q.p) > 50);
+      if (qOtc) {
+        const otcP = Number(qOtc.p);
+        const otcY = Number(qOtc.y) > 50 ? Number(qOtc.y) : (Number(RAW_META.marketMacro.tpex) || otcP);
+        RAW_META.marketMacro.tpex = otcP;
+        RAW_META.marketMacro.tpexChg = +(otcP - otcY).toFixed(2);
+        RAW_META.marketMacro.tpexChgPct = otcY > 0 ? +(((otcP / otcY) - 1) * 100).toFixed(2) : 0;
+        RAW_META.marketMacro.tpexIsLive = true;
+      }
+
+      if (respData && respData.txf && Number(respData.txf.p) > 5000) {
+        const txObj = respData.txf;
+        const txP = Number(txObj.p);
+        const txY = Number(txObj.y) > 5000 ? Number(txObj.y) : txP;
+        RAW_META.marketMacro.txf = txP;
+        RAW_META.marketMacro.txfChg = txObj.chg != null ? Number(txObj.chg) : +(txP - txY).toFixed(2);
+        RAW_META.marketMacro.txfChgPct = txObj.chgPct != null ? Number(txObj.chgPct) : (txY > 0 ? +(((txP / txY) - 1) * 100).toFixed(2) : 0);
+        RAW_META.marketMacro.txfIsLive = true;
       }
 
       liveState.active = true;
@@ -5246,7 +5428,95 @@
     }).join("") + `</div>`;
   }
 
-  // --- Tab 1: 市場總覽 (Overview — Clean 3-Card Index + Progress Bars + Digest + Top 3 Lists) ---
+  // ==========================================================================
+  // 5A-1. TAIEX Index Contribution Points & Sub-Industry Return Distribution (v6.9)
+  // ==========================================================================
+  const BUILTIN_TWSE_SHARES_YI = {
+    "2330": 259.32, "2454": 16.01, "2317": 138.63, "2308": 25.98, "2881": 136.65,
+    "2882": 146.69, "2382": 38.63, "2303": 125.30, "2412": 77.57, "3711": 43.92,
+    "2891": 196.21, "2886": 148.36, "2884": 159.96, "2885": 129.43, "2892": 140.42,
+    "2880": 137.81, "5880": 152.27, "2883": 167.85, "2887": 134.93, "2890": 126.90,
+    "1301": 63.66,  "1303": 79.31,  "1326": 58.61,  "6505": 95.26,  "2002": 157.35,
+    "1216": 56.82,  "2357": 7.43,   "3008": 1.33,   "3045": 37.39,  "4904": 36.06,
+    "2327": 4.21,   "2379": 5.13,   "3034": 6.09,   "2395": 8.63,   "2301": 23.46,
+    "2345": 5.61,   "3017": 3.88,   "3231": 28.99,  "6669": 1.86,   "2383": 3.45,
+    "3037": 15.25,  "2368": 4.92,   "2603": 21.65,  "2609": 34.92,  "2615": 28.06,
+    "2618": 54.00,  "2610": 61.18,  "1519": 2.98,   "1513": 5.03,   "1503": 5.21,
+    "1605": 40.31,  "2408": 30.98,  "2344": 41.80,  "2337": 18.56,  "3661": 0.80,
+    "3443": 1.34,   "3529": 0.76,   "5269": 0.75,   "2449": 12.23,  "3035": 2.61,
+    "2376": 6.71,   "2356": 35.87,  "2324": 44.07,  "4938": 26.64,  "2353": 30.48,
+    "2377": 8.45,   "2059": 0.95,   "3653": 1.43,   "6213": 3.74,   "4958": 9.48,
+    "3044": 5.26,   "2313": 11.92,  "8046": 6.46,   "3189": 4.55,   "1590": 2.00,
+    "2049": 3.54,   "2634": 9.42,   "2207": 5.57,   "2912": 10.40,  "9910": 9.88,
+    "1402": 53.53,  "1101": 75.51,  "1102": 35.46,  "2105": 32.41,  "2409": 76.68,
+    "3481": 79.88,  "3005": 6.13,   "6285": 4.82,   "5388": 3.24,   "2455": 1.85,
+    "3105": 4.24,   "6446": 3.38,   "6472": 1.05,   "1795": 2.63,   "6515": 3.45,
+    "6770": 41.48,  "5347": 18.40,  "3702": 16.79,  "3036": 11.21,  "2347": 16.68,
+    "2385": 7.62,   "2360": 4.23,   "2354": 14.15,  "3019": 2.79,   "2474": 6.80,
+    "2392": 5.12,   "2439": 2.18,   "6176": 4.65,   "3533": 1.12,   "6409": 0.90
+  };
+
+  function computeTaiexContributions() {
+    const macro = (RAW_META && RAW_META.marketMacro) || {};
+    const taiex = Number(macro.taiex) || 37000;
+    const taiexPrev = (Number(macro.taiexChg) != null && Number.isFinite(Number(macro.taiexChg)))
+      ? (taiex - Number(macro.taiexChg))
+      : taiex;
+    const ptsPerYi = 0.0312 * (Math.max(15000, taiexPrev) / 37000);
+
+    const pos = [];
+    const neg = [];
+    EVALUATED.forEach(st => {
+      if (st.market !== "twse") return;
+      const shYi = Number(st.issuedSharesYi) || BUILTIN_TWSE_SHARES_YI[st.id] || 0;
+      if (!(shYi > 0)) return;
+      const diffPx = st.price - st.prevClose;
+      if (!Number.isFinite(diffPx) || Math.abs(diffPx) < 1e-6) return;
+      const pts = +(diffPx * shYi * ptsPerYi).toFixed(2);
+      if (pts > 0.01) pos.push({ id: st.id, name: st.name, pts, chgPct: st.chgPct });
+      else if (pts < -0.01) neg.push({ id: st.id, name: st.name, pts, chgPct: st.chgPct });
+    });
+
+    pos.sort((a, b) => b.pts - a.pts);
+    neg.sort((a, b) => a.pts - b.pts);
+    return { pos, neg };
+  }
+
+  function computeSubIndustryDist(mode = "concept") {
+    const groups = new Map();
+    EVALUATED.forEach(st => {
+      if (mode === "twse" && st.market !== "twse") return;
+      if (mode === "tpex" && st.market !== "tpex") return;
+      const key = mode === "concept"
+        ? (st.theme || "其他熱門族群")
+        : (st.sector && st.sector !== "上市" && st.sector !== "上櫃" ? st.sector : (st.theme || "其他類股"));
+      if (!groups.has(key)) {
+        groups.set(key, { name: key, sumPct: 0, cnt: 0, up: 0, down: 0, tvYi: 0, topId: st.id, topVal: -1 });
+      }
+      const g = groups.get(key);
+      g.sumPct += st.chgPct;
+      g.cnt++;
+      if (st.chgPct > 0.1) g.up++;
+      else if (st.chgPct < -0.1) g.down++;
+      g.tvYi += st.valYi;
+      if (st.valYi > g.topVal) { g.topVal = st.valYi; g.topId = st.id; }
+    });
+
+    const list = Array.from(groups.values()).map(g => ({
+      name: g.name,
+      avgPct: +(g.sumPct / Math.max(1, g.cnt)).toFixed(2),
+      cnt: g.cnt,
+      up: g.up,
+      down: g.down,
+      tvYi: +g.tvYi.toFixed(1),
+      topId: g.topId
+    }));
+
+    list.sort((a, b) => b.avgPct - a.avgPct);
+    return list;
+  }
+
+  // --- Tab 1: 市場總覽 (Overview — Taiwan 3-Index + TAIEX Contribution + Sub-Industry + Digest + Top 3 Lists) ---
   function renderOverviewView() {
     if (!EVALUATED.length) {
       return `<div class="ov-wrap"><div class="empty-state">等待載入台股資料（data.json）...</div></div>`;
@@ -5259,11 +5529,23 @@
       ? liveState.lastDate.slice(5).replace("-", "/").replace(/^0/, "").replace("/0", "/")
       : (dg.dateLabel ? dg.dateLabel.split(" ")[0] : "最新");
 
-    // Index 3-column overview cards (matching Reference Screenshot 3)
-    const taiexVal = th.taiex ? Math.round(th.taiex).toLocaleString() : "-";
-    const taiexChg = th.taiexChg != null ? `${th.taiexChg >= 0 ? "+" : ""}${Math.round(th.taiexChg)}` : "";
-    const taiexPct = th.taiexChgPct != null ? `${th.taiexChgPct >= 0 ? "+" : ""}${th.taiexChgPct.toFixed(2)}%` : "加權指數";
-    const taiexCls = (th.taiexChgPct || 0) >= 0 ? "c-up" : "c-down";
+    const macro = (RAW_META && RAW_META.marketMacro) || {};
+    const fmtIdxCard = (valRaw, chgRaw, pctRaw, fallbackSub, digits = 2) => {
+      const vNum = Number(valRaw);
+      if (!(vNum > 0)) return { valStr: "-", subStr: fallbackSub, cls: "c-flat" };
+      const cNum = Number(chgRaw);
+      const pNum = Number(pctRaw);
+      const hasChg = Number.isFinite(cNum) && Number.isFinite(pNum) && (cNum !== 0 || pNum !== 0);
+      const cls = !hasChg ? "c-flat" : (cNum >= 0 ? "c-up" : "c-down");
+      const arrow = !hasChg ? "" : (cNum >= 0 ? "▲" : "▼");
+      const valStr = digits === 0 ? Math.round(vNum).toLocaleString() : vNum.toLocaleString(undefined, { minimumFractionDigits: digits, maximumFractionDigits: digits });
+      const subStr = hasChg ? `${arrow}${cNum.toFixed(digits)}(${Math.abs(pNum).toFixed(2)}%)` : fallbackSub;
+      return { valStr, subStr, cls };
+    };
+
+    const idxTaiex = fmtIdxCard(th.taiex, th.taiexChg, th.taiexChgPct, "加權指數", 2);
+    const idxTpex = fmtIdxCard(macro.tpex, macro.tpexChg, macro.tpexChgPct, "櫃買指數", 2);
+    const idxTxf = fmtIdxCard(macro.txf, macro.txfChg, macro.txfChgPct, "台指期貨", 0);
 
     const fYi = dg.foreignYi || 0;
     const fStr = dg.isServer ? `${fYi >= 0 ? "+" : ""}${Math.abs(fYi) >= 10 ? Math.round(fYi) : fYi.toFixed(1)}億` : "待更新";
@@ -5276,6 +5558,15 @@
     const vixCls = th.vixInverted || (th.hasVix && th.vix >= 22) ? "c-up" : "c-down";
     const vixBarPct = th.hasVix ? Math.min(100, Math.max(8, Math.round(((th.vix - 10) / 30) * 100))) : 30;
 
+    // TAIEX Positive vs Negative Contribution Points Ranking (Top 5 / Top 10)
+    const { pos: posContrib, neg: negContrib } = computeTaiexContributions();
+    const contribRowsN = cfg.contribExpanded ? 10 : 5;
+
+    // Sub-Industry / Concept Return Distribution (概念股 | 上市 | 上櫃)
+    const subIndList = computeSubIndustryDist(cfg.subIndTab);
+    const maxAbsSubPct = Math.max(1.5, ...subIndList.map(x => Math.abs(x.avgPct)));
+    const visibleSubInd = cfg.subIndExpanded ? subIndList : subIndList.slice(0, 6);
+
     // Top 3 curated lists for Overview
     const topSA = EVALUATED.filter(x => x.passMoney && (x.grade === "S" || x.grade === "A"))
       .sort((a, b) => b.score - a.score).slice(0, 3);
@@ -5286,31 +5577,121 @@
 
     return `
       <div class="ov-wrap">
-        <!-- 1. 指數與熱度全覽 (3-Column Horizontal Mini Cards) -->
+        <!-- 1. 台灣指數三合一總覽 (加權指數 / 櫃買指數 / 台指期貨) -->
         <div class="ov-sec-head">
-          <div class="ov-sec-title"><span>📊 指數與市場熱度</span></div>
+          <div class="ov-sec-title"><span>📊 台灣指數與大盤結構</span></div>
           <button class="ov-date-pill" id="modeBadge">📅 ${dtShort} 刷新 ↻</button>
         </div>
 
         <div class="idx-grid-3">
-          <div class="idx-mini-card" id="btnToggleThermo">
-            <div class="idx-lbl">加權指數 ${(RAW_META && RAW_META.marketMacro && RAW_META.marketMacro.taiexIsLive) ? "⚡" : ""}</div>
-            <div class="idx-val ${taiexCls}">${taiexVal}</div>
-            <div class="idx-sub ${taiexCls}">${
-              (RAW_META && RAW_META.marketMacro && RAW_META.marketMacro.taiexNeedsWorkerUpdate)
-                ? `<span style="color:var(--gold);font-size:10px;">Worker待改\\d{2,6}</span>`
-                : (taiexChg ? `${taiexChg} | ${taiexPct}` : taiexPct)
-            }</div>
+          <div class="idx-mini-card idx-focus" id="btnToggleThermo">
+            <div class="idx-lbl">加權指數 ${macro.taiexIsLive ? "⚡" : ""}</div>
+            <div class="idx-val ${idxTaiex.cls}">${idxTaiex.valStr}</div>
+            <div class="idx-sub ${idxTaiex.cls}">${idxTaiex.subStr}</div>
           </div>
-          <div class="idx-mini-card" id="btnToggleThermo2">
-            <div class="idx-lbl">市場溫度</div>
-            <div class="idx-val" style="color:${th.color};">${th.temp}°</div>
-            <div class="idx-sub" style="color:${th.color};">${th.icon} ${th.zoneLabel}</div>
+          <div class="idx-mini-card" data-go-chip="pool">
+            <div class="idx-lbl">櫃買指數 ${macro.tpexIsLive ? "⚡" : ""}</div>
+            <div class="idx-val ${idxTpex.cls}">${idxTpex.valStr}</div>
+            <div class="idx-sub ${idxTpex.cls}">${idxTpex.subStr}</div>
           </div>
-          <div class="idx-mini-card" data-go-chip="both_buy">
-            <div class="idx-lbl">外資動向</div>
-            <div class="idx-val ${fCls}">${fStr}</div>
-            <div class="idx-sub ${dg.trustYi >= 0 ? "c-up" : "c-down"}">${fSub}</div>
+          <div class="idx-mini-card" id="btnJumpFuturesSub">
+            <div class="idx-lbl">台指期貨 ${macro.txfIsLive ? "⚡" : ""}</div>
+            <div class="idx-val ${idxTxf.cls}">${idxTxf.valStr}</div>
+            <div class="idx-sub ${idxTxf.cls}">${idxTxf.subStr}</div>
+          </div>
+        </div>
+
+        <!-- 1B. 加權指數貢獻排行 (正貢獻點數 vs 負貢獻點數 Top 1~5 / 1~10) -->
+        <div class="ov-sec-head" style="margin-top:2px;">
+          <div class="ov-sec-title"><span style="color:var(--gold);">▎</span><span>加權指數貢獻排行</span></div>
+          <button class="ov-date-pill" id="btnToggleContribMore">${cfg.contribExpanded ? "收合 Top 5 ∧" : "更多 (Top 10) ›"}</button>
+        </div>
+
+        <div class="contrib-card">
+          <div class="contrib-hdr-grid">
+            <div style="background:var(--bg-sub);border-right:1px solid var(--border);"></div>
+            <div class="contrib-hdr-pos">正貢獻點數</div>
+            <div class="contrib-hdr-neg">負貢獻點數</div>
+          </div>
+          ${Array.from({ length: contribRowsN }, (_, idx) => {
+            const pItem = posContrib[idx];
+            const nItem = negContrib[idx];
+            return `
+              <div class="contrib-row">
+                <div class="contrib-rk">${idx + 1}</div>
+                <div class="contrib-cell pos-side" ${pItem ? `data-open="${pItem.id}"` : ""}>
+                  ${pItem ? `
+                    <div class="contrib-st">
+                      <div class="contrib-st-name">${pItem.name}</div>
+                      <div class="contrib-st-id">${pItem.id}</div>
+                    </div>
+                    <div class="contrib-pts c-up">+${pItem.pts.toFixed(2)}</div>
+                  ` : `<span style="color:var(--text-muted);font-size:11px;">-</span><span style="color:var(--text-muted);">-</span>`}
+                </div>
+                <div class="contrib-cell" ${nItem ? `data-open="${nItem.id}"` : ""}>
+                  ${nItem ? `
+                    <div class="contrib-st">
+                      <div class="contrib-st-name">${nItem.name}</div>
+                      <div class="contrib-st-id">${nItem.id}</div>
+                    </div>
+                    <div class="contrib-pts c-down">${nItem.pts.toFixed(2)}</div>
+                  ` : `<span style="color:var(--text-muted);font-size:11px;">-</span><span style="color:var(--text-muted);">-</span>`}
+                </div>
+              </div>
+            `;
+          }).join("")}
+        </div>
+
+        <!-- 1C. 細產業類股漲跌分佈 (概念股 | 上市 | 上櫃) -->
+        <div class="ov-sec-head" style="margin-top:2px;">
+          <div class="ov-sec-title"><span style="color:var(--gold);">▎</span><span>細產業類股漲跌分佈</span></div>
+          <button class="ov-date-pill" id="btnToggleSubIndMore">${cfg.subIndExpanded ? "收合 ∧" : `更多 (${subIndList.length}類) ›`}</button>
+        </div>
+
+        <div class="subind-card">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
+            <div class="pill-switch">
+              <button class="pill-sw-btn gold-active ${cfg.subIndTab === "concept" ? "active" : ""}" data-subind-tab="concept">概念股</button>
+              <button class="pill-sw-btn gold-active ${cfg.subIndTab === "twse" ? "active" : ""}" data-subind-tab="twse">上市</button>
+              <button class="pill-sw-btn gold-active ${cfg.subIndTab === "tpex" ? "active" : ""}" data-subind-tab="tpex">上櫃</button>
+            </div>
+            <span style="font-size:11px;color:var(--text-muted);">點類股查看成分股</span>
+          </div>
+          ${visibleSubInd.length ? visibleSubInd.map(item => {
+            const isPos = item.avgPct >= 0;
+            const pctCls = isPos ? "c-up" : "c-down";
+            const halfW = Math.min(48, Math.max(4, Math.round((Math.abs(item.avgPct) / maxAbsSubPct) * 48)));
+            const barStyle = isPos
+              ? `left:50%;width:${halfW}%;background:var(--up);`
+              : `right:50%;width:${halfW}%;background:var(--down);`;
+            const clickAttr = cfg.subIndTab === "concept"
+              ? `data-apply-theme="${item.name}"`
+              : `data-open="${item.topId}"`;
+            return `
+              <div class="subind-row" ${clickAttr}>
+                <div style="min-width:0;">
+                  <div style="font-size:12.5px;font-weight:700;color:var(--text-strong);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${item.name}</div>
+                  <div style="font-size:10px;color:var(--text-muted);font-family:ui-monospace,monospace;">漲${item.up} / 跌${item.down} (${item.cnt}檔)</div>
+                </div>
+                <div class="subind-bar-track">
+                  <div class="subind-bar-mid"></div>
+                  <div class="subind-bar-fill" style="${barStyle}"></div>
+                </div>
+                <div class="num-r ${pctCls}" style="font-weight:800;font-size:12.5px;">${item.avgPct >= 0 ? "+" : ""}${item.avgPct.toFixed(2)}%</div>
+              </div>
+            `;
+          }).join("") : `<div style="font-size:12px;color:var(--text-muted);text-align:center;padding:8px;">暫無此分類統計資料</div>`}
+        </div>
+
+        <!-- 1D. 市場溫度 × 外資動向快捷列 -->
+        <div class="ov-quick-2">
+          <div class="ov-qpill" id="btnToggleThermo2">
+            <div><div style="font-size:11px;color:var(--text-sub);font-weight:700;">市場溫度</div><div style="font-size:10.5px;color:${th.color};">${th.icon} ${th.zoneLabel}</div></div>
+            <strong style="font-size:18px;font-family:ui-monospace,monospace;color:${th.color};">${th.temp}°</strong>
+          </div>
+          <div class="ov-qpill" data-go-chip="both_buy">
+            <div><div style="font-size:11px;color:var(--text-sub);font-weight:700;">外資動向</div><div style="font-size:10.5px;color:var(--text-muted);">${fSub}</div></div>
+            <strong class="${fCls}" style="font-size:17px;font-family:ui-monospace,monospace;">${fStr}</strong>
           </div>
         </div>
 
@@ -8321,6 +8702,23 @@ if condition_big and (condition_buyA or condition_buyC) then ret = 1;`;
     }
     if (e.target.closest("#btnToggleThermo") || e.target.closest("#btnToggleThermo2")) {
       cfg.thermoExpanded = !cfg.thermoExpanded; renderApp(); return;
+    }
+    if (e.target.closest("#btnToggleContribMore")) {
+      cfg.contribExpanded = !cfg.contribExpanded; renderApp(); return;
+    }
+    if (e.target.closest("#btnToggleSubIndMore")) {
+      cfg.subIndExpanded = !cfg.subIndExpanded; renderApp(); return;
+    }
+    const subTabBtn = e.target.closest("[data-subind-tab]");
+    if (subTabBtn) {
+      cfg.subIndTab = subTabBtn.dataset.subindTab;
+      cfg.subIndExpanded = false;
+      renderApp(); return;
+    }
+    if (e.target.closest("#btnJumpFuturesSub")) {
+      cfg.nav = "chips"; cfg.chipsSubTab = "futures";
+      document.querySelectorAll("#bottomNav .nav-item").forEach(b => b.classList.toggle("active", b.dataset.nav === "chips"));
+      renderApp(); window.scrollTo({ top: 0, behavior: "smooth" }); return;
     }
     if (e.target.closest("#btnToggleScreener")) {
       cfg.fltPanelOpen = !cfg.fltPanelOpen; renderApp(); return;

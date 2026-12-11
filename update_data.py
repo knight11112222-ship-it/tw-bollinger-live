@@ -24,7 +24,7 @@ TW_WARRANT_ISSUERS = (
 )
 
 CONFIG = {
-    "SCHEMA_VERSION": 11,
+    "SCHEMA_VERSION": 12,
     "FINMIND_TOKEN": os.getenv("FINMIND_TOKEN", "").strip(),
     "FINMIND_URL": "https://api.finmindtrade.com/api/v4/data",
 
@@ -44,6 +44,7 @@ CONFIG = {
     # 期交所官方免費個股期貨（股期）端點（0 FinMind 額度消耗）
     "TAIFEX_FUT_DAILY_URL": "https://openapi.taifex.com.tw/v1/DailyMarketReportFut",
     "TAIFEX_STOCK_LIST_URL": "https://www.taifex.com.tw/cht/2/stockLists",
+    "TWSE_COMPANY_INFO_URL": "https://openapi.twse.com.tw/v1/opendata/t187ap03_L",
 
     # 撈取門檻：納入成交值 >= 3 億元前 160 檔普通股
     "FETCH_MIN_TRADING_MONEY": 300_000_000,
@@ -1422,11 +1423,43 @@ def fetch_taifex_stf_contract_map(prev_map: dict | None = None) -> dict[str, tup
     return mapping
 
 
+def fetch_twse_issued_shares_map() -> dict[str, float]:
+    """
+    從證交所 OpenAPI t187ap03_L 抓取上市公司已發行普通股股數（換算為「億股」，0 FinMind 額度），
+    供計算加權指數成分股「正／負貢獻點數」。
+    """
+    headers = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)"}
+    out: dict[str, float] = {}
+    try:
+        resp = requests.get(CONFIG["TWSE_COMPANY_INFO_URL"], headers=headers, timeout=25)
+        resp.raise_for_status()
+        rows = resp.json()
+        if not isinstance(rows, list):
+            return out
+        for r in rows:
+            if not isinstance(r, dict):
+                continue
+            sid = str(get_any(r, ["公司代號", "Code"], "")).strip()
+            if not ORDINARY_STOCK_RE.match(sid):
+                continue
+            sh = parse_number(get_any(r, ["已發行普通股數或TDR原股發行股數", "已發行普通股數"], ""))
+            if not np.isnan(sh) and sh > 0:
+                out[sid] = round(float(sh) / 1e8, 4)
+            else:
+                cap = parse_number(get_any(r, ["實收資本額"], ""))
+                if not np.isnan(cap) and cap > 0:
+                    out[sid] = round((float(cap) / 10.0) / 1e8, 4)
+        print(f"🏢 取得證交所上市公司發行股數: {len(out)} 檔")
+    except Exception as e:
+        print(f"⚠️ 證交所 t187ap03_L 讀取異常 ({e})，將使用內建權值股股本表")
+    return out
+
+
 def fetch_official_stock_futures(
     stf_map: dict[str, tuple[str, int]],
     spot_prices: dict[str, float],
     spot_vol_lots: dict[str, float],
-) -> tuple[dict[str, dict], str]:
+) -> tuple[dict[str, dict], str, dict]:
     """
     從期交所 OpenAPI DailyMarketReportFut 抓取最新一般交易時段個股期貨行情（0 FinMind 額度）：
     - 彙總同標的各到期月份之總成交口數、總未平倉口數 (OI)
@@ -1439,13 +1472,15 @@ def fetch_official_stock_futures(
         rows = resp.json()
     except Exception as e:
         print(f"⚠️ 期交所 DailyMarketReportFut 讀取異常 ({e})，將略過或延用快取")
-        return {}, ""
+        return {}, "", {}
 
     if not isinstance(rows, list) or not rows:
-        return {}, ""
+        return {}, "", {}
 
     fut_date = ""
     by_stock: dict[str, dict] = {}
+    tx_info: dict = {}
+    best_tx_vol = -1
 
     for r in rows:
         if not isinstance(r, dict):
@@ -1455,10 +1490,24 @@ def fetch_official_stock_futures(
             continue
 
         contract = str(get_any(r, ["Contract", "契約"], "")).strip().upper()
+        month_str = str(get_any(r, ["ContractMonth(Week)", "到期月份(週別)"], "")).strip()
+        if contract == "TX" and month_str and "/" not in month_str:
+            tx_vol = parse_number(get_any(r, ["Volume", "成交量"]))
+            tx_close = parse_number(get_any(r, ["Last", "Close", "最後成交價", "收盤價"]))
+            tx_chg = parse_number(get_any(r, ["Change", "漲跌價"]))
+            tx_chg_pct = parse_number(get_any(r, ["Change%", "漲跌%"]))
+            tv = 0 if np.isnan(tx_vol) else int(round(tx_vol))
+            if not np.isnan(tx_close) and tx_close > 0 and tv >= best_tx_vol:
+                best_tx_vol = tv
+                tx_info = {
+                    "txf": round(float(tx_close), 2),
+                    "txfChg": 0.0 if np.isnan(tx_chg) else round(float(tx_chg), 2),
+                    "txfChgPct": 0.0 if np.isnan(tx_chg_pct) else round(float(tx_chg_pct), 2),
+                }
+            continue
         if not contract or contract not in stf_map:
             continue
 
-        month_str = str(get_any(r, ["ContractMonth(Week)", "到期月份(週別)"], "")).strip()
         # 排除跨月價差單 (含 '/')
         if not month_str or "/" in month_str:
             continue
@@ -1547,7 +1596,7 @@ def fetch_official_stock_futures(
         }
 
     print(f"📈 取得期交所個股期貨（股期）有效標的: {len(out)} 檔 (日期: {fut_date or '最新'})")
-    return out, fut_date
+    return out, fut_date, tx_info
 
 
 def update_rolling_futures(prev_rec: dict | None, latest_f: dict | None, market_date: str) -> dict:
@@ -1647,7 +1696,7 @@ def fetch_twse_total_margin_summary(latest_market_date: str = "") -> dict:
 
 
 def fetch_market_thermometer_macro(
-    latest_market_date: str = "", prev_macro: dict | None = None
+    latest_market_date: str = "", prev_macro: dict | None = None, tx_info: dict | None = None
 ) -> dict:
     """
     抓取全球與台股市場溫度計核心宏觀指標（0 FinMind 額度）：
@@ -1668,6 +1717,12 @@ def fetch_market_thermometer_macro(
         "taiexBias60": prev.get("taiexBias60"),
         "twseMarginBalYi": prev.get("twseMarginBalYi"),
         "twseMarginChgYi": prev.get("twseMarginChgYi"),
+        "tpex": prev.get("tpex"),
+        "tpexChg": prev.get("tpexChg"),
+        "tpexChgPct": prev.get("tpexChgPct"),
+        "txf": prev.get("txf"),
+        "txfChg": prev.get("txfChg"),
+        "txfChgPct": prev.get("txfChgPct"),
     }
 
     s_vix = _yf_close_series("^VIX", period="2mo")
@@ -1698,6 +1753,17 @@ def fetch_market_thermometer_macro(
             ma60 = float(s_twii.tail(60).mean())
             if ma60 > 0:
                 out["taiexBias60"] = round(((c0 / ma60) - 1.0) * 100.0, 2)
+
+    s_twoii = _yf_close_series("^TWOII", period="1mo")
+    if len(s_twoii) >= 2:
+        o0 = float(s_twoii.iloc[-1])
+        o1 = float(s_twoii.iloc[-2])
+        out["tpex"] = round(o0, 2)
+        out["tpexChg"] = round(o0 - o1, 2)
+        out["tpexChgPct"] = round(((o0 / o1) - 1.0) * 100.0, 2) if o1 > 0 else 0.0
+
+    if tx_info:
+        out.update(tx_info)
 
     ms = fetch_twse_total_margin_summary(latest_market_date)
     if ms:
@@ -2922,8 +2988,9 @@ def main():
     latest_market_date = max(valid_dates) if valid_dates else now_tw.strftime("%Y-%m-%d")
     existing = load_existing_cache(CONFIG["OUTPUT_FILE"])
     stf_map = fetch_taifex_stf_contract_map(existing.get("meta", {}).get("stfContractMap"))
+    issued_shares_map = fetch_twse_issued_shares_map()
     spot_px_map = {s["id"]: float(s.get("openapiClose") or 0.0) for s in liquid_stocks}
-    futures_map, futures_date = fetch_official_stock_futures(stf_map, spot_px_map, all_vol_lots)
+    futures_map, futures_date, tx_info = fetch_official_stock_futures(stf_map, spot_px_map, all_vol_lots)
     print(
         f"📊 TWSE日: {market_dates['twse']} | TPEx日: {market_dates['tpex']} | "
         f"高量池: {len(liquid_stocks)} 檔 | 權證對應標的: {len(warrant_map)} 檔"
@@ -3058,6 +3125,7 @@ def main():
                 "sector": sector,
                 "theme": resolve_stock_theme(sid, sector),
                 "valYi": item["valYi"],
+                "issuedSharesYi": issued_shares_map.get(sid, 0.0),
                 "price": latest_price,
                 "prevClose": prev_close,
                 "foreign1dLots": inst_info["foreign1dLots"],
@@ -3099,6 +3167,7 @@ def main():
     market_macro = fetch_market_thermometer_macro(
         latest_market_date=latest_market_date,
         prev_macro=existing.get("meta", {}).get("marketMacro"),
+        tx_info=tx_info,
     )
     key_branches = fetch_key_broker_branches(
         all_vol_lots=all_vol_lots,
