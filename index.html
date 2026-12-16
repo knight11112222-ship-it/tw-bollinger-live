@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-<title>台股布林 × AI盤後快訊大字版 × 富果極速即時 v7.1.1</title>
+<title>台股布林 × AI盤後快訊大字版 × 設定記憶儲存 v7.2</title>
 <style>
   :root {
     --bg: #121212;
@@ -2559,6 +2559,45 @@
   }
   .hl-st:hover { color: var(--gold); }
 
+
+  /* ==========================================================================
+     v7.2 Settings Sticky Footer & Persistent Save Status Bar
+     ========================================================================== */
+  .sheet-footer {
+    padding: 10px 16px calc(env(safe-area-inset-bottom, 0px) + 12px);
+    border-top: 1px solid var(--border);
+    background: var(--bg-elev);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    flex-wrap: wrap;
+    flex-shrink: 0;
+  }
+  .cfg-save-status {
+    font-size: 11.5px;
+    color: var(--down-text);
+    font-weight: 700;
+    line-height: 1.4;
+    min-width: 140px;
+    flex: 1;
+  }
+  .cfg-save-status.dirty {
+    color: var(--gold);
+  }
+  .sheet-footer-actions {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    flex-shrink: 0;
+  }
+  .cfg-head-actions {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-shrink: 0;
+  }
+
 </style>
 </head>
 <body>
@@ -2812,7 +2851,10 @@
   <div class="sheet-box" style="max-width:570px;">
     <div class="sheet-head">
       <strong style="font-size:16px;color:var(--text-strong);">⚙ 布林期數、動能參數與工具</strong>
-      <button class="btn" id="sCloseBtn">✕ 關閉</button>
+      <div class="cfg-head-actions">
+        <button class="btn btn-gold" id="sQuickSaveBtn" title="立即儲存全部設定至瀏覽器">💾 儲存</button>
+        <button class="btn" id="sCloseBtn">✕ 關閉</button>
+      </div>
     </div>
     <div class="sheet-body">
       <div style="display:flex;gap:7px;flex-wrap:wrap;margin-bottom:12px;">
@@ -2920,8 +2962,12 @@
       <label class="chk-row"><span>日K 乖離 15% 以內濾網（防追高）</span><input type="checkbox" id="chkBias15" /></label>
       <label class="chk-row"><span>站上日K 8MA 濾網</span><input type="checkbox" id="chkAbove8MA" /></label>
 
-      <div style="margin-top:12px;display:flex;justify-content:flex-end;">
-        <button class="btn" id="btnResetCfg">重設預設參數</button>
+    </div>
+    <div class="sheet-footer">
+      <div class="cfg-save-status" id="lblCfgSaveStatus">✅ 已自動記憶（載入預設參數）</div>
+      <div class="sheet-footer-actions">
+        <button class="btn" id="btnResetCfg">↺ 重設預設參數</button>
+        <button class="btn btn-gold" id="btnSaveAllCfg">💾 儲存全部設定</button>
       </div>
     </div>
   </div>
@@ -3167,6 +3213,128 @@
     if (Array.isArray(savedBr)) BRANCH_RECORDS = savedBr;
   } catch (_) {}
 
+  const STRATEGY_CFG_KEY = "tw_bb_strategy_cfg_v72";
+  const DEFAULT_STRATEGY_CFG = {
+    // 動能節奏參數
+    momMin: 6.0,
+    momDeltaMin: 3.0,
+    chkNearWeekGrace: true,
+    // 布林通道與流動性參數
+    minMoney: 5,
+    bbLen: 20,
+    bbStd: 2.0,
+    pbLow: -0.05,
+    pbHigh: 0.20,
+    chkChanUp: true,
+    chkBigMidUp: true,
+    chkWickTouch: true,
+    chkVolShrink: false,
+    chkBias15: false,
+    chkAbove8MA: false,
+    // 常用看盤與排序偏好
+    listStyle: "list",
+    sort: "score",
+    sortReverse: false,
+    kbDays: 1,
+    dInstMetric: "lots",
+    subIndTab: "concept",
+    digestOpen: true,
+    secGroup: "theme",
+    secFlow: "inst",
+    momMode: "daily",
+    momOnlyNew: false,
+    chip: "sa_high"
+  };
+
+  function sanitizeStrategyCfg(raw) {
+    const out = {};
+    if (!raw || typeof raw !== "object") return out;
+    const clampNum = (val, lo, hi, fallback) => {
+      const n = Number(val);
+      return Number.isFinite(n) ? Math.max(lo, Math.min(hi, n)) : fallback;
+    };
+    const asBool = (val, fallback) => (typeof val === "boolean" ? val : fallback);
+    const asEnum = (val, list, fallback) => (list.includes(val) ? val : fallback);
+
+    if (raw.momMin != null) out.momMin = clampNum(raw.momMin, 3.0, 12.0, DEFAULT_STRATEGY_CFG.momMin);
+    if (raw.momDeltaMin != null) out.momDeltaMin = clampNum(raw.momDeltaMin, 1.0, 7.0, DEFAULT_STRATEGY_CFG.momDeltaMin);
+    if (raw.minMoney != null) out.minMoney = Math.round(clampNum(raw.minMoney, 3, 50, DEFAULT_STRATEGY_CFG.minMoney));
+    if (raw.bbLen != null) out.bbLen = Math.round(clampNum(raw.bbLen, 10, 60, DEFAULT_STRATEGY_CFG.bbLen));
+    if (raw.bbStd != null) out.bbStd = +clampNum(raw.bbStd, 1.5, 3.0, DEFAULT_STRATEGY_CFG.bbStd).toFixed(1);
+    if (raw.pbLow != null) out.pbLow = +clampNum(raw.pbLow, -0.25, 0.10, DEFAULT_STRATEGY_CFG.pbLow).toFixed(2);
+    if (raw.pbHigh != null) out.pbHigh = +clampNum(raw.pbHigh, 0.02, 0.50, DEFAULT_STRATEGY_CFG.pbHigh).toFixed(2);
+
+    ["chkNearWeekGrace","chkChanUp","chkBigMidUp","chkWickTouch","chkVolShrink","chkBias15","chkAbove8MA","sortReverse","digestOpen","momOnlyNew"].forEach(k => {
+      if (k in raw) out[k] = asBool(raw[k], DEFAULT_STRATEGY_CFG[k]);
+    });
+
+    if ("listStyle" in raw) out.listStyle = asEnum(raw.listStyle, ["list", "card"], DEFAULT_STRATEGY_CFG.listStyle);
+    if ("sort" in raw) out.sort = asEnum(raw.sort, ["score","momScore","chipScore","techScore","sectorScore","momDaily","momDelta","pb","warrant","futVol","futRatio","hedge","inst1d","inst3d","inst5d","inst10d","inst20d","foreign5d","trust5d","valYi"], DEFAULT_STRATEGY_CFG.sort);
+    if ("kbDays" in raw) {
+      const kd = Number(raw.kbDays);
+      out.kbDays = [1, 3, 5, 10, 20].includes(kd) ? kd : DEFAULT_STRATEGY_CFG.kbDays;
+    }
+    if ("dInstMetric" in raw) out.dInstMetric = asEnum(raw.dInstMetric, ["lots", "yi"], DEFAULT_STRATEGY_CFG.dInstMetric);
+    if ("subIndTab" in raw) out.subIndTab = asEnum(raw.subIndTab, ["concept", "twse", "tpex"], DEFAULT_STRATEGY_CFG.subIndTab);
+    if ("secGroup" in raw) out.secGroup = asEnum(raw.secGroup, ["theme", "sector", "fav"], DEFAULT_STRATEGY_CFG.secGroup);
+    if ("secFlow" in raw) out.secFlow = asEnum(raw.secFlow, ["inst", "vol"], DEFAULT_STRATEGY_CFG.secFlow);
+    if ("momMode" in raw) out.momMode = asEnum(raw.momMode, ["daily", "weekly", "inst"], DEFAULT_STRATEGY_CFG.momMode);
+    if ("chip" in raw) out.chip = asEnum(raw.chip, ["sa_high","full_res","rising_mom","mom_chip","mom_strong","mom_new","buy_a","buy_b","buy_c","warrant_hot","futures_hot","margin_dec","both_buy","pool"], DEFAULT_STRATEGY_CFG.chip);
+
+    return out;
+  }
+
+  let _cfgSavedAt = "";
+  let _cfgHasSavedRecord = false;
+  function loadSavedStrategyCfg() {
+    try {
+      const rawStr = localStorage.getItem(STRATEGY_CFG_KEY);
+      if (!rawStr) return {};
+      const parsed = JSON.parse(rawStr);
+      if (parsed && typeof parsed === "object") {
+        _cfgHasSavedRecord = true;
+        if (typeof parsed._savedAt === "string") _cfgSavedAt = parsed._savedAt;
+        return sanitizeStrategyCfg(parsed);
+      }
+    } catch (_) {}
+    return {};
+  }
+
+  function updateCfgSaveStatusUi(prefix = "") {
+    const el = document.getElementById("lblCfgSaveStatus");
+    if (!el) return;
+    el.classList.remove("dirty");
+    const summary = `T${cfg.bbLen} · ${Number(cfg.bbStd).toFixed(1)}σ · ≥${cfg.minMoney}億 · 動能${Number(cfg.momMin).toFixed(1)}`;
+    const ts = _cfgSavedAt ? ` (${_cfgSavedAt})` : "";
+    if (prefix) {
+      el.textContent = `${prefix}${ts}｜${summary}`;
+    } else if (_cfgHasSavedRecord) {
+      el.textContent = `✅ 已記憶設定${ts}｜${summary}`;
+    } else {
+      el.textContent = `ℹ️ 預設參數（調整後自動記憶）｜${summary}`;
+    }
+  }
+
+  function saveStrategyCfg(reason = "auto") {
+    try {
+      const now = new Date();
+      _cfgSavedAt = `${String(now.getHours()).padStart(2, "0")}:${String(now.getMinutes()).padStart(2, "0")}`;
+      const payload = {};
+      Object.keys(DEFAULT_STRATEGY_CFG).forEach(k => { payload[k] = cfg[k]; });
+      payload._savedAt = _cfgSavedAt;
+      localStorage.setItem(STRATEGY_CFG_KEY, JSON.stringify(payload));
+      _cfgHasSavedRecord = true;
+      updateCfgSaveStatusUi(reason === "manual" ? "✅ 已儲存全部設定" : (reason === "reset" ? "↺ 已重設並儲存" : "✅ 已自動記憶"));
+      return true;
+    } catch (err) {
+      const el = document.getElementById("lblCfgSaveStatus");
+      if (el) { el.textContent = "⚠ 瀏覽器無法寫入設定（可能為無痕模式）"; el.classList.add("dirty"); }
+      return false;
+    }
+  }
+
+  const _initialSavedCfg = loadSavedStrategyCfg();
+
   const cfg = {
     nav: "overview",      // overview | screener | chips | flow | fav
     chipsSubTab: "branches", // branches | warrant
@@ -3233,6 +3401,7 @@
     detailSub: "vol",
     xTab: "mom"
   };
+  Object.assign(cfg, _initialSavedCfg);
 
   let hoverIdx = -1;
   let hoverY = -1;
@@ -7724,7 +7893,7 @@
       main.innerHTML = renderScreenerView();
       const inlineSort = document.getElementById("scrSortInline");
       if (inlineSort) {
-        inlineSort.onchange = e => { cfg.sort = e.target.value; cfg.sortReverse = false; renderApp(); };
+        inlineSort.onchange = e => { cfg.sort = e.target.value; cfg.sortReverse = false; saveStrategyCfg("auto"); renderApp(); };
       }
     } else if (cfg.nav === "chips") {
       main.innerHTML = renderChipsHubView();
@@ -9087,6 +9256,7 @@ if condition_big and (condition_buyA or condition_buyC) then ret = 1;`;
     const btn = e.target.closest(".chip-pill[data-chip]");
     if (!btn) return;
     cfg.chip = btn.dataset.chip;
+    saveStrategyCfg("auto");
     renderApp();
   });
 
@@ -9118,7 +9288,7 @@ if condition_big and (condition_buyA or condition_buyC) then ret = 1;`;
       return;
     }
     if (e.target.closest("#btnToggleDigest") || e.target.closest("#btnToggleDigestMore")) {
-      cfg.digestOpen = !cfg.digestOpen; renderApp(); return;
+      cfg.digestOpen = !cfg.digestOpen; saveStrategyCfg("auto"); renderApp(); return;
     }
     if (e.target.closest("#btnToggleThermo") || e.target.closest("#btnToggleThermo2")) {
       cfg.thermoExpanded = !cfg.thermoExpanded; renderApp(); return;
@@ -9133,6 +9303,7 @@ if condition_big and (condition_buyA or condition_buyC) then ret = 1;`;
     if (subTabBtn) {
       cfg.subIndTab = subTabBtn.dataset.subindTab;
       cfg.subIndExpanded = false;
+      saveStrategyCfg("auto");
       renderApp(); return;
     }
     if (e.target.closest("#btnJumpFuturesSub")) {
@@ -9192,9 +9363,9 @@ if condition_big and (condition_buyA or condition_buyC) then ret = 1;`;
       renderApp(); return;
     }
     const sgBtn = e.target.closest("[data-sec-grp]");
-    if (sgBtn) { cfg.secGroup = sgBtn.dataset.secGrp; cfg.secSelected = null; cfg.secReplayIdx = -1; renderApp(); return; }
+    if (sgBtn) { cfg.secGroup = sgBtn.dataset.secGrp; cfg.secSelected = null; cfg.secReplayIdx = -1; saveStrategyCfg("auto"); renderApp(); return; }
     const sfBtn = e.target.closest("[data-sec-flow]");
-    if (sfBtn) { cfg.secFlow = sfBtn.dataset.secFlow; evaluateAll(); renderApp(); return; }
+    if (sfBtn) { cfg.secFlow = sfBtn.dataset.secFlow; saveStrategyCfg("auto"); evaluateAll(); renderApp(); return; }
     const spBtn = e.target.closest("[data-sec-pick]");
     if (spBtn) {
       const nm = spBtn.dataset.secPick;
@@ -9235,8 +9406,8 @@ if condition_big and (condition_buyA or condition_buyC) then ret = 1;`;
     const mDir = e.target.closest("[data-mom-dir]");
     if (mDir) { cfg.momDir = mDir.dataset.momDir; renderApp(); return; }
     const mMode = e.target.closest("[data-mom-mode]");
-    if (mMode) { cfg.momMode = mMode.dataset.momMode; renderApp(); return; }
-    if (e.target.closest("#btnMomOnlyNew")) { cfg.momOnlyNew = !cfg.momOnlyNew; renderApp(); return; }
+    if (mMode) { cfg.momMode = mMode.dataset.momMode; saveStrategyCfg("auto"); renderApp(); return; }
+    if (e.target.closest("#btnMomOnlyNew")) { cfg.momOnlyNew = !cfg.momOnlyNew; saveStrategyCfg("auto"); renderApp(); return; }
 
     // Key Broker Branch & Fav Sub-Tab controls (v4.8)
     const chipsSubBtn = e.target.closest("[data-chips-sub]");
@@ -9251,7 +9422,7 @@ if condition_big and (condition_buyA or condition_buyC) then ret = 1;`;
       return;
     }
     const listStyleBtn = e.target.closest("[data-list-style]");
-    if (listStyleBtn) { cfg.listStyle = listStyleBtn.dataset.listStyle; renderApp(); return; }
+    if (listStyleBtn) { cfg.listStyle = listStyleBtn.dataset.listStyle; saveStrategyCfg("auto"); renderApp(); return; }
     const goChipBtn = e.target.closest("[data-go-chip]");
     if (goChipBtn) {
       cfg.chip = goChipBtn.dataset.goChip;
@@ -9273,6 +9444,7 @@ if condition_big and (condition_buyA or condition_buyC) then ret = 1;`;
     const kbDaysBtn = e.target.closest("[data-kb-days]");
     if (kbDaysBtn) {
       cfg.kbDays = Number(kbDaysBtn.dataset.kbDays) || 1;
+      saveStrategyCfg("auto");
       renderApp();
       if (document.getElementById("detailSheet").classList.contains("open")) renderDetailContent();
       return;
@@ -9386,8 +9558,8 @@ if condition_big and (condition_buyA or condition_buyC) then ret = 1;`;
     }
   });
   document.getElementById("btnClearSearch").onclick = () => { cfg.search = ""; document.getElementById("searchInput").value = ""; renderApp(); };
-  document.getElementById("sortSelect").onchange = e => { cfg.sort = e.target.value; cfg.sortReverse = false; renderApp(); };
-  document.getElementById("btnQuickSort").onclick = () => { cfg.sortReverse = !cfg.sortReverse; renderApp(); showToast(cfg.sortReverse ? "已反轉排序" : "已恢復預設排序"); };
+  document.getElementById("sortSelect").onchange = e => { cfg.sort = e.target.value; cfg.sortReverse = false; saveStrategyCfg("auto"); renderApp(); };
+  document.getElementById("btnQuickSort").onclick = () => { cfg.sortReverse = !cfg.sortReverse; saveStrategyCfg("auto"); renderApp(); showToast(cfg.sortReverse ? "已反轉排序" : "已恢復預設排序"); };
   document.getElementById("modeBadge").onclick = () => {
     if (LIVE_CFG.workerUrl) fetchLiveQuotesOnce(true);
     else loadLiveData();
@@ -9444,6 +9616,7 @@ if condition_big and (condition_buyA or condition_buyC) then ret = 1;`;
     const kbDaysBtn = e.target.closest("[data-kb-days]");
     if (kbDaysBtn) {
       cfg.kbDays = Number(kbDaysBtn.dataset.kbDays) || 1;
+      saveStrategyCfg("auto");
       renderApp();
       renderDetailContent();
       return;
@@ -9451,6 +9624,7 @@ if condition_big and (condition_buyA or condition_buyC) then ret = 1;`;
     const dInstBtn = e.target.closest("[data-dinst-metric]");
     if (dInstBtn) {
       cfg.dInstMetric = dInstBtn.dataset.dinstMetric === "yi" ? "yi" : "lots";
+      saveStrategyCfg("auto");
       renderDetailContent();
       return;
     }
@@ -9870,7 +10044,7 @@ if condition_big and (condition_buyA or condition_buyC) then ret = 1;`;
   document.getElementById("dCloseBtn").addEventListener("click", () => toggleTvFullscreen(true));
 
   // Settings Sheet
-  document.getElementById("btnOpenSettings").onclick = () => { syncLiveUiControls(); document.getElementById("settingsSheet").classList.add("open"); };
+  document.getElementById("btnOpenSettings").onclick = () => { syncLiveUiControls(); syncSettingsUiFromCfg(); document.getElementById("settingsSheet").classList.add("open"); };
   document.getElementById("sCloseBtn").onclick = () => document.getElementById("settingsSheet").classList.remove("open");
   document.getElementById("settingsSheet").onclick = e => { if (e.target.id === "settingsSheet") e.target.classList.remove("open"); };
   document.getElementById("btnReloadJson").onclick = () => { document.getElementById("settingsSheet").classList.remove("open"); loadLiveData(); };
@@ -10086,13 +10260,87 @@ if condition_big and (condition_buyA or condition_buyC) then ret = 1;`;
     rd.readAsText(f, "utf-8");
   };
 
+  function syncSettingsUiFromCfg() {
+    const setRng = (id, lblId, val, prefix, suffix, dec) => {
+      const el = document.getElementById(id);
+      const lbl = document.getElementById(lblId);
+      const n = Number(val);
+      if (el && Number.isFinite(n)) el.value = n;
+      if (lbl && Number.isFinite(n)) lbl.textContent = prefix + n.toFixed(dec) + suffix;
+    };
+    setRng("rngMomMin", "lblMomMin", cfg.momMin, "", "", 1);
+    setRng("rngMomDelta", "lblMomDelta", cfg.momDeltaMin, "+", "", 1);
+    setRng("rngMinMoney", "lblMinMoney", cfg.minMoney, "", " 億", 0);
+    setRng("rngLen", "lblLen", cfg.bbLen, "", " 期", 0);
+    setRng("rngStd", "lblStd", cfg.bbStd, "", " σ", 1);
+    setRng("rngPbLow", "lblPbLow", cfg.pbLow, "", "", 2);
+    setRng("rngPbHigh", "lblPbHigh", cfg.pbHigh, "", "", 2);
+
+    const p20 = document.getElementById("btnPresetT20");
+    const p22 = document.getElementById("btnPresetT22");
+    if (p20) p20.classList.toggle("active", Number(cfg.bbLen) === 20);
+    if (p22) p22.classList.toggle("active", Number(cfg.bbLen) === 22);
+
+    ["chkNearWeekGrace","chkChanUp","chkBigMidUp","chkWickTouch","chkVolShrink","chkBias15","chkAbove8MA"].forEach(id => {
+      const el = document.getElementById(id);
+      if (el) el.checked = !!cfg[id];
+    });
+
+    const sortSel = document.getElementById("sortSelect");
+    if (sortSel && cfg.sort) sortSel.value = cfg.sort;
+
+    updateCfgSaveStatusUi();
+  }
+
+  function saveAllSettingsFromModal() {
+    // 1) Read all strategy sliders & checkboxes directly from DOM so nothing is missed
+    cfg.momMin = parseFloat(document.getElementById("rngMomMin").value);
+    cfg.momDeltaMin = parseFloat(document.getElementById("rngMomDelta").value);
+    cfg.minMoney = parseInt(document.getElementById("rngMinMoney").value, 10);
+    cfg.bbLen = parseInt(document.getElementById("rngLen").value, 10);
+    cfg.bbStd = parseFloat(document.getElementById("rngStd").value);
+    cfg.pbLow = parseFloat(document.getElementById("rngPbLow").value);
+    cfg.pbHigh = parseFloat(document.getElementById("rngPbHigh").value);
+    ["chkNearWeekGrace","chkChanUp","chkBigMidUp","chkWickTouch","chkVolShrink","chkBias15","chkAbove8MA"].forEach(id => {
+      const el = document.getElementById(id);
+      if (el) cfg[id] = !!el.checked;
+    });
+
+    // 2) Also persist Worker / Bark / alert form fields if URLs are valid
+    const rawWorker = (document.getElementById("inpWorkerUrl").value || "").trim().replace(/\/+$/, "");
+    const rawBark = (document.getElementById("inpBarkUrl").value || "").trim();
+    const workerValid = (!rawWorker || /^https?:\/\//i.test(rawWorker)) && (!rawBark || /^https?:\/\//i.test(rawBark));
+    if (workerValid) {
+      persistWorkerAndAlertForm(true);
+    }
+
+    // 3) Save strategy config + theme + font to localStorage
+    const ok = saveStrategyCfg("manual");
+    try { localStorage.setItem("tw_bb_theme_v45", CURRENT_THEME); } catch (_) {}
+    try { localStorage.setItem("tw_bb_font_scale_v71", CURRENT_FONT); } catch (_) {}
+
+    syncSettingsUiFromCfg();
+    evaluateAll();
+    renderApp();
+    if (document.getElementById("detailSheet").classList.contains("open")) {
+      renderDetailContent();
+    }
+    if (!ok) {
+      showToast("⚠ 瀏覽器阻擋 localStorage，無法寫入設定");
+    } else if (!workerValid) {
+      showToast("✅ 已儲存布林／動能參數（Worker或Bark網址格式有誤未覆蓋）");
+    } else {
+      showToast(`✅ 已儲存全部設定（T${cfg.bbLen} · ${cfg.bbStd.toFixed(1)}σ · ≥${cfg.minMoney}億）`);
+    }
+  }
+
   function setBbLengthPreset(len) {
     cfg.bbLen = len;
-    document.getElementById("rngLen").value = len;
-    document.getElementById("lblLen").textContent = `${len} 期`;
-    document.getElementById("btnPresetT20").classList.toggle("active", len === 20);
-    document.getElementById("btnPresetT22").classList.toggle("active", len === 22);
-    evaluateAll(); renderApp(); showToast(`已切換布林期數為 T${len}`);
+    syncSettingsUiFromCfg();
+    saveStrategyCfg("auto");
+    evaluateAll();
+    renderApp();
+    showToast(`已切換並記憶布林期數 T${len}`);
   }
   document.getElementById("btnPresetT20").onclick = () => setBbLengthPreset(20);
   document.getElementById("btnPresetT22").onclick = () => setBbLengthPreset(22);
@@ -10106,6 +10354,7 @@ if condition_big and (condition_buyA or condition_buyC) then ret = 1;`;
         document.getElementById("btnPresetT20").classList.toggle("active", cfg.bbLen === 20);
         document.getElementById("btnPresetT22").classList.toggle("active", cfg.bbLen === 22);
       }
+      saveStrategyCfg("auto");
       evaluateAll(); renderApp();
     };
   }
@@ -10118,22 +10367,37 @@ if condition_big and (condition_buyA or condition_buyC) then ret = 1;`;
   bindRange("rngPbHigh", "lblPbHigh", "pbHigh", "", "", 2);
 
   ["chkNearWeekGrace","chkChanUp","chkBigMidUp","chkWickTouch","chkVolShrink","chkBias15","chkAbove8MA"].forEach(id => {
-    document.getElementById(id).onchange = e => { cfg[id] = e.target.checked; evaluateAll(); renderApp(); };
+    document.getElementById(id).onchange = e => {
+      cfg[id] = e.target.checked;
+      saveStrategyCfg("auto");
+      evaluateAll(); renderApp();
+    };
   });
 
+  document.getElementById("btnSaveAllCfg").onclick = saveAllSettingsFromModal;
+  document.getElementById("sQuickSaveBtn").onclick = saveAllSettingsFromModal;
+
   document.getElementById("btnResetCfg").onclick = () => {
-    Object.assign(cfg, { momMin: 6.0, momDeltaMin: 3.0, chkNearWeekGrace: true, minMoney: 5, bbLen: 20, bbStd: 2.0, pbLow: -0.05, pbHigh: 0.20, chkChanUp: true, chkBigMidUp: true, chkWickTouch: true, chkVolShrink: false, chkBias15: false, chkAbove8MA: false });
-    document.getElementById("rngMomMin").value = 6.0; document.getElementById("lblMomMin").textContent = "6.0";
-    document.getElementById("rngMomDelta").value = 3.0; document.getElementById("lblMomDelta").textContent = "+3.0";
-    document.getElementById("rngMinMoney").value = 5; document.getElementById("lblMinMoney").textContent = "5 億";
-    document.getElementById("rngLen").value = 20; document.getElementById("lblLen").textContent = "20 期";
-    document.getElementById("rngStd").value = 2.0; document.getElementById("lblStd").textContent = "2.0 σ";
-    document.getElementById("rngPbLow").value = -0.05; document.getElementById("lblPbLow").textContent = "-0.05";
-    document.getElementById("rngPbHigh").value = 0.20; document.getElementById("lblPbHigh").textContent = "0.20";
-    document.getElementById("btnPresetT20").classList.add("active"); document.getElementById("btnPresetT22").classList.remove("active");
-    ["chkNearWeekGrace","chkChanUp","chkBigMidUp","chkWickTouch"].forEach(id => document.getElementById(id).checked = true);
-    ["chkVolShrink","chkBias15","chkAbove8MA"].forEach(id => document.getElementById(id).checked = false);
-    evaluateAll(); renderApp(); showToast("已重設參數");
+    Object.assign(cfg, {
+      momMin: DEFAULT_STRATEGY_CFG.momMin,
+      momDeltaMin: DEFAULT_STRATEGY_CFG.momDeltaMin,
+      chkNearWeekGrace: DEFAULT_STRATEGY_CFG.chkNearWeekGrace,
+      minMoney: DEFAULT_STRATEGY_CFG.minMoney,
+      bbLen: DEFAULT_STRATEGY_CFG.bbLen,
+      bbStd: DEFAULT_STRATEGY_CFG.bbStd,
+      pbLow: DEFAULT_STRATEGY_CFG.pbLow,
+      pbHigh: DEFAULT_STRATEGY_CFG.pbHigh,
+      chkChanUp: DEFAULT_STRATEGY_CFG.chkChanUp,
+      chkBigMidUp: DEFAULT_STRATEGY_CFG.chkBigMidUp,
+      chkWickTouch: DEFAULT_STRATEGY_CFG.chkWickTouch,
+      chkVolShrink: DEFAULT_STRATEGY_CFG.chkVolShrink,
+      chkBias15: DEFAULT_STRATEGY_CFG.chkBias15,
+      chkAbove8MA: DEFAULT_STRATEGY_CFG.chkAbove8MA
+    });
+    syncSettingsUiFromCfg();
+    saveStrategyCfg("reset");
+    evaluateAll(); renderApp();
+    showToast("↺ 已重設並儲存為預設參數（T20 · 2.0σ · ≥5億）");
   };
 
   // XScript Modal
@@ -10287,6 +10551,7 @@ if condition_big and (condition_buyA or condition_buyC) then ret = 1;`;
     });
   }
 
+  syncSettingsUiFromCfg();
   syncFontScaleUi();
   syncThemeButtonsUi();
   loadLiveData();
