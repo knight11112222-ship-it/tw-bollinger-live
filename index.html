@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-<title>台股布林 × 大盤貢獻排行 × 細產業漲跌分佈 v6.9</title>
+<title>台股布林 × 富果極速即時報價 × 大盤貢獻排行 v7.0</title>
 <style>
   :root {
     --bg: #121212;
@@ -2661,6 +2661,7 @@
         <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;">
           <strong style="font-size:12.5px;color:#38bdf8;">⚡ 盤中即時報價（Cloudflare Worker）</strong>
           <select id="selLiveSec" class="sort-select" style="font-size:11px;padding:2px 6px;">
+            <option value="10">每 10 秒 (富果極速)</option>
             <option value="15">每 15 秒</option>
             <option value="30" selected>每 30 秒</option>
             <option value="60">每 60 秒</option>
@@ -2690,6 +2691,7 @@
         <div style="display:flex;gap:7px;flex-wrap:wrap;margin-top:7px;">
           <button class="btn btn-gold" id="btnSaveWorker">💾 儲存並啟用</button>
           <button class="btn" id="btnTestWorker">🧪 立即抓取測試</button>
+          <button class="btn" id="btnTestFugle">🚀 測富果API連線</button>
           <button class="btn" id="btnTestAlertSim">🚨 模擬網頁提醒</button>
           <button class="btn" id="btnTestWorkerBark">📲 測背景Worker推播</button>
           <button class="btn" id="btnTestWorkerMorning">📰 測08:30早報推播</button>
@@ -3113,7 +3115,7 @@
         LIVE_CFG.workerUrl = savedLive.workerUrl.trim();
       }
       if (typeof savedLive.autoPoll === "boolean") LIVE_CFG.autoPoll = savedLive.autoPoll;
-      if ([15, 30, 60].includes(Number(savedLive.intervalSec))) LIVE_CFG.intervalSec = Number(savedLive.intervalSec);
+      if ([10, 15, 30, 60].includes(Number(savedLive.intervalSec))) LIVE_CFG.intervalSec = Number(savedLive.intervalSec);
       if (typeof savedLive.forceOutsideHours === "boolean") LIVE_CFG.forceOutsideHours = savedLive.forceOutsideHours;
       if (typeof savedLive.alertEnabled === "boolean") LIVE_CFG.alertEnabled = savedLive.alertEnabled;
       if ([1.5, 2.0, 2.5, 3.0].includes(Number(savedLive.alertMult))) LIVE_CFG.alertMult = Number(savedLive.alertMult);
@@ -3130,6 +3132,7 @@
     lastTime: "",
     lastCount: 0,
     lastFutCount: 0,
+    lastSource: "", 
     estMult: 1.0,
     isIntraday: false,
     firstAutoSwitched: false,
@@ -3831,8 +3834,9 @@
       lbl.textContent = `⚠ 連線異常：${liveState.lastError}${barkTag}`;
       lbl.style.color = isLight ? "#b91c1c" : "#fca5a5";
     } else if (liveState.active && liveState.lastCount > 0) {
+      const srcTag = liveState.lastSource === "fugle" ? "🚀富果" : "MIS";
       const mTxt = liveState.isIntraday ? ` ｜ 預估量×${liveState.estMult}` : " ｜ 盤後實量";
-      lbl.textContent = `✅ 已儲存並連線：${liveState.lastCount} 檔 (${liveState.lastTime}${mTxt})${barkTag}`;
+      lbl.textContent = `✅ 已連線(${srcTag})：${liveState.lastCount} 檔 (${liveState.lastTime}${mTxt})${barkTag}`;
       lbl.style.color = isLight ? "#15803d" : "#34d399";
     } else {
       lbl.textContent = `✅ 設定已儲存（${isTwMarketOpenNow() ? "盤中自動輪詢中" : "非盤中待機，09:00自動啟動"}）${barkTag}`;
@@ -4094,6 +4098,7 @@
       liveState.lastDate = liveDate;
       liveState.lastTime = liveTime;
       liveState.lastCount = updated;
+      liveState.lastSource = respData.source || "twse_mis";
       liveState.estMult = proj.mult;
       liveState.isIntraday = proj.isIntraday;
       liveState.lastError = "";
@@ -4190,7 +4195,7 @@
       fetchLiveQuotesOnce(false);
     }
     if (LIVE_CFG.autoPoll) {
-      const ms = Math.max(15, Number(LIVE_CFG.intervalSec) || 30) * 1000;
+      const ms = Math.max(10, Number(LIVE_CFG.intervalSec) || 30) * 1000;
       liveState.timer = setInterval(() => {
         if (document.hidden || bubbleReplayTimer) return;
         fetchLiveQuotesOnce(false);
@@ -6105,7 +6110,8 @@
       items.push(`<span class="mkt-tick-item">${liveDot}加權 <strong class="${cls}">${Math.round(th.taiex).toLocaleString()} ${chgS} ${pctS}</strong></span>`);
     }
     if (liveState.active && liveState.lastCount > 0) {
-      items.push(`<span class="mkt-tick-item" id="btnTickerRefresh" style="cursor:pointer;"><strong class="c-up">● 即時 ${liveState.lastTime.slice(0, 5)}</strong></span>`);
+      const srcLbl = liveState.lastSource === "fugle" ? "⚡富果" : "●即時";
+      items.push(`<span class="mkt-tick-item" id="btnTickerRefresh" style="cursor:pointer;"><strong class="c-up">${srcLbl} ${liveState.lastTime.slice(0, 5)}</strong></span>`);
     } else if (!LIVE_CFG.workerUrl) {
       items.push(`<span class="mkt-tick-item" id="btnTickerConnect" style="cursor:pointer;color:var(--gold);font-weight:700;">⚡ 接即時</span>`);
     } else {
@@ -9532,6 +9538,32 @@ if condition_big and (condition_buyA or condition_buyC) then ret = 1;`;
         showToast("📰 已透過 Worker 發送 08:30 盤前早報至 Bark！");
       } else {
         showToast(`⚠ ${(data && data.error) || "早報推播測試失敗"}`);
+      }
+    } catch (err) {
+      showToast(`連線 Worker 失敗：${err.message}`);
+    }
+  };
+
+  document.getElementById("btnTestFugle").onclick = async () => {
+    const workerBase = (document.getElementById("inpWorkerUrl").value || LIVE_CFG.workerUrl || "").trim().replace(/\/+$/, "");
+    if (!workerBase || !/^https?:\/\//i.test(workerBase)) {
+      showToast("請先輸入 https:// 開頭的 Worker 網址");
+      return;
+    }
+    const lbl = document.getElementById("lblWorkerStatus");
+    if (lbl) { lbl.textContent = "⏳ 測試富果 Fugle API v1.0 快照連線中..."; lbl.style.color = getTP().isLight ? "#92400e" : "#fde68a"; }
+    try {
+      const resp = await fetch(`${workerBase}/?testfugle=1`, { cache: "no-store" });
+      const data = await resp.json();
+      if (data && data.ok) {
+        const s2330 = data.sample && data.sample.tsmc2330 ? ` · 台積電 ${data.sample.tsmc2330}` : "";
+        const msg = `🚀 富果連線成功 (${data.latencyMs}ms · 全市場 ${data.totalQuotes} 檔${s2330})`;
+        if (lbl) { lbl.textContent = `✅ ${msg}`; lbl.style.color = getTP().isLight ? "#15803d" : "#34d399"; }
+        showToast(msg);
+      } else {
+        const errMsg = (data && data.error) || "富果 API 測試失敗";
+        if (lbl) { lbl.textContent = `⚠ ${errMsg}`; lbl.style.color = getTP().isLight ? "#b91c1c" : "#fca5a5"; }
+        showToast(`⚠ ${errMsg}`);
       }
     } catch (err) {
       showToast(`連線 Worker 失敗：${err.message}`);
