@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-<title>台股布林 × AI盤後快訊大字版 × 富果極速即時 v7.1</title>
+<title>台股布林 × AI盤後快訊大字版 × 富果極速即時 v7.1.1</title>
 <style>
   :root {
     --bg: #121212;
@@ -3839,7 +3839,20 @@
       if (!data || !Array.isArray(data.stocks) || data.stocks.length === 0) {
         throw new Error("data.json 無個股資料");
       }
-      ingestPayload(data);
+      try {
+        ingestPayload(data);
+      } catch (renderErr) {
+        console.error("ingestPayload/render error:", renderErr);
+        document.getElementById("headerDot").className = "status-dot err";
+        badge.className = "mode-badge";
+        badge.innerHTML = "<span>● 畫面渲染異常</span>";
+        const nb = document.getElementById("noticeBox");
+        nb.innerHTML = `
+          <strong>已讀到 <code>data.json</code>，但畫面渲染時發生錯誤（${renderErr.message}）</strong><br/>
+          請確認瀏覽器已重新整理取得最新版 <code>index.html</code>（或按 Ctrl+F5 強制重整）。
+        `;
+        nb.classList.add("show");
+      }
     } catch (err) {
       document.getElementById("headerDot").className = "status-dot err";
       badge.className = "mode-badge";
@@ -5758,6 +5771,7 @@
       return `${n >= 0 ? "+" : ""}${n.toFixed(d)}`;
     };
     const hlDir = (txt, val) => `<span class="${Number(val) >= 0 ? "hl-up" : "hl-dn"}">${txt}</span>`;
+    const hlGold = (txt) => `<span class="hl-gold">${txt}</span>`;
     const hlStock = (id, name) => `<span class="hl-st" data-open="${id}">${name}</span>`;
 
     // 1. Dynamic Headline
@@ -5781,9 +5795,9 @@
 
     // 2. Keyword Tags
     const kwTags = [];
-    if (th.taiex) kwTags.push({ label: "加權指數", cls: (Number(th.taiexChg) || 0) >= 0 ? "up" : "dn", action: 'id="btnToggleThermo"' });
+    if (th.taiex) kwTags.push({ label: "加權指數", cls: (Number(th.taiexChg) || 0) >= 0 ? "up" : "dn", action: 'data-flash-act="thermo"' });
     if (macro.tpex) kwTags.push({ label: "櫃買指數", cls: (Number(macro.tpexChg) || 0) >= 0 ? "up" : "dn", action: 'data-go-chip="pool"' });
-    if (macro.txf) kwTags.push({ label: "台指期貨", cls: (Number(macro.txfChg) || 0) >= 0 ? "up" : "dn", action: 'id="btnJumpFuturesSub"' });
+    if (macro.txf) kwTags.push({ label: "台指期貨", cls: (Number(macro.txfChg) || 0) >= 0 ? "up" : "dn", action: 'data-flash-act="futures"' });
     if (posContrib[0]) kwTags.push({ label: posContrib[0].name, cls: "up", action: `data-open="${posContrib[0].id}"` });
     if (negContrib[0] && (!posContrib[0] || negContrib[0].id !== posContrib[0].id)) {
       kwTags.push({ label: negContrib[0].name, cls: "dn", action: `data-open="${negContrib[0].id}"` });
@@ -5815,8 +5829,8 @@
       pIndex += `。台指期${isLive ? "盤中報價" : "收盤"}${Math.round(fPx).toLocaleString()}點${hlDir(`${fDiff >= 0 ? "漲" : "跌"}${Math.abs(fDiff).toFixed(0)}點（${fmtS(fPct)}%）`, fDiff)}，期現貨價差為${hlDir(`${fmtS(basis)}點`, basis)}，${basisDesc}`;
     }
     if (posContrib.length || negContrib.length) {
-      const posTxt = posContrib.slice(0, 3).map(x => `${hlStock(x.id, x.name)}${hlDir(`+${x.pts.toFixed(1)}點`, 1)}`).join("、");
-      const negTxt = negContrib.slice(0, 3).map(x => `${hlStock(x.id, x.name)}${hlDir(`${x.pts.toFixed(1)}點`, -1)}`).join("、");
+      const posTxt = posContrib.slice(0, 3).map(x => `${hlStock(x.id, x.name)}${hlDir(`+${Number(x.pts || 0).toFixed(1)}點`, 1)}`).join("、");
+      const negTxt = negContrib.slice(0, 3).map(x => `${hlStock(x.id, x.name)}${hlDir(`${Number(x.pts || 0).toFixed(1)}點`, -1)}`).join("、");
       pIndex += `。權值貢獻方面，${posTxt ? `主要由${posTxt}領軍拉抬` : ""}${posTxt && negTxt ? "，而" : ""}${negTxt ? `${negTxt}則造成部分指數壓抑` : ""}。`;
     } else {
       pIndex += `。`;
@@ -5827,7 +5841,7 @@
     const dnGroups = subIndList.filter(x => x.avgPct < 0).slice(-2).reverse();
     let pSector = `<span class="ai-sec-lbl">【族群輪動與資金流向】</span>`;
     if (upGroups.length) {
-      const upSecStr = upGroups.map(g => `${g.name}平均${hlDir(`漲${g.avgPct.toFixed(2)}%`, 1)}（漲${g.up}/跌${g.down}家）`).join("，");
+      const upSecStr = upGroups.map(g => `${g.name}平均${hlDir(`漲${Number(g.avgPct || 0).toFixed(2)}%`, 1)}（漲${g.up}/跌${g.down}家）`).join("，");
       pSector += `盤面資金聚焦強勢族群，其中${upSecStr}`;
     }
     if (dnGroups.length) {
@@ -5839,7 +5853,7 @@
       pSector += `。板塊資金四象限顯示${hlGold(fNames)}正獲新資金低檔切入`;
     }
     if (dg.overheatedThemes.length) {
-      const hNames = dg.overheatedThemes.map(t => `${t.name}（${t.reason}・均乖離+${t.avgBias.toFixed(1)}%）`).join("、");
+      const hNames = dg.overheatedThemes.map(t => `${t.name}（${t.reason}・均乖離+${Number(t.avgBias || 0).toFixed(1)}%）`).join("、");
       pSector += `，而${hlDir(hNames, 1)}已連噴多日正乖離偏大，切忌盲目追高。`;
     } else {
       pSector += `，整體呈現健康輪動架構。`;
@@ -5856,7 +5870,7 @@
       const stNarratives = instMovers.map(s => {
         const fL = Math.round(s.foreign1dLots || 0);
         const tL = Math.round(s.trust1dLots || 0);
-        const dL = Math.round((s.dealerSelf5dLots ? 0 : 0) + (s.hedge1dLots || 0));
+        const dL = Math.round((s.instWindows && s.instWindows[1] ? Number(s.instWindows[1].dealerSelfLots) || 0 : 0) + (Number(s.hedge1dLots) || 0));
         const totL = (s.instWindows && s.instWindows[1]) ? s.instWindows[1].totalLots : (fL + tL + dL);
         const fTxt = fL >= 0 ? `外資${hlDir(`買超${fL.toLocaleString()}張`, 1)}` : `外資${hlDir(`賣超${Math.abs(fL).toLocaleString()}張`, -1)}`;
         const tTxt = tL >= 0 ? `投信${hlDir(`買超${tL.toLocaleString()}張`, 1)}` : `投信${hlDir(`賣超${Math.abs(tL).toLocaleString()}張`, -1)}`;
@@ -9083,7 +9097,7 @@ if condition_big and (condition_buyA or condition_buyC) then ret = 1;`;
       cfg.fltQuad = "all"; cfg.fltTheme = "all"; cfg.fltMinMomScore = 0; cfg.fltMinChipScore = 0;
       renderApp(); showToast("已清除複合選股濾網"); return;
     }
-    if (e.target.closest("#btnCycleFont") || e.target.closest("#btnCardCycleFont") || e.target.closest("#btnModalCycleFont")) {
+    if (e.target.closest("#btnCardCycleFont")) {
       e.stopPropagation();
       cycleFontScale();
       return;
@@ -9093,18 +9107,14 @@ if condition_big and (condition_buyA or condition_buyC) then ret = 1;`;
       openAiFlashModal();
       return;
     }
-    if (e.target.closest("#aiFlashCloseBtn") || e.target.id === "aiFlashSheet") {
-      document.getElementById("aiFlashSheet").classList.remove("open");
+    if (e.target.closest("#btnCopyDigest")) {
+      e.stopPropagation();
+      copyAiFlashReport();
       return;
     }
-    if (e.target.closest("#btnCopyDigest") || e.target.closest("#btnModalCopyAi")) {
-      e.stopPropagation();
-      const dg = getDigestSummary();
-      const { pos: posContrib, neg: negContrib } = computeTaiexContributions();
-      const subIndList = computeSubIndustryDist(cfg.subIndTab);
-      const ai = buildAiFlashNarrative(dg, posContrib, negContrib, subIndList);
-      navigator.clipboard.writeText(`${ai.plainText}\n\n${dg.barkText}`);
-      showToast("已複製完整 AI 盤後／盤中快訊");
+    const flashActMain = e.target.closest("[data-flash-act]");
+    if (flashActMain) {
+      handleFlashAction(flashActMain.dataset.flashAct);
       return;
     }
     if (e.target.closest("#btnToggleDigest") || e.target.closest("#btnToggleDigestMore")) {
@@ -10204,6 +10214,80 @@ if condition_big and (condition_buyA or condition_buyC) then ret = 1;`;
     }
   });
 
+  function copyAiFlashReport() {
+    const dg = getDigestSummary();
+    const { pos: posContrib, neg: negContrib } = computeTaiexContributions();
+    const subIndList = computeSubIndustryDist(cfg.subIndTab);
+    const ai = buildAiFlashNarrative(dg, posContrib, negContrib, subIndList);
+    navigator.clipboard.writeText(`${ai.plainText}\n\n${dg.barkText}`).then(() => {
+      showToast("已複製完整 AI 盤後／盤中快訊");
+    }).catch(() => {
+      showToast("複製失敗，請手動選取文字");
+    });
+  }
+
+  function handleFlashAction(act) {
+    if (act === "thermo") {
+      cfg.thermoExpanded = !cfg.thermoExpanded;
+      renderApp();
+      return;
+    }
+    if (act === "futures") {
+      cfg.nav = "chips";
+      cfg.chipsSubTab = "futures";
+      document.querySelectorAll("#bottomNav .nav-item").forEach(b => b.classList.toggle("active", b.dataset.nav === "chips"));
+      renderApp();
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    }
+  }
+
+  const btnCycleFontHdr = document.getElementById("btnCycleFont");
+  if (btnCycleFontHdr) btnCycleFontHdr.onclick = e => { e.stopPropagation(); cycleFontScale(); };
+
+  const aiSheetEl = document.getElementById("aiFlashSheet");
+  if (aiSheetEl) {
+    aiSheetEl.addEventListener("click", e => {
+      if (e.target.id === "aiFlashSheet" || e.target.closest("#aiFlashCloseBtn")) {
+        aiSheetEl.classList.remove("open");
+        return;
+      }
+      if (e.target.closest("#btnModalCycleFont")) {
+        e.stopPropagation();
+        cycleFontScale();
+        return;
+      }
+      if (e.target.closest("#btnModalCopyAi")) {
+        e.stopPropagation();
+        copyAiFlashReport();
+        return;
+      }
+      const openSt = e.target.closest("[data-open]");
+      if (openSt) {
+        aiSheetEl.classList.remove("open");
+        openDetail(openSt.dataset.open);
+        return;
+      }
+      const goChip = e.target.closest("[data-go-chip]");
+      if (goChip) {
+        aiSheetEl.classList.remove("open");
+        cfg.nav = "screener";
+        cfg.chip = goChip.dataset.goChip;
+        cfg.sort = "score";
+        cfg.sortReverse = false;
+        document.querySelectorAll("#bottomNav .nav-item").forEach(b => b.classList.toggle("active", b.dataset.nav === "screener"));
+        renderApp();
+        window.scrollTo({ top: 0, behavior: "smooth" });
+        return;
+      }
+      const fAct = e.target.closest("[data-flash-act]");
+      if (fAct) {
+        aiSheetEl.classList.remove("open");
+        handleFlashAction(fAct.dataset.flashAct);
+      }
+    });
+  }
+
+  syncFontScaleUi();
   syncThemeButtonsUi();
   loadLiveData();
 })();
