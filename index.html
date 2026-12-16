@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-<title>台股布林 × 富果極速即時報價 × 大盤貢獻排行 v7.0</title>
+<title>台股布林 × AI盤後快訊大字版 × 富果極速即時 v7.1</title>
 <style>
   :root {
     --bg: #121212;
@@ -2386,6 +2386,179 @@
     transition: width 0.25s ease;
   }
 
+
+  /* ==========================================================================
+     v7.1 Global Font Scaling (標準 / 大字[預設] / 特大) & AI 盤後快訊排版
+     ========================================================================== */
+  html[data-font="normal"] { font-size: 14.5px; }
+  html[data-font="large"], html:not([data-font]) { font-size: 16px; }
+  html[data-font="xlarge"] { font-size: 17.5px; }
+
+  html[data-font="large"] body, html:not([data-font]) body { font-size: 16px; line-height: 1.52; }
+  html[data-font="xlarge"] body { font-size: 17.5px; line-height: 1.58; }
+
+  /* Scale up key UI elements smoothly in Large & XLarge modes */
+  html[data-font="large"] .idx-lbl, html:not([data-font]) .idx-lbl { font-size: 13px; }
+  html[data-font="large"] .idx-val, html:not([data-font]) .idx-val { font-size: 19px; }
+  html[data-font="large"] .idx-sub, html:not([data-font]) .idx-sub { font-size: 12px; }
+  html[data-font="xlarge"] .idx-lbl { font-size: 14.5px; }
+  html[data-font="xlarge"] .idx-val { font-size: 21px; }
+  html[data-font="xlarge"] .idx-sub { font-size: 13px; }
+
+  html[data-font="large"] .ov-sec-title, html:not([data-font]) .ov-sec-title { font-size: 16.5px; }
+  html[data-font="xlarge"] .ov-sec-title { font-size: 18.5px; }
+
+  html[data-font="large"] .contrib-st-name, html:not([data-font]) .contrib-st-name { font-size: 14px; }
+  html[data-font="large"] .contrib-pts, html:not([data-font]) .contrib-pts { font-size: 14px; }
+  html[data-font="xlarge"] .contrib-st-name { font-size: 15.5px; }
+  html[data-font="xlarge"] .contrib-pts { font-size: 15.5px; }
+
+  html[data-font="large"] .st-row-name, html:not([data-font]) .st-row-name { font-size: 16.5px; }
+  html[data-font="large"] .st-row-px, html:not([data-font]) .st-row-px { font-size: 18px; }
+  html[data-font="large"] .st-row-chg, html:not([data-font]) .st-row-chg { font-size: 13px; }
+  html[data-font="large"] .st-row-meta, html:not([data-font]) .st-row-meta { font-size: 12.5px; }
+  html[data-font="xlarge"] .st-row-name { font-size: 18px; }
+  html[data-font="xlarge"] .st-row-px { font-size: 19.5px; }
+  html[data-font="xlarge"] .st-row-chg { font-size: 14px; }
+  html[data-font="xlarge"] .st-row-meta { font-size: 13.5px; }
+
+  html[data-font="large"] .mini-tbl, html:not([data-font]) .mini-tbl { font-size: 13px; }
+  html[data-font="xlarge"] .mini-tbl { font-size: 14.5px; }
+
+  .font-t-btn {
+    border: 1px solid var(--border);
+    background: var(--bg-pill);
+    color: var(--text-strong);
+    height: 32px;
+    padding: 0 9px;
+    border-radius: 9px;
+    font-family: Georgia, "Times New Roman", serif;
+    font-size: 14px;
+    font-weight: 800;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    transition: all 0.15s;
+  }
+  .font-t-btn:hover { border-color: var(--gold); color: var(--gold); }
+  .font-t-sub {
+    font-family: -apple-system, BlinkMacSystemFont, sans-serif;
+    font-size: 10.5px;
+    font-weight: 700;
+    color: var(--gold);
+  }
+
+  /* AI 盤後／盤中快訊 Editorial Card & Full Reader (Matching Screenshot Layout) */
+  .ai-flash-card {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: 16px;
+    padding: 15px 15px 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 11px;
+  }
+  .ai-flash-topbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  .ai-flash-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 4px 12px;
+    border-radius: 999px;
+    background: var(--bg-pill);
+    border: 1px solid var(--border);
+    color: var(--text-strong);
+    font-size: 13px;
+    font-weight: 800;
+    letter-spacing: 0.3px;
+  }
+  .ai-flash-headline {
+    font-size: 19px;
+    font-weight: 900;
+    color: var(--text-strong);
+    line-height: 1.42;
+    letter-spacing: 0.2px;
+  }
+  html[data-font="large"] .ai-flash-headline,
+  html:not([data-font]) .ai-flash-headline { font-size: 20.5px; }
+  html[data-font="xlarge"] .ai-flash-headline { font-size: 23px; }
+
+  .ai-flash-tags {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    overflow-x: auto;
+    scrollbar-width: none;
+    padding-bottom: 2px;
+  }
+  .ai-flash-tags::-webkit-scrollbar { display: none; }
+  .ai-kw-tag {
+    flex-shrink: 0;
+    border: 1px solid var(--border);
+    background: var(--bg-pill);
+    padding: 4px 11px;
+    border-radius: 999px;
+    font-size: 12.5px;
+    font-weight: 700;
+    cursor: pointer;
+    transition: border-color 0.14s, transform 0.12s;
+  }
+  html[data-font="xlarge"] .ai-kw-tag { font-size: 14px; padding: 5px 12px; }
+  .ai-kw-tag:hover { border-color: var(--gold); }
+  .ai-kw-tag.up { color: var(--up-text); }
+  .ai-kw-tag.dn { color: var(--down-text); }
+  .ai-kw-tag.gold { color: var(--gold); }
+
+  .ai-flash-body {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    font-size: 15px;
+    line-height: 1.78;
+    color: var(--text);
+    letter-spacing: 0.2px;
+  }
+  html[data-font="large"] .ai-flash-body,
+  html:not([data-font]) .ai-flash-body { font-size: 16.5px; line-height: 1.82; gap: 16px; }
+  html[data-font="xlarge"] .ai-flash-body { font-size: 18.5px; line-height: 1.86; gap: 18px; }
+
+  .ai-flash-para {
+    margin: 0;
+    word-break: break-word;
+  }
+  .ai-sec-lbl {
+    font-weight: 900;
+    color: var(--text-strong);
+  }
+  .hl-up {
+    color: var(--up-text);
+    font-weight: 800;
+  }
+  .hl-dn {
+    color: var(--down-text);
+    font-weight: 800;
+  }
+  .hl-gold {
+    color: var(--gold);
+    font-weight: 800;
+  }
+  .hl-st {
+    color: var(--text-strong);
+    font-weight: 800;
+    text-decoration: underline;
+    text-decoration-color: rgba(245, 184, 46, 0.45);
+    text-underline-offset: 3px;
+    cursor: pointer;
+  }
+  .hl-st:hover { color: var(--gold); }
+
 </style>
 </head>
 <body>
@@ -2403,6 +2576,7 @@
       </div>
 
       <div class="header-actions">
+        <button class="font-t-btn" id="btnCycleFont" title="切換字體大小（標準 / 大字 / 特大）">T<span class="font-t-sub" id="lblFontScale">大</span></button>
         <button class="theme-btn-badge" id="btnThemeMenu" title="切換護眼配色主題">🌘</button>
         <button class="icon-btn" id="btnToggleSearch" title="搜尋任意台股代號、股名或族群">
           <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
@@ -2804,6 +2978,24 @@
   </div>
 </div>
 
+<!-- AI 盤後／盤中快訊 全文大字閱讀視窗 -->
+<div class="sheet-backdrop" id="aiFlashSheet" style="z-index:175;">
+  <div class="sheet-box" style="max-width:740px;">
+    <div class="sheet-grabber"></div>
+    <div class="sheet-head">
+      <div style="display:flex;align-items:center;gap:8px;">
+        <span class="ai-flash-pill">✨ AI 盤後／盤中深度快訊</span>
+      </div>
+      <div style="display:flex;align-items:center;gap:6px;">
+        <button class="font-t-btn" id="btnModalCycleFont" title="切換字體大小（標準 / 大字 / 特大）">T<span class="font-t-sub js-font-scale-lbl" id="aiModalFontLbl">大</span></button>
+        <button class="btn btn-gold" id="btnModalCopyAi">📋 複製全文</button>
+        <button class="btn" id="aiFlashCloseBtn">✕ 關閉</button>
+      </div>
+    </div>
+    <div class="sheet-body" id="aiFlashModalBody" style="padding:18px 18px 28px;"></div>
+  </div>
+</div>
+
 <!-- XScript Modal -->
 <div class="sheet-backdrop" id="xscriptSheet">
   <div class="sheet-box" style="max-width:760px;">
@@ -2907,6 +3099,35 @@
     return THEME_PALETTES[CURRENT_THEME] || THEME_PALETTES.charcoal;
   }
 
+  const FONT_SCALES = [
+    { id: "normal", label: "標準", short: "標" },
+    { id: "large",  label: "大字", short: "大" },
+    { id: "xlarge", label: "特大", short: "特" }
+  ];
+  let CURRENT_FONT = "large";
+  try {
+    const savedFont = localStorage.getItem("tw_bb_font_scale_v71");
+    if (FONT_SCALES.some(f => f.id === savedFont)) CURRENT_FONT = savedFont;
+  } catch (_) {}
+  document.documentElement.setAttribute("data-font", CURRENT_FONT);
+
+  function syncFontScaleUi() {
+    const meta = FONT_SCALES.find(f => f.id === CURRENT_FONT) || FONT_SCALES[1];
+    document.querySelectorAll("#lblFontScale, .js-font-scale-lbl").forEach(el => {
+      el.textContent = meta.short;
+    });
+  }
+
+  function cycleFontScale() {
+    const idx = FONT_SCALES.findIndex(f => f.id === CURRENT_FONT);
+    const next = FONT_SCALES[(idx + 1) % FONT_SCALES.length];
+    CURRENT_FONT = next.id;
+    document.documentElement.setAttribute("data-font", CURRENT_FONT);
+    try { localStorage.setItem("tw_bb_font_scale_v71", CURRENT_FONT); } catch (_) {}
+    syncFontScaleUi();
+    showToast(`字體已切換為「${next.label}」模式`);
+  }
+
   // ==========================================================================
   // 1. State & Storage
   // ==========================================================================
@@ -2959,7 +3180,7 @@
     secSelected: null,    // selected bubble name (or stock id in fav mode)
     secReplayIdx: -1,     // -1 means latest date
     // Multi-Dimensional Screener Filters (collapsed by default in v6.0 for clean layout)
-    digestOpen: false,
+    digestOpen: true,
     thermoExpanded: false,
     contribExpanded: false,
     subIndTab: "concept", // concept | twse | tpex
@@ -5521,7 +5742,196 @@
     return list;
   }
 
-  // --- Tab 1: 市場總覽 (Overview — Taiwan 3-Index + TAIEX Contribution + Sub-Industry + Digest + Top 3 Lists) ---
+  // ==========================================================================
+  // 5A-2. AI 盤後／盤中深度快訊生成器 (Matching Editorial Screenshot + Rich Quant Analysis)
+  // ==========================================================================
+  function buildAiFlashNarrative(dg, posContrib, negContrib, subIndList) {
+    const th = dg.th;
+    const stc = dg.stance;
+    const macro = (RAW_META && RAW_META.marketMacro) || {};
+    const isLive = !!(liveState.active && liveState.isIntraday);
+    const flashBadge = isLive ? "AI 盤中快訊" : "AI 盤後快訊";
+
+    const fmtS = (v, d = 2) => {
+      const n = Number(v);
+      if (!Number.isFinite(n)) return "-";
+      return `${n >= 0 ? "+" : ""}${n.toFixed(d)}`;
+    };
+    const hlDir = (txt, val) => `<span class="${Number(val) >= 0 ? "hl-up" : "hl-dn"}">${txt}</span>`;
+    const hlStock = (id, name) => `<span class="hl-st" data-open="${id}">${name}</span>`;
+
+    // 1. Dynamic Headline
+    const fYi = dg.foreignYi || 0;
+    const tYi = dg.trustYi || 0;
+    const totInst = fYi + tYi + (Number((RAW_META && RAW_META.dailyDigest && RAW_META.dailyDigest.dealerYi) || 0));
+    const topThemes = subIndList.filter(x => x.avgPct > 0).slice(0, 2).map(x => x.name.split("/")[0]);
+    const tChgPct = Number(th.taiexChgPct) || 0;
+    let headline = "";
+    if (totInst >= 20 && tChgPct >= 0.4) {
+      headline = `三大法人買超支撐族群輪動，${topThemes.length ? topThemes.join("與") : "權值與主流股"}強勢領漲`;
+    } else if (totInst <= -20 && tChgPct <= -0.4) {
+      headline = `三大法人調節壓抑大盤震盪，${topThemes.length ? topThemes[0] + "逆勢抗跌" : "低乖離防禦族群受青睞"}`;
+    } else if (fYi < 0 && tYi > 0) {
+      headline = `外資調節投信逆勢加碼呈土洋分歧，${topThemes.length ? topThemes.join("、") + "表現亮眼" : "中小型題材股輪動"}`;
+    } else if (fYi > 0 && tYi < 0) {
+      headline = `外資回補權值撐盤、投信逢高換股，${topThemes.length ? topThemes.join("與") + "領軍突圍" : "盤面結構健康輪動"}`;
+    } else {
+      headline = `${stc.short}格局延續族群輪動，${topThemes.length ? topThemes.join("與") + "獲資金聚焦" : "精選低乖離動能股布局"}`;
+    }
+
+    // 2. Keyword Tags
+    const kwTags = [];
+    if (th.taiex) kwTags.push({ label: "加權指數", cls: (Number(th.taiexChg) || 0) >= 0 ? "up" : "dn", action: 'id="btnToggleThermo"' });
+    if (macro.tpex) kwTags.push({ label: "櫃買指數", cls: (Number(macro.tpexChg) || 0) >= 0 ? "up" : "dn", action: 'data-go-chip="pool"' });
+    if (macro.txf) kwTags.push({ label: "台指期貨", cls: (Number(macro.txfChg) || 0) >= 0 ? "up" : "dn", action: 'id="btnJumpFuturesSub"' });
+    if (posContrib[0]) kwTags.push({ label: posContrib[0].name, cls: "up", action: `data-open="${posContrib[0].id}"` });
+    if (negContrib[0] && (!posContrib[0] || negContrib[0].id !== posContrib[0].id)) {
+      kwTags.push({ label: negContrib[0].name, cls: "dn", action: `data-open="${negContrib[0].id}"` });
+    }
+    kwTags.push({ label: "投信", cls: tYi >= 0 ? "up" : "dn", action: 'data-go-chip="both_buy"' });
+    kwTags.push({ label: "外資", cls: fYi >= 0 ? "up" : "dn", action: 'data-go-chip="both_buy"' });
+
+    // 3. Paragraph 1: 【大盤與期現貨結構】
+    let pIndex = `<span class="ai-sec-lbl">【大盤與期現貨結構】</span>`;
+    if (th.taiex) {
+      const tDiff = Number(th.taiexChg) || 0;
+      const tDirWord = tDiff >= 0 ? "漲" : "跌";
+      pIndex += `加權指數${isLive ? "盤中報" : "收"}${Math.round(th.taiex).toLocaleString()}點${hlDir(`${tDirWord}${Math.abs(tDiff).toFixed(2)}點（${fmtS(tChgPct)}%）`, tDiff)}`;
+    }
+    if (macro.tpex) {
+      const oDiff = Number(macro.tpexChg) || 0;
+      const oPct = Number(macro.tpexChgPct) || 0;
+      pIndex += `，櫃買指數${isLive ? "報" : "收"}${Number(macro.tpex).toFixed(2)}點${hlDir(`${oDiff >= 0 ? "漲" : "跌"}${Math.abs(oDiff).toFixed(2)}點（${fmtS(oPct)}%）`, oDiff)}`;
+    }
+    if (macro.txf && th.taiex) {
+      const fPx = Number(macro.txf);
+      const fDiff = Number(macro.txfChg) || 0;
+      const fPct = Number(macro.txfChgPct) || 0;
+      const basis = +(fPx - Number(th.taiex)).toFixed(2);
+      const basisType = basis >= 0 ? "正價差" : "逆價差";
+      const basisDesc = basis >= 0
+        ? "呈現正價差結構，顯示期貨領先現貨偏多表態，市場追價意願積極"
+        : "呈現逆價差結構，顯示期貨相對現貨略顯避險保守，短線須防盤中震盪洗盤";
+      pIndex += `。台指期${isLive ? "盤中報價" : "收盤"}${Math.round(fPx).toLocaleString()}點${hlDir(`${fDiff >= 0 ? "漲" : "跌"}${Math.abs(fDiff).toFixed(0)}點（${fmtS(fPct)}%）`, fDiff)}，期現貨價差為${hlDir(`${fmtS(basis)}點`, basis)}，${basisDesc}`;
+    }
+    if (posContrib.length || negContrib.length) {
+      const posTxt = posContrib.slice(0, 3).map(x => `${hlStock(x.id, x.name)}${hlDir(`+${x.pts.toFixed(1)}點`, 1)}`).join("、");
+      const negTxt = negContrib.slice(0, 3).map(x => `${hlStock(x.id, x.name)}${hlDir(`${x.pts.toFixed(1)}點`, -1)}`).join("、");
+      pIndex += `。權值貢獻方面，${posTxt ? `主要由${posTxt}領軍拉抬` : ""}${posTxt && negTxt ? "，而" : ""}${negTxt ? `${negTxt}則造成部分指數壓抑` : ""}。`;
+    } else {
+      pIndex += `。`;
+    }
+
+    // 4. Paragraph 2: 【族群全面輪動與資金流向】
+    const upGroups = subIndList.filter(x => x.avgPct > 0).slice(0, 3);
+    const dnGroups = subIndList.filter(x => x.avgPct < 0).slice(-2).reverse();
+    let pSector = `<span class="ai-sec-lbl">【族群輪動與資金流向】</span>`;
+    if (upGroups.length) {
+      const upSecStr = upGroups.map(g => `${g.name}平均${hlDir(`漲${g.avgPct.toFixed(2)}%`, 1)}（漲${g.up}/跌${g.down}家）`).join("，");
+      pSector += `盤面資金聚焦強勢族群，其中${upSecStr}`;
+    }
+    if (dnGroups.length) {
+      const dnSecStr = dnGroups.map(g => `${g.name}平均${hlDir(`跌${Math.abs(g.avgPct).toFixed(2)}%`, -1)}`).join("、");
+      pSector += `；相對弱勢族群則為${dnSecStr}`;
+    }
+    if (dg.freshInflowThemes.length) {
+      const fNames = dg.freshInflowThemes.map(t => `${t.name}（${t.tag}・均乖離${fmtS(t.avgBias, 1)}%）`).join("、");
+      pSector += `。板塊資金四象限顯示${hlGold(fNames)}正獲新資金低檔切入`;
+    }
+    if (dg.overheatedThemes.length) {
+      const hNames = dg.overheatedThemes.map(t => `${t.name}（${t.reason}・均乖離+${t.avgBias.toFixed(1)}%）`).join("、");
+      pSector += `，而${hlDir(hNames, 1)}已連噴多日正乖離偏大，切忌盲目追高。`;
+    } else {
+      pSector += `，整體呈現健康輪動架構。`;
+    }
+
+    // 5. Paragraph 3: 【法人籌碼分歧與土洋對作】 (Exact style of screenshot!)
+    const instMovers = EVALUATED
+      .filter(s => Math.abs(s.foreign1dLots) + Math.abs(s.trust1dLots) >= 200)
+      .sort((a, b) => (Math.abs(b.foreign1dLots) + Math.abs(b.trust1dLots) * 1.5) - (Math.abs(a.foreign1dLots) + Math.abs(a.trust1dLots) * 1.5))
+      .slice(0, 4);
+
+    let pInst = `<span class="ai-sec-lbl">【法人籌碼分歧與動向】</span>`;
+    if (instMovers.length) {
+      const stNarratives = instMovers.map(s => {
+        const fL = Math.round(s.foreign1dLots || 0);
+        const tL = Math.round(s.trust1dLots || 0);
+        const dL = Math.round((s.dealerSelf5dLots ? 0 : 0) + (s.hedge1dLots || 0));
+        const totL = (s.instWindows && s.instWindows[1]) ? s.instWindows[1].totalLots : (fL + tL + dL);
+        const fTxt = fL >= 0 ? `外資${hlDir(`買超${fL.toLocaleString()}張`, 1)}` : `外資${hlDir(`賣超${Math.abs(fL).toLocaleString()}張`, -1)}`;
+        const tTxt = tL >= 0 ? `投信${hlDir(`買超${tL.toLocaleString()}張`, 1)}` : `投信${hlDir(`賣超${Math.abs(tL).toLocaleString()}張`, -1)}`;
+        const conj = (fL * tL < 0) ? "，但" : "，";
+        const totTxt = totL >= 0 ? `三大法人合計${hlDir(`買超${totL.toLocaleString()}張`, 1)}` : `三大法人合計${hlDir(`賣超${Math.abs(totL).toLocaleString()}張`, -1)}`;
+        return `${hlStock(s.id, s.name)}${fTxt}${conj}${tTxt}，${totTxt}`;
+      });
+      pInst += stNarratives.join("；") + "。";
+    }
+    if (dg.isServer) {
+      pInst += `整體大盤${dg.lineForeign}，${dg.lineStreak}，顯示三大法人在個股間雖有換股分歧，但資金仍集中於具基本面與籌碼保護之標的。`;
+    } else {
+      pInst += `盤中即時籌碼建議同步搭配「籌碼追蹤」分頁觀察關鍵分點與權證大單流向。`;
+    }
+
+    // 6. Paragraph 4: 【個股漲跌互見與動能點火】
+    const gainers = EVALUATED.filter(s => s.passMoney && s.chgPct > 0).sort((a, b) => b.chgPct - a.chgPct).slice(0, 3);
+    const losers = EVALUATED.filter(s => s.passMoney && s.chgPct < 0).sort((a, b) => a.chgPct - b.chgPct).slice(0, 3);
+    let pStocks = `<span class="ai-sec-lbl">【個股漲跌互見與動能點火】</span>`;
+    if (gainers.length) {
+      pStocks += `強勢股方面，${gainers.map(s => `${hlStock(s.id, s.name)}收漲${hlDir(`${s.chgPct.toFixed(2)}%`, 1)}`).join("、")}`;
+    }
+    if (losers.length) {
+      pStocks += `；弱勢股則有${losers.map(s => `${hlStock(s.id, s.name)}收跌${hlDir(`${Math.abs(s.chgPct).toFixed(2)}%`, -1)}`).join("、")}。`;
+    } else {
+      pStocks += `。`;
+    }
+    if (dg.hotMomentum.length) {
+      const mList = dg.hotMomentum.slice(0, 3).map(m => `${hlStock(m.id, m.name)}（${m.isNew ? "首日轉強" : "動能續攻"}${hlDir(`+${Number(m.chgPct).toFixed(1)}%`, 1)}・乖離+${Number(m.bias).toFixed(1)}%）`).join("、");
+      pStocks += `短線動能雷達點名${mList}具備發動條件`;
+    }
+    if (dg.lowBiasFocus.length) {
+      const lList = dg.lowBiasFocus.slice(0, 3).map(x => `${hlStock(x.id, x.name)}（乖離+${Number(x.bias).toFixed(1)}%）`).join("、");
+      pStocks += `；若採不追高策略，可優先留意${lList}等低乖離蓄勢標的。`;
+    }
+
+    // 7. Paragraph 5: 【熱度 × 乖離攻守定調】
+    const pStance = `<span class="ai-sec-lbl">【熱度×乖離攻守定調】</span>目前市場溫度計為${hlGold(`${th.temp}°（${th.zoneLabel}）`)}，高量池站上20MA月線廣度達${hlDir(`${th.above20Pct}%`, th.above20Pct >= 50 ? 1 : -1)}（站上週中軌${th.aboveWPct}%），整體平均乖離率${fmtS(th.avgBias, 2)}%，其中正乖離≥15%過熱股共${hlDir(`${th.extremeHot.length}檔`, 1)}、深負乖離≤-15%共${hlDir(`${th.extremeCold.length}檔`, -1)}。今日定調為${hlGold(stc.badge)}，建議持股水位控制在${hlGold(stc.posRange)}。${stc.tactics}`;
+
+    const paragraphs = [pIndex, pSector, pInst, pStocks, pStance];
+    const plainText = [
+      `【${flashBadge}】${headline}`,
+      ...paragraphs.map(p => p.replace(/<[^>]+>/g, ""))
+    ].join("\n\n");
+
+    return { flashBadge, headline, kwTags, paragraphs, plainText };
+  }
+
+  function openAiFlashModal() {
+    const dg = getDigestSummary();
+    const { pos: posContrib, neg: negContrib } = computeTaiexContributions();
+    const subIndList = computeSubIndustryDist(cfg.subIndTab);
+    const ai = buildAiFlashNarrative(dg, posContrib, negContrib, subIndList);
+    const scaleMeta = FONT_SCALES.find(f => f.id === CURRENT_FONT) || FONT_SCALES[1];
+
+    const bodyEl = document.getElementById("aiFlashModalBody");
+    if (bodyEl) {
+      bodyEl.innerHTML = `
+        <div style="display:flex;flex-direction:column;gap:14px;">
+          <h2 class="ai-flash-headline" style="margin:0;">${ai.headline}</h2>
+          <div class="ai-flash-tags">
+            ${ai.kwTags.map(t => `<button class="ai-kw-tag ${t.cls}" ${t.action}>${t.label}</button>`).join("")}
+          </div>
+          <div class="ai-flash-body">
+            ${ai.paragraphs.map(p => `<p class="ai-flash-para">${p}</p>`).join("")}
+          </div>
+        </div>
+      `;
+    }
+    const lblEl = document.getElementById("aiModalFontLbl");
+    if (lblEl) lblEl.textContent = scaleMeta.short;
+    document.getElementById("aiFlashSheet").classList.add("open");
+  }
+
+  // --- Tab 1: 市場總覽 (Overview — Taiwan 3-Index + TAIEX Contribution + Sub-Industry + AI Flash Report + Top 3 Lists) ---
   function renderOverviewView() {
     if (!EVALUATED.length) {
       return `<div class="ov-wrap"><div class="empty-state">等待載入台股資料（data.json）...</div></div>`;
@@ -5766,62 +6176,39 @@
           `;
         })()}
 
-        <!-- 3. 今日早報攻守定調卡 (預設精簡一格，點擊展開完整族群輪動與策略) -->
-        <section class="digest-card tone-${stc.tone}" style="margin:0;">
-          <div class="digest-head" id="btnToggleDigest">
-            <div class="digest-title">
-              <span>📰</span>
-              <span>早報定調</span>
-              <span class="pill-tag ${stc.tagCls}">${stc.short}</span>
-              <span style="font-size:11px;color:var(--text-sub);font-family:ui-monospace,monospace;">水位 ${stc.posRange}</span>
-            </div>
-            <div style="display:flex;align-items:center;gap:6px;">
-              <button class="smb-btn" id="btnCopyDigest" style="padding:2px 8px;">📋 複製</button>
-              <span style="font-size:11px;color:var(--text-muted);">${cfg.digestOpen ? "▲ 收合" : "▼ 詳情"}</span>
-            </div>
-          </div>
-          <div style="font-size:11.5px;color:var(--text-sub);margin-top:6px;line-height:1.5;">
-            ${dg.lineForeign} · <strong style="color:var(--gold);">${dg.lineTheme}</strong>
-          </div>
-          ${cfg.digestOpen ? `
-            <div class="digest-lines">
-              <div class="digest-stance-box">
-                <div style="font-size:11.5px;color:var(--text-sub);"><strong>🔎 熱度×乖離診斷：</strong>${stc.summary}</div>
-                <div class="digest-tactics"><strong>🎯 今日操作建議：</strong>${stc.tactics}</div>
+        <!-- 3. AI 盤後／盤中深度快訊 (大字版 · 段落分析 · 紅綠標色) -->
+        ${(() => {
+          const ai = buildAiFlashNarrative(dg, posContrib, negContrib, subIndList);
+          const scaleMeta = FONT_SCALES.find(f => f.id === CURRENT_FONT) || FONT_SCALES[1];
+          return `
+            <section class="ai-flash-card">
+              <div class="ai-flash-topbar">
+                <div style="display:flex;align-items:center;gap:7px;flex-wrap:wrap;">
+                  <span class="ai-flash-pill">✨ ${ai.flashBadge}</span>
+                  <span class="pill-tag ${stc.tagCls}" style="font-size:12px;">${stc.short} · 水位${stc.posRange}</span>
+                </div>
+                <div style="display:flex;align-items:center;gap:6px;">
+                  <button class="font-t-btn" id="btnCardCycleFont" title="切換字體大小（標準 / 大字 / 特大）">T<span class="font-t-sub js-font-scale-lbl">${scaleMeta.short}</span></button>
+                  <button class="smb-btn" id="btnCopyDigest" style="padding:4px 9px;font-size:12px;">📋 複製</button>
+                  <button class="smb-btn" id="btnOpenAiFull" style="padding:4px 9px;font-size:12px;">⛶ 全文閱讀</button>
+                  <button class="smb-btn" id="btnToggleDigest" style="padding:4px 9px;font-size:12px;">${cfg.digestOpen ? "▲ 收合" : "▼ 展開"}</button>
+                </div>
               </div>
-              ${(dg.overheatedThemes.length || dg.freshInflowThemes.length) ? `
-                <div class="digest-rot-grid">
-                  <div class="digest-rot-box warn">
-                    <div style="font-size:11.5px;font-weight:800;color:var(--up-text);">🚫 已連噴多日・防追高族群</div>
-                    ${dg.overheatedThemes.length ? dg.overheatedThemes.map(t => `
-                      <div class="digest-rot-item" data-apply-theme="${t.name}">
-                        <div class="digest-rot-top"><strong style="font-size:12px;color:var(--text-strong);">${t.name}</strong><span class="pill-tag t-warn" style="font-size:10px;">${t.reason} · 均乖${t.avgBias >= 0 ? "+" : ""}${t.avgBias}%</span></div>
-                        <div class="digest-rot-sub">5日 ${t.ret5d >= 0 ? "+" : ""}${t.ret5d}% ｜ ${(t.top || []).join("、")}</div>
-                      </div>
-                    `).join("") : `<div style="font-size:11px;color:var(--text-muted);">目前無連噴過熱族群</div>`}
-                  </div>
-                  <div class="digest-rot-box fresh">
-                    <div style="font-size:11.5px;font-weight:800;color:var(--down-text);">🌱 新資金流入・可留意族群</div>
-                    ${dg.freshInflowThemes.length ? dg.freshInflowThemes.map(t => `
-                      <div class="digest-rot-item" data-apply-theme="${t.name}">
-                        <div class="digest-rot-top"><strong style="font-size:12px;color:var(--text-strong);">${t.name}</strong><span class="pill-tag t-green" style="font-size:10px;">${t.tag} · 均乖${t.avgBias >= 0 ? "+" : ""}${t.avgBias}%</span></div>
-                        <div class="digest-rot-sub">法人 ${t.i1d >= 0 ? "+" : ""}${t.i1d}億 ｜ ${(t.top || []).join("、")}</div>
-                      </div>
-                    `).join("") : `<div style="font-size:11px;color:var(--text-muted);">暫無剛轉入漲潮之低乖離新族群</div>`}
-                  </div>
-                </div>
-              ` : ""}
-              ${(dg.lowBiasFocus.length || dg.hotMomentum.length || dg.highBiasWarn.length || dg.branchCoBuy.length) ? `
-                <div class="digest-sec-block">
-                  ${dg.lowBiasFocus.length ? `<div class="digest-grp-lbl">🎯 低乖離蓄勢（0～8%）：</div><div class="digest-chip-row">${dg.lowBiasFocus.slice(0, 4).map(x => `<button class="chip-pill" data-open="${x.id}" style="padding:3px 8px;font-size:11px;">${x.name} <span class="chip-cnt c-up">乖+${Number(x.bias).toFixed(1)}%</span></button>`).join("")}</div>` : ""}
-                  ${dg.hotMomentum.length ? `<div class="digest-grp-lbl">🚀 動能點火強攻：</div><div class="digest-chip-row">${dg.hotMomentum.slice(0, 4).map(m => `<button class="chip-pill" data-open="${m.id}" style="padding:3px 8px;font-size:11px;">${m.isNew ? "✨" : "⚡"}${m.name} <span class="chip-cnt c-up">+${Number(m.chgPct).toFixed(1)}%</span></button>`).join("")}</div>` : ""}
-                  ${dg.highBiasWarn.length ? `<div class="digest-grp-lbl">🔥 正乖離 ≥15% 警戒：</div><div class="digest-chip-row">${dg.highBiasWarn.slice(0, 4).map(x => `<button class="chip-pill" data-open="${x.id}" style="padding:3px 8px;font-size:11px;">${x.name} <span class="chip-cnt c-up">乖+${Number(x.bias).toFixed(1)}%</span></button>`).join("")}</div>` : ""}
-                  ${dg.branchCoBuy.length ? `<div class="digest-grp-lbl">🏦 關鍵分點同步集火：</div><div class="digest-chip-row">${dg.branchCoBuy.slice(0, 4).map(c => `<button class="chip-pill" data-open-kb="${c.id}" data-open-kb-name="${c.name}" style="padding:3px 8px;font-size:11px;">${c.name} <span class="chip-cnt c-up">${c.cnt}家</span></button>`).join("")}</div>` : ""}
-                </div>
-              ` : ""}
-            </div>
-          ` : ""}
-        </section>
+
+              <div class="ai-flash-headline">${ai.headline}</div>
+
+              <div class="ai-flash-tags">
+                ${ai.kwTags.map(t => `<button class="ai-kw-tag ${t.cls}" ${t.action}>${t.label}</button>`).join("")}
+              </div>
+
+              <div class="ai-flash-body">
+                ${(cfg.digestOpen ? ai.paragraphs : ai.paragraphs.slice(0, 2)).map(p => `<p class="ai-flash-para">${p}</p>`).join("")}
+              </div>
+
+              ${!cfg.digestOpen ? `<button class="btn" id="btnToggleDigestMore" style="align-self:center;margin-top:2px;">▼ 展開完整 5 段深度分析（籌碼分歧・個股漲跌・攻守水位）</button>` : ""}
+            </section>
+          `;
+        })()}
 
         <!-- 4. 精選榜單區塊 (Top 3 Clean List Rows per Strategy) -->
         <div class="ov-sec-head" style="margin-top:2px;">
@@ -8696,14 +9083,31 @@ if condition_big and (condition_buyA or condition_buyC) then ret = 1;`;
       cfg.fltQuad = "all"; cfg.fltTheme = "all"; cfg.fltMinMomScore = 0; cfg.fltMinChipScore = 0;
       renderApp(); showToast("已清除複合選股濾網"); return;
     }
-    if (e.target.closest("#btnCopyDigest")) {
+    if (e.target.closest("#btnCycleFont") || e.target.closest("#btnCardCycleFont") || e.target.closest("#btnModalCycleFont")) {
       e.stopPropagation();
-      const dg = getDigestSummary();
-      navigator.clipboard.writeText(`【台股每日重點 ${dg.dateLabel}】\n${dg.barkText}`);
-      showToast("已複製今日重點早報");
+      cycleFontScale();
       return;
     }
-    if (e.target.closest("#btnToggleDigest")) {
+    if (e.target.closest("#btnOpenAiFull")) {
+      e.stopPropagation();
+      openAiFlashModal();
+      return;
+    }
+    if (e.target.closest("#aiFlashCloseBtn") || e.target.id === "aiFlashSheet") {
+      document.getElementById("aiFlashSheet").classList.remove("open");
+      return;
+    }
+    if (e.target.closest("#btnCopyDigest") || e.target.closest("#btnModalCopyAi")) {
+      e.stopPropagation();
+      const dg = getDigestSummary();
+      const { pos: posContrib, neg: negContrib } = computeTaiexContributions();
+      const subIndList = computeSubIndustryDist(cfg.subIndTab);
+      const ai = buildAiFlashNarrative(dg, posContrib, negContrib, subIndList);
+      navigator.clipboard.writeText(`${ai.plainText}\n\n${dg.barkText}`);
+      showToast("已複製完整 AI 盤後／盤中快訊");
+      return;
+    }
+    if (e.target.closest("#btnToggleDigest") || e.target.closest("#btnToggleDigestMore")) {
       cfg.digestOpen = !cfg.digestOpen; renderApp(); return;
     }
     if (e.target.closest("#btnToggleThermo") || e.target.closest("#btnToggleThermo2")) {

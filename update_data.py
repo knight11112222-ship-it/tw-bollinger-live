@@ -2924,7 +2924,39 @@ def build_daily_digest(
         else ""
     )
 
-    evening_lines = ([taiex_line] if taiex_line else []) + morning_lines
+    # 補強盤後法人個股買賣超分歧明細至 evening_lines
+    div_stocks = sorted(
+        output_stocks,
+        key=lambda s: abs(int(s.get("foreign1dLots") or 0)) + abs(int(s.get("trust1dLots") or 0)) * 1.5,
+        reverse=True,
+    )[:3]
+    div_notes = []
+    for ds in div_stocks:
+        f_l = int(ds.get("foreign1dLots") or 0)
+        t_l = int(ds.get("trust1dLots") or 0)
+        h_l = int(ds.get("hedge1dLots") or 0)
+        tot_l = f_l + t_l + h_l
+        div_notes.append(f"{ds['name']}(外{f_l:+d}/投{t_l:+d}/合{tot_l:+d}張)")
+    div_line = f"【法人個股動向】{'、'.join(div_notes)}" if div_notes else ""
+
+    txf_val = market_macro.get("txf")
+    txf_chg = market_macro.get("txfChg")
+    tpex_val = market_macro.get("tpex")
+    tpex_pct = market_macro.get("tpexChgPct")
+    idx_extra = []
+    if tpex_val is not None and tpex_pct is not None:
+        idx_extra.append(f"櫃買 {tpex_val:.2f}({tpex_pct:+.2f}%)")
+    if txf_val is not None and taiex is not None:
+        basis_pts = round(float(txf_val) - float(taiex), 2)
+        idx_extra.append(f"台指期 {txf_val:,.0f}({'正價差' if basis_pts >= 0 else '逆價差'}{basis_pts:+.2f}點)")
+    extra_idx_line = f"【櫃買與期現價差】{' ｜ '.join(idx_extra)}" if idx_extra else ""
+
+    evening_lines = (
+        ([taiex_line] if taiex_line else [])
+        + ([extra_idx_line] if extra_idx_line else [])
+        + ([div_line] if div_line else [])
+        + morning_lines
+    )
 
     return {
         "marketDate": m_date,
