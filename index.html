@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-<title>台股布林 × 精準漲跌停亮燈 v7.7</title>
+<title>台股布林 × 股期備援診斷 × 漲跌停精算 v7.8</title>
 <style>
   :root {
     --bg: #121212;
@@ -3529,6 +3529,7 @@
     lastFutCount: 0,
     lastFutMatched: 0,
     lastFutErr: "",
+    lastFutSource: "",
     lastMisDiag: null,
     lastSource: "",
     lastFugleCount: 0,
@@ -4290,9 +4291,11 @@
     } else if (liveState.active && liveState.lastCount > 0) {
       const srcTag = liveState.lastSource === "fugle" ? "🚀富果快照" : (liveState.lastSource === "fugle_hybrid" ? `⚡富果+${liveState.lastFugleCount || 0}檔/MIS` : "MIS");
       const mTxt = liveState.isIntraday ? ` ｜ 預估量×${liveState.estMult}` : " ｜ 盤後實量";
-      const futTag = liveState.lastFutCount > 0
-        ? ` ｜ 股期 ${liveState.lastFutCount}組(對齊${liveState.lastFutMatched || 0}檔)`
-        : (liveState.lastFutErr ? ` ｜ ⚠股期:${liveState.lastFutErr}` : " ｜ 股期0組");
+      const futTag = liveState.lastFutSource === "taifex_openapi_daily"
+        ? ` ｜ ⚠股期日報備援 ${liveState.lastFutCount}組(非即時)`
+        : (liveState.lastFutCount > 0
+          ? ` ｜ 股期 ${liveState.lastFutCount}組(對齊${liveState.lastFutMatched || 0}檔)`
+          : (liveState.lastFutErr ? ` ｜ ⚠股期:${liveState.lastFutErr}` : " ｜ 股期0組"));
       const md = liveState.lastMisDiag;
       const misTag = md && md.quotesCount > 0
         ? ` ｜ 實價${(md.tradeCount || 0) + (md.pzCount || 0)}/沿用${md.cacheCount || 0}/五檔${md.bookCount || 0}/平${md.refCount || 0}`
@@ -4468,33 +4471,44 @@
         }
       }
 
-      // 5) Live Intraday Stock Futures Quotes & Surge Detection (from TAIFEX MIS via Worker)
+      // 5) Live Intraday Stock Futures Quotes & Surge Detection (from TAIFEX MIS via Worker; OpenAPI fallback stays non-live)
       const futMapResp = (respData && respData.futures) || {};
+      const futSrcResp = (respData && respData.futuresSource) || "";
+      const respIsDailyFut = futSrcResp === "taifex_openapi_daily";
       let hadPrevFLive = false;
       if (st.futures && st.futures.code && futMapResp[st.futures.code]) {
         const fq = futMapResp[st.futures.code];
-        if (Number(fq.p) > 0) {
-          st.futures.nearClose = Number(fq.p);
-          st.futures.basis = +(Number(fq.p) - resolvedP).toFixed(2);
-          st.futures.basisPct = resolvedP > 0 ? +(((Number(fq.p) / resolvedP) - 1) * 100).toFixed(2) : 0;
+        const isLiveFut = !respIsDailyFut && !fq.isDailyFallback;
+        const skipOverwriteLive = !isLiveFut && st.futures.isLive && st.futures._liveDate === liveDate;
+        if (!skipOverwriteLive) {
+          if (Number(fq.p) > 0) {
+            st.futures.nearClose = Number(fq.p);
+            st.futures.basis = +(Number(fq.p) - resolvedP).toFixed(2);
+            st.futures.basisPct = resolvedP > 0 ? +(((Number(fq.p) / resolvedP) - 1) * 100).toFixed(2) : 0;
+          }
+          const actualFutVol = Math.max(0, Number(fq.v) || 0);
+          const estFutVol = (isLiveFut && proj.isIntraday) ? Math.round(actualFutVol * proj.mult) : actualFutVol;
+          if (isLiveFut) {
+            hadPrevFLive = st.futures._liveDate === liveDate && st.futures._maxActualVol != null;
+            const prevMaxFut = hadPrevFLive ? st.futures._maxActualVol : actualFutVol;
+            st.futures.deltaLiveVol = Math.max(0, actualFutVol - prevMaxFut);
+            st.futures._maxActualVol = Math.max(prevMaxFut, actualFutVol);
+            st.futures._liveDate = liveDate;
+            st.futures.liveActualVol = actualFutVol;
+            st.futures.isLive = true;
+          } else {
+            st.futures.isLive = false;
+          }
+          st.futures.isDailyFallback = !isLiveFut;
+          st.futures.volContracts = estFutVol;
+          if (Number(fq.oi) > 0) st.futures.oiContracts = Number(fq.oi);
+          const avgF = st.futures.avg5dVol || 100;
+          st.futures.volRatio = avgF > 0 ? +(estFutVol / avgF).toFixed(2) : 1.0;
+          st.futures.eqSpotLots = +(estFutVol * ((st.futures.mult || 2000) / 1000)).toFixed(1);
+          const spotLotsEst = resolvedP > 0 ? (st.valYi * 1e8) / (resolvedP * 1000) : 0;
+          st.futures.toSpotPct = spotLotsEst > 0 ? +((st.futures.eqSpotLots / spotLotsEst) * 100).toFixed(1) : 0;
+          futMatched++;
         }
-        const actualFutVol = Math.max(0, Number(fq.v) || 0);
-        const estFutVol = proj.isIntraday ? Math.round(actualFutVol * proj.mult) : actualFutVol;
-        hadPrevFLive = st.futures._liveDate === liveDate && st.futures._maxActualVol != null;
-        const prevMaxFut = hadPrevFLive ? st.futures._maxActualVol : actualFutVol;
-        st.futures.deltaLiveVol = Math.max(0, actualFutVol - prevMaxFut);
-        st.futures._maxActualVol = Math.max(prevMaxFut, actualFutVol);
-        st.futures._liveDate = liveDate;
-        st.futures.liveActualVol = actualFutVol;
-        st.futures.volContracts = estFutVol;
-        if (Number(fq.oi) > 0) st.futures.oiContracts = Number(fq.oi);
-        const avgF = st.futures.avg5dVol || 100;
-        st.futures.volRatio = avgF > 0 ? +(estFutVol / avgF).toFixed(2) : 1.0;
-        st.futures.eqSpotLots = +(estFutVol * ((st.futures.mult || 2000) / 1000)).toFixed(1);
-        const spotLotsEst = resolvedP > 0 ? (st.valYi * 1e8) / (resolvedP * 1000) : 0;
-        st.futures.toSpotPct = spotLotsEst > 0 ? +((st.futures.eqSpotLots / spotLotsEst) * 100).toFixed(1) : 0;
-        st.futures.isLive = true;
-        futMatched++;
       }
 
       // 6) Check Intraday Abnormal Volume Alert Thresholds（嚴格對齊使用者設定倍數，移除整天重複觸發的 120 萬條件）
@@ -4609,7 +4623,7 @@
         }
         RAW_META.marketMacro.txfChg = txChgVal;
         RAW_META.marketMacro.txfChgPct = txPctVal;
-        RAW_META.marketMacro.txfIsLive = true;
+        RAW_META.marketMacro.txfIsLive = (respData.futuresSource !== "taifex_openapi_daily" && !txObj.isDailyFallback);
       }
 
       liveState.active = true;
@@ -4619,6 +4633,7 @@
       liveState.lastFutCount = Number(respData.futuresCount) || 0;
       liveState.lastFutMatched = futMatched;
       liveState.lastFutErr = (respData.futuresDiag && !respData.futuresDiag.ok) ? (respData.futuresDiag.error || "無股期資料") : "";
+      liveState.lastFutSource = respData.futuresSource || "";
       liveState.lastMisDiag = respData.misDiag || null;
       liveState.lastSource = respData.source || "twse_mis";
       liveState.lastFugleCount = Number(respData.fugleCount) || 0;
@@ -10375,13 +10390,20 @@ if condition_big and (condition_buyA or condition_buyC) then ret = 1;`;
       try {
         const resp = await fetch(`${workerBase}/?testfutures=1`, { cache: "no-store" });
         const data = await resp.json();
+        const cleanMsg = (s) => String(s || "").replace(/^[⚠\s]+/, "").trim();
         if (data && data.ok) {
           const sampleStr = (data.samples || []).slice(0, 3).map(x => `${x.code} ${x.price}(${x.vol}口)`).join(" · ");
-          const msg = `${data.message}${sampleStr ? `｜${sampleStr}` : ""}`;
+          const msg = `${cleanMsg(data.message)}${sampleStr ? `｜${sampleStr}` : ""}`;
           if (lbl) { lbl.textContent = `✅ ${msg}`; lbl.style.color = getTP().isLight ? "#15803d" : "#34d399"; }
-          showToast(`📈 股期已撈到 ${data.futuresCount} 組契約`);
+          showToast(`📈 股期即時已撈到 ${data.futuresCount} 組契約`);
+        } else if (data && data.fallbackOk) {
+          const sampleStr = (data.samples || []).slice(0, 3).map(x => `${x.code} ${x.price}(${x.vol}口)`).join(" · ");
+          const msg = `${cleanMsg(data.message)}${sampleStr ? `｜${sampleStr}` : ""}`;
+          if (lbl) { lbl.textContent = `⚠ ${msg}`; lbl.style.color = getTP().isLight ? "#92400e" : "#fde68a"; }
+          showToast(`⚠ MIS 異常，已改用日報備援 (${data.futuresCount} 組)`);
         } else {
-          const errMsg = (data && data.message) || (data && data.futuresDiag && data.futuresDiag.error) || "未撈到股期資料（請確認已部署 worker_v7_4.js）";
+          const rawErr = (data && data.message) || (data && data.futuresDiag && data.futuresDiag.error) || "未撈到股期資料（請確認已部署 worker_v7_8.js）";
+          const errMsg = cleanMsg(rawErr);
           if (lbl) { lbl.textContent = `⚠ ${errMsg}`; lbl.style.color = getTP().isLight ? "#b91c1c" : "#fca5a5"; }
           showToast(`⚠ ${errMsg}`);
         }
