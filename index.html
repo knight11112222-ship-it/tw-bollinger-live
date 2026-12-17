@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-<title>台股布林 × AI盤後快訊大字版 × 設定記憶儲存 v7.2</title>
+<title>台股布林 × 30分冷卻提醒 × 股期診斷 v7.4</title>
 <style>
   :root {
     --bg: #121212;
@@ -2908,6 +2908,7 @@
           <button class="btn btn-gold" id="btnSaveWorker">💾 儲存並啟用</button>
           <button class="btn" id="btnTestWorker">🧪 立即抓取測試</button>
           <button class="btn" id="btnTestFugle">🚀 測富果API連線</button>
+          <button class="btn" id="btnTestFutures">📈 測股期連線</button>
           <button class="btn" id="btnTestAlertSim">🚨 模擬網頁提醒</button>
           <button class="btn" id="btnTestWorkerBark">📲 測背景Worker推播</button>
           <button class="btn" id="btnTestWorkerMorning">📰 測08:30早報推播</button>
@@ -3522,7 +3523,10 @@
     lastTime: "",
     lastCount: 0,
     lastFutCount: 0,
-    lastSource: "", 
+    lastFutMatched: 0,
+    lastFutErr: "",
+    lastSource: "",
+    lastFugleCount: 0,
     estMult: 1.0,
     isIntraday: false,
     firstAutoSwitched: false,
@@ -3531,6 +3535,30 @@
     bannerAlert: null,
     cooldownMap: {}
   };
+  const ALERT_COOLDOWN_KEY = "tw_bb_alert_cooldown_v74";
+  const ALERT_COOLDOWN_MS = 30 * 60 * 1000;
+  function loadAlertCooldownMap() {
+    try {
+      const todayTw = getTwClockNow().dateStr;
+      const raw = JSON.parse(localStorage.getItem(ALERT_COOLDOWN_KEY) || "null");
+      if (raw && raw.date === todayTw && raw.map && typeof raw.map === "object") {
+        const nowMs = Date.now();
+        const pruned = {};
+        Object.entries(raw.map).forEach(([k, ts]) => {
+          const n = Number(ts);
+          if (Number.isFinite(n) && (nowMs - n) < ALERT_COOLDOWN_MS) pruned[k] = n;
+        });
+        return pruned;
+      }
+    } catch (_) {}
+    return {};
+  }
+  function saveAlertCooldownMap() {
+    try {
+      const todayTw = getTwClockNow().dateStr;
+      localStorage.setItem(ALERT_COOLDOWN_KEY, JSON.stringify({ date: todayTw, map: liveState.cooldownMap }));
+    } catch (_) {}
+  }
   try {
     const savedAlerts = JSON.parse(sessionStorage.getItem("tw_bb_intraday_alerts_v65") || "[]");
     if (Array.isArray(savedAlerts)) liveState.alerts = savedAlerts;
@@ -4188,11 +4216,16 @@
   }
 
   function pushIntradayAbnormalAlert(alertObj) {
-    const coolKey = `${alertObj.id}_${alertObj.kind}`;
-    const nowMs = Date.now();
-    const lastMs = liveState.cooldownMap[coolKey] || 0;
-    if (!alertObj.isSim && (nowMs - lastMs) < 15 * 60 * 1000) return false;
-    liveState.cooldownMap[coolKey] = nowMs;
+    // 同一檔個股 30 分鐘內只提醒一次（不區分 warrant / futures / dual，且寫入 localStorage 避免重整後重複跳通知）
+    if (!alertObj.isSim) {
+      liveState.cooldownMap = loadAlertCooldownMap();
+      const coolKey = String(alertObj.id || "").trim();
+      const nowMs = Date.now();
+      const lastMs = liveState.cooldownMap[coolKey] || 0;
+      if ((nowMs - lastMs) < ALERT_COOLDOWN_MS) return false;
+      liveState.cooldownMap[coolKey] = nowMs;
+      saveAlertCooldownMap();
+    }
 
     liveState.alerts.unshift(alertObj);
     liveState.alerts = liveState.alerts.slice(0, 60);
@@ -4237,9 +4270,12 @@
       lbl.textContent = `⚠ 連線異常：${liveState.lastError}${barkTag}`;
       lbl.style.color = isLight ? "#b91c1c" : "#fca5a5";
     } else if (liveState.active && liveState.lastCount > 0) {
-      const srcTag = liveState.lastSource === "fugle" ? "🚀富果" : "MIS";
+      const srcTag = liveState.lastSource === "fugle" ? "🚀富果快照" : (liveState.lastSource === "fugle_hybrid" ? `⚡富果+${liveState.lastFugleCount || 0}檔/MIS` : "MIS");
       const mTxt = liveState.isIntraday ? ` ｜ 預估量×${liveState.estMult}` : " ｜ 盤後實量";
-      lbl.textContent = `✅ 已連線(${srcTag})：${liveState.lastCount} 檔 (${liveState.lastTime}${mTxt})${barkTag}`;
+      const futTag = liveState.lastFutCount > 0
+        ? ` ｜ 股期 ${liveState.lastFutCount}組(對齊${liveState.lastFutMatched || 0}檔)`
+        : (liveState.lastFutErr ? ` ｜ ⚠股期:${liveState.lastFutErr}` : " ｜ 股期0組");
+      lbl.textContent = `✅ 已連線(${srcTag})：${liveState.lastCount} 檔 (${liveState.lastTime}${mTxt}${futTag})${barkTag}`;
       lbl.style.color = isLight ? "#15803d" : "#34d399";
     } else {
       lbl.textContent = `✅ 設定已儲存（${isTwMarketOpenNow() ? "盤中自動輪詢中" : "非盤中待機，09:00自動啟動"}）${barkTag}`;
@@ -4255,6 +4291,7 @@
     const liveTs = new Date(liveDate + "T13:30:00+08:00").getTime();
 
     let updated = 0;
+    let futMatched = 0;
     ALL_STOCKS.forEach(st => {
       const q = quotes[st.id];
       if (!q || !(q.p > 0)) return;
@@ -4387,6 +4424,7 @@
         const spotLotsEst = q.p > 0 ? (st.valYi * 1e8) / (q.p * 1000) : 0;
         st.futures.toSpotPct = spotLotsEst > 0 ? +((st.futures.eqSpotLots / spotLotsEst) * 100).toFixed(1) : 0;
         st.futures.isLive = true;
+        futMatched++;
       }
 
       // 6) Check Intraday Abnormal Volume Alert Thresholds (Warrants & Stock Futures)
@@ -4501,7 +4539,11 @@
       liveState.lastDate = liveDate;
       liveState.lastTime = liveTime;
       liveState.lastCount = updated;
+      liveState.lastFutCount = Number(respData.futuresCount) || 0;
+      liveState.lastFutMatched = futMatched;
+      liveState.lastFutErr = (respData.futuresDiag && !respData.futuresDiag.ok) ? (respData.futuresDiag.error || "無股期資料") : "";
       liveState.lastSource = respData.source || "twse_mis";
+      liveState.lastFugleCount = Number(respData.fugleCount) || 0;
       liveState.estMult = proj.mult;
       liveState.isIntraday = proj.isIntraday;
       liveState.lastError = "";
@@ -4558,8 +4600,12 @@
             }
           });
         });
+      const focusList = [];
+      if (document.getElementById("detailSheet")?.classList.contains("open") && cfg.detailId) focusList.push(cfg.detailId);
+      FAVORITES.forEach(fid => { if (focusList.length < 10 && !focusList.includes(fid)) focusList.push(fid); });
       const symTokens = ["t00", "o00", ...ALL_STOCKS.map(s => (s.market === "tpex" ? "o" : "t") + s.id), ...wTokens];
-      const reqUrl = `${workerBase}/?symbols=${encodeURIComponent(symTokens.join(","))}&futures=1${isManual ? "&nocache=1" : ""}`;
+      const focusParam = focusList.length ? `&focus=${encodeURIComponent(focusList.join(","))}` : "";
+      const reqUrl = `${workerBase}/?symbols=${encodeURIComponent(symTokens.join(","))}&futures=1${focusParam}${isManual ? "&nocache=1" : ""}`;
       const resp = await fetch(reqUrl, { cache: "no-store" });
       if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
       const data = await resp.json();
@@ -6680,7 +6726,7 @@
       items.push(`<span class="mkt-tick-item">${liveDot}加權 <strong class="${cls}">${Math.round(th.taiex).toLocaleString()} ${chgS} ${pctS}</strong></span>`);
     }
     if (liveState.active && liveState.lastCount > 0) {
-      const srcLbl = liveState.lastSource === "fugle" ? "⚡富果" : "●即時";
+      const srcLbl = liveState.lastSource === "fugle" ? "⚡富果" : (liveState.lastSource === "fugle_hybrid" ? "⚡富果混" : "●即時");
       items.push(`<span class="mkt-tick-item" id="btnTickerRefresh" style="cursor:pointer;"><strong class="c-up">${srcLbl} ${liveState.lastTime.slice(0, 5)}</strong></span>`);
     } else if (!LIVE_CFG.workerUrl) {
       items.push(`<span class="mkt-tick-item" id="btnTickerConnect" style="cursor:pointer;color:var(--gold);font-weight:700;">⚡ 接即時</span>`);
@@ -7808,7 +7854,7 @@
               ? liveState.alerts
               : liveState.alerts.filter(x => x.kind === cfg.alertFilter || x.kind === "dual");
             if (!filteredAlerts.length) {
-              return `<div style="font-size:12px;color:var(--text-sub);line-height:1.6;">盤中（09:00–13:35）自動每 ${LIVE_CFG.intervalSec} 秒偵測全市場權證與個股期貨預估成交量；一旦突破 5 日均量 <strong>${LIVE_CFG.alertMult} 倍</strong>即刻跳出橫幅、音效與手機推播提醒。</div>`;
+              return `<div style="font-size:12px;color:var(--text-sub);line-height:1.6;">盤中（09:00–13:35）自動每 ${LIVE_CFG.intervalSec} 秒偵測全市場權證與個股期貨預估成交量；一旦突破 5 日均量 <strong>${LIVE_CFG.alertMult} 倍</strong>即刻跳出橫幅、音效與手機推播提醒（同一檔個股每 <strong>30 分鐘</strong>僅提醒一次）。</div>`;
             }
             return `<div style="display:flex;flex-direction:column;gap:7px;">` + filteredAlerts.slice(0, 25).map(al => {
               const typeCls = al.kind === "futures" ? "type-fut" : (al.kind === "dual" ? "type-dual" : "");
@@ -10144,8 +10190,13 @@ if condition_big and (condition_buyA or condition_buyC) then ret = 1;`;
       const resp = await fetch(`${workerBase}/?testfugle=1`, { cache: "no-store" });
       const data = await resp.json();
       if (data && data.ok) {
-        const s2330 = data.sample && data.sample.tsmc2330 ? ` · 台積電 ${data.sample.tsmc2330}` : "";
-        const msg = `🚀 富果連線成功 (${data.latencyMs}ms · 全市場 ${data.totalQuotes} 檔${s2330})`;
+        let msg = data.message || "";
+        if (!msg) {
+          const s2330 = data.sample && data.sample.tsmc2330 ? ` · 台積電 ${data.sample.tsmc2330}` : "";
+          msg = data.mode === "hybrid"
+            ? `⚡ 富果混合模式連線成功 (${data.latencyMs}ms · 單檔加強上限 ${data.hybridCap || 10} 檔${s2330})`
+            : `🚀 富果連線成功 (${data.latencyMs}ms · 全市場 ${data.totalQuotes} 檔${s2330})`;
+        }
         if (lbl) { lbl.textContent = `✅ ${msg}`; lbl.style.color = getTP().isLight ? "#15803d" : "#34d399"; }
         showToast(msg);
       } else {
@@ -10157,6 +10208,36 @@ if condition_big and (condition_buyA or condition_buyC) then ret = 1;`;
       showToast(`連線 Worker 失敗：${err.message}`);
     }
   };
+
+  const btnTestFuturesEl = document.getElementById("btnTestFutures");
+  if (btnTestFuturesEl) {
+    btnTestFuturesEl.onclick = async () => {
+      const workerBase = (document.getElementById("inpWorkerUrl").value || LIVE_CFG.workerUrl || "").trim().replace(/\/+$/, "");
+      if (!workerBase || !/^https?:\/\//i.test(workerBase)) {
+        showToast("請先輸入 https:// 開頭的 Worker 網址");
+        return;
+      }
+      const lbl = document.getElementById("lblWorkerStatus");
+      if (lbl) { lbl.textContent = "⏳ 測試期交所個股期貨 / 台指期連線中..."; lbl.style.color = getTP().isLight ? "#92400e" : "#fde68a"; }
+      try {
+        const resp = await fetch(`${workerBase}/?testfutures=1`, { cache: "no-store" });
+        const data = await resp.json();
+        if (data && data.ok) {
+          const sampleStr = (data.samples || []).slice(0, 3).map(x => `${x.code} ${x.price}(${x.vol}口)`).join(" · ");
+          const msg = `${data.message}${sampleStr ? `｜${sampleStr}` : ""}`;
+          if (lbl) { lbl.textContent = `✅ ${msg}`; lbl.style.color = getTP().isLight ? "#15803d" : "#34d399"; }
+          showToast(`📈 股期已撈到 ${data.futuresCount} 組契約`);
+        } else {
+          const errMsg = (data && data.message) || (data && data.futuresDiag && data.futuresDiag.error) || "未撈到股期資料（請確認已部署 worker_v7_4.js）";
+          if (lbl) { lbl.textContent = `⚠ ${errMsg}`; lbl.style.color = getTP().isLight ? "#b91c1c" : "#fca5a5"; }
+          showToast(`⚠ ${errMsg}`);
+        }
+      } catch (err) {
+        if (lbl) { lbl.textContent = `⚠ 股期測試失敗：${err.message}`; lbl.style.color = getTP().isLight ? "#b91c1c" : "#fca5a5"; }
+        showToast(`連線 Worker 失敗：${err.message}`);
+      }
+    };
+  }
 
   function persistWorkerAndAlertForm(triggerPoll = false, notifyMsg = "") {
     const raw = (document.getElementById("inpWorkerUrl").value || "").trim().replace(/\/+$/, "");
