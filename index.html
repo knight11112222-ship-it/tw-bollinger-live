@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-<title>台股布林 × 盤中即時修復 × 30分冷卻 v7.5</title>
+<title>台股布林 × 實時報價防回退 × 精準爆量 v7.6</title>
 <style>
   :root {
     --bg: #121212;
@@ -3525,6 +3525,7 @@
     lastFutCount: 0,
     lastFutMatched: 0,
     lastFutErr: "",
+    lastMisDiag: null,
     lastSource: "",
     lastFugleCount: 0,
     estMult: 1.0,
@@ -4288,7 +4289,11 @@
       const futTag = liveState.lastFutCount > 0
         ? ` ｜ 股期 ${liveState.lastFutCount}組(對齊${liveState.lastFutMatched || 0}檔)`
         : (liveState.lastFutErr ? ` ｜ ⚠股期:${liveState.lastFutErr}` : " ｜ 股期0組");
-      lbl.textContent = `✅ 已連線(${srcTag})：${liveState.lastCount} 檔 (${liveState.lastTime}${mTxt}${futTag})${barkTag}`;
+      const md = liveState.lastMisDiag;
+      const misTag = md && md.quotesCount > 0
+        ? ` ｜ 實價${(md.tradeCount || 0) + (md.pzCount || 0)}/沿用${md.cacheCount || 0}/五檔${md.bookCount || 0}/平${md.refCount || 0}`
+        : "";
+      lbl.textContent = `✅ 已連線(${srcTag})：${liveState.lastCount} 檔 (${liveState.lastTime}${mTxt}${futTag}${misTag})${barkTag}`;
       lbl.style.color = isLight ? "#15803d" : "#34d399";
     } else {
       lbl.textContent = `✅ 設定已儲存（${isTwMarketOpenNow() ? "盤中自動輪詢中" : "非盤中待機，09:00自動啟動"}）${barkTag}`;
@@ -4310,21 +4315,42 @@
       if (!q || !(q.p > 0)) return;
       updated++;
 
+      // 防價格回退：同一交易日若已有成交/委買賣價，不允許 TWSE MIS z="-" 回退的參考昨收價(ps="r")覆蓋掉盤中價
+      const incomingPs = q.ps || "t";
+      const sameDayPrev = st._liveDate === liveDate && st.price > 0;
+      let resolvedP = q.p;
+      let resolvedPs = incomingPs;
+      if (sameDayPrev && st._livePxSrc && st._livePxSrc !== "r" && incomingPs === "r") {
+        resolvedP = st.price;
+        resolvedPs = st._livePxSrc;
+      } else if (
+        sameDayPrev &&
+        st._livePxSrc === "t" &&
+        incomingPs === "b" &&
+        q.bid > 0 && q.ask > 0 &&
+        st.price >= q.bid && st.price <= q.ask
+      ) {
+        resolvedP = st.price;
+        resolvedPs = "t";
+      }
+      st._liveDate = liveDate;
+      st._livePxSrc = resolvedPs;
+
       const baseD = (st._baseBarsD || st.bars.D).map(b => ({ ...b }));
       const baseW = (st._baseBarsW || st.bars.W).map(b => ({ ...b }));
       const baseM = (st._baseBarsM || st.bars.M).map(b => ({ ...b }));
 
       const actualVol = Math.max(0, Number(q.v) || 0);
       const estVol = proj.isIntraday ? Math.max(1, Math.round(actualVol * proj.mult)) : actualVol;
-      const actualValYi = +((actualVol * 1000 * q.p) / 1e8).toFixed(2);
-      const estValYi = +((estVol * 1000 * q.p) / 1e8).toFixed(2);
+      const actualValYi = +((actualVol * 1000 * resolvedP) / 1e8).toFixed(2);
+      const estValYi = +((estVol * 1000 * resolvedP) / 1e8).toFixed(2);
 
       const liveBar = {
         ts: liveTs,
-        open: q.o > 0 ? q.o : q.p,
-        high: Math.max(q.h > 0 ? q.h : q.p, q.p),
-        low: Math.min(q.l > 0 ? q.l : q.p, q.p),
-        close: q.p,
+        open: q.o > 0 ? q.o : resolvedP,
+        high: Math.max(q.h > 0 ? q.h : resolvedP, resolvedP),
+        low: Math.min(q.l > 0 ? q.l : resolvedP, resolvedP),
+        close: resolvedP,
         volume: estVol > 0 ? estVol : (baseD.length ? baseD[baseD.length - 1].volume : 0)
       };
 
@@ -4346,7 +4372,7 @@
         if (getIsoWeekKey(liveDate) > getIsoWeekKey(lastWDate)) {
           baseW.push({ ...liveBar });
         } else if (liveDate >= lastWDate) {
-          lastW.close = q.p;
+          lastW.close = resolvedP;
           lastW.high = Math.max(lastW.high, liveBar.high);
           lastW.low = Math.min(lastW.low, liveBar.low);
         }
@@ -4360,7 +4386,7 @@
         if (liveMKey > lastMKey) {
           baseM.push({ ...liveBar });
         } else if (liveMKey === lastMKey) {
-          lastM.close = q.p;
+          lastM.close = resolvedP;
           lastM.high = Math.max(lastM.high, liveBar.high);
           lastM.low = Math.min(lastM.low, liveBar.low);
         }
@@ -4369,7 +4395,7 @@
       st.bars.D = baseD;
       st.bars.W = baseW;
       st.bars.M = baseM;
-      st.price = q.p;
+      st.price = resolvedP;
       st.prevClose = q.y > 0 ? q.y : st._basePrevClose;
       st.valYi = proj.isIntraday
         ? (estValYi > 0 ? estValYi : st._baseValYi)
@@ -4382,7 +4408,12 @@
       let hasLiveWarrant = false;
       let liveTopWan = 0;
       let maxSingleLiveWan = 0;
+      let hadPrevWLive = false;
       if (st.warrant && Array.isArray(st.warrant.topContracts) && st.warrant.topContracts.length) {
+        if (!st.warrant._lastContractPx || st.warrant._pxDate !== liveDate) {
+          st.warrant._lastContractPx = {};
+          st.warrant._pxDate = liveDate;
+        }
         let baseTopSum = 0;
         st.warrant.topContracts.forEach(c => {
           const wCode = String(c[0] || "").trim();
@@ -4390,8 +4421,16 @@
           const wq = quotes[wCode];
           if (wq && Number(wq.p) > 0) {
             hasLiveWarrant = true;
+            let wp = Number(wq.p);
+            const wPs = wq.ps || "t";
+            const cachedWp = st.warrant._lastContractPx[wCode];
+            if (wPs === "r" && cachedWp > 0) {
+              wp = cachedWp;
+            } else if (wPs !== "r") {
+              st.warrant._lastContractPx[wCode] = wp;
+            }
             // TWSE/TPEx warrant volume in quotes is lots (1張=1000股), turnover in 萬元 = lots * 1000 * p / 10000 = lots * p * 0.1
-            const cLiveWan = +((Math.max(0, Number(wq.v) || 0) * Number(wq.p)) * 0.1).toFixed(1);
+            const cLiveWan = +((Math.max(0, Number(wq.v) || 0) * wp) * 0.1).toFixed(1);
             liveTopWan += cLiveWan;
             if (cLiveWan > maxSingleLiveWan) maxSingleLiveWan = cLiveWan;
           }
@@ -4402,8 +4441,11 @@
             : 0.65;
           const actualTotalWan = +(liveTopWan / shareRatio).toFixed(1);
           const estTotalWan = proj.isIntraday ? +(actualTotalWan * proj.mult).toFixed(1) : actualTotalWan;
-          const prevActualWan = st.warrant.liveActualWan != null ? st.warrant.liveActualWan : actualTotalWan;
-          st.warrant.deltaLiveWan = +(actualTotalWan - prevActualWan).toFixed(1);
+          hadPrevWLive = st.warrant._liveDate === liveDate && st.warrant._maxActualWan != null;
+          const prevMaxWan = hadPrevWLive ? st.warrant._maxActualWan : actualTotalWan;
+          st.warrant.deltaLiveWan = Math.max(0, +(actualTotalWan - prevMaxWan).toFixed(1));
+          st.warrant._maxActualWan = Math.max(prevMaxWan, actualTotalWan);
+          st.warrant._liveDate = liveDate;
           st.warrant.liveActualWan = actualTotalWan;
           st.warrant.totalWan = estTotalWan;
           st.warrant.maxSingleWan = Math.max(st.warrant.maxSingleWan || 0, proj.isIntraday ? +(maxSingleLiveWan * proj.mult).toFixed(1) : maxSingleLiveWan);
@@ -4417,42 +4459,46 @@
 
       // 5) Live Intraday Stock Futures Quotes & Surge Detection (from TAIFEX MIS via Worker)
       const futMapResp = (respData && respData.futures) || {};
+      let hadPrevFLive = false;
       if (st.futures && st.futures.code && futMapResp[st.futures.code]) {
         const fq = futMapResp[st.futures.code];
         if (Number(fq.p) > 0) {
           st.futures.nearClose = Number(fq.p);
-          st.futures.basis = +(Number(fq.p) - q.p).toFixed(2);
-          st.futures.basisPct = q.p > 0 ? +(((Number(fq.p) / q.p) - 1) * 100).toFixed(2) : 0;
+          st.futures.basis = +(Number(fq.p) - resolvedP).toFixed(2);
+          st.futures.basisPct = resolvedP > 0 ? +(((Number(fq.p) / resolvedP) - 1) * 100).toFixed(2) : 0;
         }
         const actualFutVol = Math.max(0, Number(fq.v) || 0);
         const estFutVol = proj.isIntraday ? Math.round(actualFutVol * proj.mult) : actualFutVol;
-        const prevActualFut = st.futures.liveActualVol || actualFutVol;
-        st.futures.deltaLiveVol = actualFutVol - prevActualFut;
+        hadPrevFLive = st.futures._liveDate === liveDate && st.futures._maxActualVol != null;
+        const prevMaxFut = hadPrevFLive ? st.futures._maxActualVol : actualFutVol;
+        st.futures.deltaLiveVol = Math.max(0, actualFutVol - prevMaxFut);
+        st.futures._maxActualVol = Math.max(prevMaxFut, actualFutVol);
+        st.futures._liveDate = liveDate;
         st.futures.liveActualVol = actualFutVol;
         st.futures.volContracts = estFutVol;
         if (Number(fq.oi) > 0) st.futures.oiContracts = Number(fq.oi);
         const avgF = st.futures.avg5dVol || 100;
         st.futures.volRatio = avgF > 0 ? +(estFutVol / avgF).toFixed(2) : 1.0;
         st.futures.eqSpotLots = +(estFutVol * ((st.futures.mult || 2000) / 1000)).toFixed(1);
-        const spotLotsEst = q.p > 0 ? (st.valYi * 1e8) / (q.p * 1000) : 0;
+        const spotLotsEst = resolvedP > 0 ? (st.valYi * 1e8) / (resolvedP * 1000) : 0;
         st.futures.toSpotPct = spotLotsEst > 0 ? +((st.futures.eqSpotLots / spotLotsEst) * 100).toFixed(1) : 0;
         st.futures.isLive = true;
         futMatched++;
       }
 
-      // 6) Check Intraday Abnormal Volume Alert Thresholds (Warrants & Stock Futures)
+      // 6) Check Intraday Abnormal Volume Alert Thresholds（嚴格對齊使用者設定倍數，移除整天重複觸發的 120 萬條件）
       if (LIVE_CFG.alertEnabled && (proj.isIntraday || LIVE_CFG.forceOutsideHours)) {
         const multTh = Number(LIVE_CFG.alertMult) || 2.0;
-        const chgNow = q.y > 0 ? +(((q.p - q.y) / q.y) * 100).toFixed(2) : 0;
+        const refY = q.y > 0 ? q.y : st.prevClose;
+        const chgNow = refY > 0 ? +(((resolvedP - refY) / refY) * 100).toFixed(2) : 0;
 
         const wSurge = st.warrant.isLive && (
           (st.warrant.totalWan >= 300 && st.warrant.volRatio >= multTh) ||
-          (st.warrant.deltaLiveWan >= 150) ||
-          (st.warrant.liveMaxSingleWan >= 120 && st.warrant.callRatio >= 70)
+          (hadPrevWLive && st.warrant.deltaLiveWan >= 250 && st.warrant.volRatio >= Math.max(1.2, multTh * 0.6))
         );
         const fSurge = st.futures && st.futures.isLive && (
           (st.futures.volContracts >= 200 && st.futures.volRatio >= multTh) ||
-          (st.futures.deltaLiveVol >= 150)
+          (hadPrevFLive && st.futures.deltaLiveVol >= 200 && st.futures.volRatio >= Math.max(1.2, multTh * 0.6))
         );
 
         if (wSurge && fSurge) {
@@ -4462,7 +4508,7 @@
             kind: "dual",
             badge: "🔥 股期×權證雙爆量",
             time: liveTime.slice(0, 5),
-            price: q.p,
+            price: resolvedP,
             chgPct: chgNow,
             msg: `${st.futures.code} 預估${st.futures.volContracts.toLocaleString()}口(${st.futures.volRatio}x) ＋ 權證預估${Math.round(st.warrant.totalWan)}萬(${st.warrant.volRatio}x)`
           });
@@ -4474,7 +4520,7 @@
             kind: "futures",
             badge: "📈 股期異常爆量",
             time: liveTime.slice(0, 5),
-            price: q.p,
+            price: resolvedP,
             chgPct: chgNow,
             msg: `${st.futures.code} 預估${st.futures.volContracts.toLocaleString()}口 (${st.futures.volRatio}x均量 · ${bTxt})`
           });
@@ -4485,7 +4531,7 @@
             kind: "warrant",
             badge: "⚡ 權證異常爆量",
             time: liveTime.slice(0, 5),
-            price: q.p,
+            price: resolvedP,
             chgPct: chgNow,
             msg: `權證預估${Math.round(st.warrant.totalWan).toLocaleString()}萬 (${st.warrant.volRatio}x均量 · 認購${st.warrant.callRatio}%)`
           });
@@ -4507,7 +4553,7 @@
       if (!RAW_META) RAW_META = {};
       if (!RAW_META.marketMacro) RAW_META.marketMacro = {};
       const qIdx = [quotes["t00"], quotes["00"], quotes["tse_t00.tw"]].find(q => q && Number(q.p) > 5000);
-      if (qIdx) {
+      if (qIdx && ((qIdx.ps !== "r") || !RAW_META.marketMacro.taiexIsLive || RAW_META._taiexLiveDate !== liveDate)) {
         const idxP = Number(qIdx.p);
         const idxY = Number(qIdx.y) > 5000 ? Number(qIdx.y) : (RAW_META._baseTaiex || idxP);
         const idxChg = +(idxP - idxY).toFixed(2);
@@ -4522,6 +4568,7 @@
         RAW_META.marketMacro.taiexChg = idxChg;
         RAW_META.marketMacro.taiexChgPct = idxPct;
         RAW_META.marketMacro.taiexIsLive = true;
+        RAW_META._taiexLiveDate = liveDate;
         RAW_META.marketMacro.taiexNeedsWorkerUpdate = false;
       } else {
         RAW_META.marketMacro.taiexIsLive = false;
@@ -4529,13 +4576,14 @@
       }
 
       const qOtc = [quotes["o00"], quotes["otc_o00.tw"]].find(q => q && Number(q.p) > 50);
-      if (qOtc) {
+      if (qOtc && ((qOtc.ps !== "r") || !RAW_META.marketMacro.tpexIsLive || RAW_META._tpexLiveDate !== liveDate)) {
         const otcP = Number(qOtc.p);
         const otcY = Number(qOtc.y) > 50 ? Number(qOtc.y) : (Number(RAW_META.marketMacro.tpex) || otcP);
         RAW_META.marketMacro.tpex = otcP;
         RAW_META.marketMacro.tpexChg = +(otcP - otcY).toFixed(2);
         RAW_META.marketMacro.tpexChgPct = otcY > 0 ? +(((otcP / otcY) - 1) * 100).toFixed(2) : 0;
         RAW_META.marketMacro.tpexIsLive = true;
+        RAW_META._tpexLiveDate = liveDate;
       }
 
       if (respData && respData.txf && Number(respData.txf.p) > 5000) {
@@ -4560,6 +4608,7 @@
       liveState.lastFutCount = Number(respData.futuresCount) || 0;
       liveState.lastFutMatched = futMatched;
       liveState.lastFutErr = (respData.futuresDiag && !respData.futuresDiag.ok) ? (respData.futuresDiag.error || "無股期資料") : "";
+      liveState.lastMisDiag = respData.misDiag || null;
       liveState.lastSource = respData.source || "twse_mis";
       liveState.lastFugleCount = Number(respData.fugleCount) || 0;
       liveState.estMult = proj.mult;
@@ -7901,7 +7950,11 @@
             }
             return `<div style="display:flex;flex-direction:column;gap:7px;">` + filteredAlerts.slice(0, 25).map(al => {
               const typeCls = al.kind === "futures" ? "type-fut" : (al.kind === "dual" ? "type-dual" : "");
-              const pxCls = al.chgPct >= 0 ? "c-up" : "c-down";
+              const curSt = EVALUATED.find(x => x.id === al.id);
+              const dispPx = (curSt && curSt.price > 0) ? curSt.price : Number(al.price);
+              const dispChg = (curSt && curSt.price > 0) ? Number(curSt.chgPct) : Number(al.chgPct);
+              const pxCls = dispChg > 0 ? "c-up" : (dispChg < 0 ? "c-down" : "c-flat");
+              const pxTag = (curSt && curSt._livePxSrc === "b") ? `<span style="font-size:9px;color:var(--text-muted);margin-left:2px;">估</span>` : "";
               return `
                 <div class="alert-log-item ${typeCls}" data-open="${al.id}">
                   <div style="min-width:0;flex:1;">
@@ -7913,8 +7966,8 @@
                     <div style="font-size:11.5px;color:var(--text-sub);margin-top:3px;">${al.msg}</div>
                   </div>
                   <div class="num-r ${pxCls}" style="font-weight:800;font-size:13px;flex-shrink:0;">
-                    <div>${Number(al.price).toFixed(1)}</div>
-                    <div style="font-size:10.5px;">${al.chgPct >= 0 ? "+" : ""}${Number(al.chgPct).toFixed(2)}%</div>
+                    <div>${dispPx.toFixed(1)}${pxTag}</div>
+                    <div style="font-size:10.5px;">${dispChg >= 0 ? "+" : ""}${dispChg.toFixed(2)}%</div>
                   </div>
                 </div>
               `;
