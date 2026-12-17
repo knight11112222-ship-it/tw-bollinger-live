@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-<title>台股布林 × 實時報價防回退 × 精準爆量 v7.6</title>
+<title>台股布林 × 精準漲跌停亮燈 v7.7</title>
 <style>
   :root {
     --bg: #121212;
@@ -2061,6 +2061,10 @@
     border-radius: 6px;
     font-size: 15.5px;
     font-weight: 800;
+  }
+  .st-row-px-pill.dn {
+    background: var(--down);
+    color: #fff;
   }
   .st-row-chg {
     font-size: 11.5px;
@@ -4335,6 +4339,13 @@
       }
       st._liveDate = liveDate;
       st._livePxSrc = resolvedPs;
+      if (st._limitDate !== liveDate) {
+        st._limitDate = liveDate;
+        st._limitUp = 0;
+        st._limitDown = 0;
+      }
+      if (Number(q.u) > 0) st._limitUp = Number(q.u);
+      if (Number(q.w) > 0) st._limitDown = Number(q.w);
 
       const baseD = (st._baseBarsD || st.bars.D).map(b => ({ ...b }));
       const baseW = (st._baseBarsW || st.bars.W).map(b => ({ ...b }));
@@ -5866,6 +5877,43 @@
     `;
   }
 
+  function getTwStockTick(px) {
+    if (px < 10) return 0.01;
+    if (px < 50) return 0.05;
+    if (px < 100) return 0.1;
+    if (px < 500) return 0.5;
+    if (px < 1000) return 1;
+    return 5;
+  }
+
+  function calcTwLimitPrices(prevClose) {
+    const pc = Number(prevClose);
+    if (!(pc > 0) || !Number.isFinite(pc)) return { up: 0, dn: 0 };
+    const rawUp = pc * 1.10;
+    const tUp = getTwStockTick(rawUp);
+    const up = +(Math.floor((rawUp + 1e-9) / tUp) * tUp).toFixed(2);
+    const rawDn = pc * 0.90;
+    const tDn = getTwStockTick(rawDn);
+    const dn = +(Math.ceil((rawDn - 1e-9) / tDn) * tDn).toFixed(2);
+    return { up, dn };
+  }
+
+  function getLimitState(st) {
+    const p = Number(st && st.price);
+    const pc = Number(st && st.prevClose);
+    if (!(p > 0) || !(pc > 0)) return "";
+    const refDate = (liveState && liveState.lastDate) ? liveState.lastDate : getTwClockNow().dateStr;
+    if (st._limitDate === refDate && (st._limitUp > 0 || st._limitDown > 0)) {
+      if (st._limitUp > 0 && p > pc && Math.abs(p - st._limitUp) < 1e-4) return "up";
+      if (st._limitDown > 0 && p < pc && Math.abs(p - st._limitDown) < 1e-4) return "dn";
+      return "";
+    }
+    const lim = calcTwLimitPrices(pc);
+    if (lim.up > 0 && p > pc && Math.abs(p - lim.up) < 1e-4) return "up";
+    if (lim.dn > 0 && p < pc && Math.abs(p - lim.dn) < 1e-4) return "dn";
+    return "";
+  }
+
   // --- Clean Stock List Renderer (Matches Reference Screenshots 1 & 2) ---
   function renderCleanStockListHtml(list, options = {}) {
     const showRank = options.showRank !== false;
@@ -5889,7 +5937,7 @@
       const chgDiffStr = `${chgDiff >= 0 ? "+" : ""}${chgDiff.toFixed(st.price >= 100 ? 1 : 2)}`;
       const chgPctStr = `${st.chgPct >= 0 ? "+" : ""}${st.chgPct.toFixed(2)}%`;
       const pxStr = st.price.toFixed(st.price >= 1000 ? 0 : (st.price >= 100 ? 1 : 2));
-      const isSurge = st.chgPct >= 6.5;
+      const limState = getLimitState(st);
 
       const metaRight = options.metaMode === "bias"
         ? `日乖離 ${st.dBias != null ? (st.dBias >= 0 ? "+" : "") + st.dBias.toFixed(1) + "%" : "-"}`
@@ -5917,9 +5965,11 @@
           </div>
 
           <div class="st-row-right">
-            ${isSurge
-              ? `<span class="st-row-px-pill">${pxStr}</span>`
-              : `<div class="st-row-px ${pxCls}">${pxStr}</div>`}
+            ${limState === "up"
+              ? `<span class="st-row-px-pill" title="漲停">${pxStr}</span>`
+              : (limState === "dn"
+                ? `<span class="st-row-px-pill dn" title="跌停">${pxStr}</span>`
+                : `<div class="st-row-px ${pxCls}">${pxStr}</div>`)}
             <div class="st-row-chg ${pxCls}">${chgDiffStr} <span style="opacity:0.45;">|</span> ${chgPctStr}</div>
             <div class="st-row-meta">${metaRight}</div>
           </div>
@@ -6919,7 +6969,8 @@
               if (cfg.momMode === "daily" && streak === 1) rankBadge = `<span class="badge-new">新</span>`;
               else if (cfg.momMode !== "daily") rankBadge = `<span class="score-pill sc-${st.grade}">${st.grade}</span>`;
 
-              const pxCls = st.chgPct >= 6.5 ? "up" : (st.chgPct > 0 ? "up-soft" : (st.chgPct <= -6.5 ? "dn" : (st.chgPct < 0 ? "dn-soft" : "flat")));
+              const limState = getLimitState(st);
+              const pxCls = limState === "up" ? "up" : (st.chgPct > 0 ? "up-soft" : (limState === "dn" ? "dn" : (st.chgPct < 0 ? "dn-soft" : "flat")));
               const momNeg = mv < 0;
               const deltaTxt = cfg.momMode === "inst"
                 ? `投${st.trustDays >= 0 ? "+" : ""}${st.trustDays}天`
