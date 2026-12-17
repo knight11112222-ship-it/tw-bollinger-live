@@ -1495,14 +1495,19 @@ def fetch_official_stock_futures(
             tx_vol = parse_number(get_any(r, ["Volume", "成交量"]))
             tx_close = parse_number(get_any(r, ["Last", "Close", "最後成交價", "收盤價"]))
             tx_chg = parse_number(get_any(r, ["Change", "漲跌價"]))
-            tx_chg_pct = parse_number(get_any(r, ["Change%", "漲跌%"]))
+            tx_chg_pct = parse_number(get_any(r, ["Change%", "ChangePercent", "漲跌%"]))
             tv = 0 if np.isnan(tx_vol) else int(round(tx_vol))
             if not np.isnan(tx_close) and tx_close > 0 and tv >= best_tx_vol:
                 best_tx_vol = tv
+                chg_f = 0.0 if np.isnan(tx_chg) else round(float(tx_chg), 2)
+                if (np.isnan(tx_chg_pct) or float(tx_chg_pct) == 0.0) and chg_f != 0.0 and (float(tx_close) - chg_f) > 0:
+                    pct_f = round((chg_f / (float(tx_close) - chg_f)) * 100.0, 2)
+                else:
+                    pct_f = 0.0 if np.isnan(tx_chg_pct) else round(float(tx_chg_pct), 2)
                 tx_info = {
                     "txf": round(float(tx_close), 2),
-                    "txfChg": 0.0 if np.isnan(tx_chg) else round(float(tx_chg), 2),
-                    "txfChgPct": 0.0 if np.isnan(tx_chg_pct) else round(float(tx_chg_pct), 2),
+                    "txfChg": chg_f,
+                    "txfChgPct": pct_f,
                 }
             continue
         if not contract or contract not in stf_map:
@@ -1771,7 +1776,7 @@ def fetch_market_thermometer_macro(
 
     print(
         f"🌡️ 市場溫度計宏觀: VIX={out['vix']} | VIX3M={out['vix3m']} | 期限比={out['vixTermRatio']} | "
-        f"加權={out['taiex']} (20MA乖離 {out['taiexBias20']}%) | 融資增減={out['twseMarginChgYi']}億"
+        f"加權={out['taiex']} (20MA乖離 {out['taiexBias20']}%) | 櫃買={out['tpex']} | 台指期={out['txf']}({out['txfChg']}/{out['txfChgPct']}%) | 融資增減={out['twseMarginChgYi']}億"
     )
     return out
 

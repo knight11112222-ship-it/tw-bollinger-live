@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-<title>台股布林 × 30分冷卻提醒 × 股期診斷 v7.4</title>
+<title>台股布林 × 盤中即時修復 × 30分冷卻 v7.5</title>
 <style>
   :root {
     --bg: #121212;
@@ -4142,21 +4142,34 @@
 
   function updateModeBadgeLive() {
     const badge = document.getElementById("modeBadge");
-    if (!badge) return;
+    const ovBadge = document.getElementById("ovModeBadge");
     if (liveState.active && liveState.lastCount > 0) {
-      badge.className = "mode-badge realtime";
       const tm = liveState.lastTime || getTwClockNow().timeStr;
       const multTxt = liveState.isIntraday ? ` · 預估量×${liveState.estMult}` : "";
       const pollTxt = (LIVE_CFG.autoPoll && liveState.timer) ? ` (${LIVE_CFG.intervalSec}s)` : "";
-      badge.innerHTML = `<span>● 盤中即時 ${tm}${multTxt}${pollTxt}</span>`;
-      badge.title = "點擊立即向 Cloudflare Worker 刷新即時報價";
+      if (badge) {
+        badge.className = "mode-badge realtime";
+        badge.innerHTML = `<span>● 盤中即時 ${tm}${multTxt}${pollTxt}</span>`;
+        badge.title = "點擊立即向 Cloudflare Worker 刷新即時報價";
+      }
+      if (ovBadge) {
+        const dShort = (liveState.lastDate || getTwClockNow().dateStr).slice(5).replace("-", "/").replace(/^0/, "").replace("/0", "/");
+        ovBadge.textContent = `⚡ ${dShort} ${tm.slice(0, 5)} ↻`;
+      }
       return;
     }
     if (RAW_META) {
-      badge.className = "mode-badge live";
       const dtTxt = RAW_META.updatedAt ? RAW_META.updatedAt.slice(5, 16) : (RAW_META.marketDate || "最新");
       const verTxt = "v" + (RAW_META.schemaVersion || 1);
-      badge.innerHTML = `<span>● 真實報價(${verTxt}) ${dtTxt}</span>`;
+      if (badge) {
+        badge.className = "mode-badge live";
+        badge.innerHTML = `<span>● 真實報價(${verTxt}) ${dtTxt}</span>`;
+      }
+      if (ovBadge) {
+        const dRaw = RAW_META.marketDate || "";
+        const dShort = dRaw.length >= 10 ? dRaw.slice(5).replace("-", "/").replace(/^0/, "").replace("/0", "/") : "最新";
+        ovBadge.textContent = liveState.lastError ? `⚠ ${dShort} 重試即時 ↻` : (LIVE_CFG.workerUrl ? `📅 ${dShort} 刷即時 ↻` : `📅 ${dShort} 刷新 ↻`);
+      }
     }
   }
 
@@ -4530,8 +4543,13 @@
         const txP = Number(txObj.p);
         const txY = Number(txObj.y) > 5000 ? Number(txObj.y) : txP;
         RAW_META.marketMacro.txf = txP;
-        RAW_META.marketMacro.txfChg = txObj.chg != null ? Number(txObj.chg) : +(txP - txY).toFixed(2);
-        RAW_META.marketMacro.txfChgPct = txObj.chgPct != null ? Number(txObj.chgPct) : (txY > 0 ? +(((txP / txY) - 1) * 100).toFixed(2) : 0);
+        const txChgVal = txObj.chg != null ? Number(txObj.chg) : +(txP - txY).toFixed(2);
+        let txPctVal = txObj.chgPct != null ? Number(txObj.chgPct) : (txY > 0 ? +(((txP / txY) - 1) * 100).toFixed(2) : 0);
+        if (txChgVal !== 0 && (!Number.isFinite(txPctVal) || txPctVal === 0) && (txP - txChgVal) > 0) {
+          txPctVal = +((txChgVal / (txP - txChgVal)) * 100).toFixed(2);
+        }
+        RAW_META.marketMacro.txfChg = txChgVal;
+        RAW_META.marketMacro.txfChgPct = txPctVal;
         RAW_META.marketMacro.txfIsLive = true;
       }
 
@@ -4606,20 +4624,40 @@
       const symTokens = ["t00", "o00", ...ALL_STOCKS.map(s => (s.market === "tpex" ? "o" : "t") + s.id), ...wTokens];
       const focusParam = focusList.length ? `&focus=${encodeURIComponent(focusList.join(","))}` : "";
       const reqUrl = `${workerBase}/?symbols=${encodeURIComponent(symTokens.join(","))}&futures=1${focusParam}${isManual ? "&nocache=1" : ""}`;
-      const resp = await fetch(reqUrl, { cache: "no-store" });
-      if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
-      const data = await resp.json();
+      const ctrl = new AbortController();
+      const fetchTimer = setTimeout(() => ctrl.abort(), 12000);
+      let resp;
+      try {
+        resp = await fetch(reqUrl, { cache: "no-store", signal: ctrl.signal });
+      } finally {
+        clearTimeout(fetchTimer);
+      }
+      let data = null;
+      try { data = await resp.json(); } catch (_) {}
+      if (!resp.ok) {
+        throw new Error((data && data.error) || `HTTP ${resp.status}`);
+      }
       if (!data || !data.ok || !data.quotes) {
         throw new Error((data && data.error) || "回傳報價為空");
       }
       const n = applyLiveQuotes(data);
+      if (n === 0) {
+        liveState.lastError = (data.misDiag && data.misDiag.error) || "Worker 回傳 0 檔報價（TWSE MIS 暫無回應）";
+        syncLiveUiControls();
+        updateModeBadgeLive();
+        updateTopMarketTicker();
+        if (isManual) showToast(`⚠ ${liveState.lastError}`);
+        return 0;
+      }
       if (isManual) {
         showToast(`⚡ 已更新 ${n} 檔即時報價 (${data.time || "最新"})`);
       }
       return n;
     } catch (err) {
-      liveState.lastError = err.message || "無法連線 Worker";
+      liveState.lastError = err?.name === "AbortError" ? "連線逾時(12s)" : (err?.message || "無法連線 Worker");
       syncLiveUiControls();
+      updateModeBadgeLive();
+      updateTopMarketTicker();
       if (isManual) showToast(`即時抓取失敗：${liveState.lastError}`);
       return 0;
     } finally {
@@ -6178,7 +6216,10 @@
       const vNum = Number(valRaw);
       if (!(vNum > 0)) return { valStr: "-", subStr: fallbackSub, cls: "c-flat" };
       const cNum = Number(chgRaw);
-      const pNum = Number(pctRaw);
+      let pNum = Number(pctRaw);
+      if (Number.isFinite(cNum) && cNum !== 0 && (!Number.isFinite(pNum) || pNum === 0) && (vNum - cNum) > 0) {
+        pNum = (cNum / (vNum - cNum)) * 100;
+      }
       const hasChg = Number.isFinite(cNum) && Number.isFinite(pNum) && (cNum !== 0 || pNum !== 0);
       const cls = !hasChg ? "c-flat" : (cNum >= 0 ? "c-up" : "c-down");
       const arrow = !hasChg ? "" : (cNum >= 0 ? "▲" : "▼");
@@ -6224,7 +6265,7 @@
         <!-- 1. 台灣指數三合一總覽 (加權指數 / 櫃買指數 / 台指期貨) -->
         <div class="ov-sec-head">
           <div class="ov-sec-title"><span>📊 台灣指數與大盤結構</span></div>
-          <button class="ov-date-pill" id="modeBadge">📅 ${dtShort} 刷新 ↻</button>
+          <button class="ov-date-pill" id="ovModeBadge">${(liveState.active && liveState.lastCount > 0) ? `⚡ ${dtShort} ${liveState.lastTime.slice(0, 5)} ↻` : (liveState.lastError ? `⚠ ${dtShort} 重試即時 ↻` : (LIVE_CFG.workerUrl ? `📅 ${dtShort} 刷即時 ↻` : `📅 ${dtShort} 刷新 ↻`))}</button>
         </div>
 
         <div class="idx-grid-3">
@@ -6730,6 +6771,8 @@
       items.push(`<span class="mkt-tick-item" id="btnTickerRefresh" style="cursor:pointer;"><strong class="c-up">${srcLbl} ${liveState.lastTime.slice(0, 5)}</strong></span>`);
     } else if (!LIVE_CFG.workerUrl) {
       items.push(`<span class="mkt-tick-item" id="btnTickerConnect" style="cursor:pointer;color:var(--gold);font-weight:700;">⚡ 接即時</span>`);
+    } else if (liveState.lastError) {
+      items.push(`<span class="mkt-tick-item" id="btnTickerRefresh" title="${liveState.lastError.replace(/"/g, "&quot;")}" style="cursor:pointer;color:var(--up-text);font-weight:700;">⚠ 重試即時</span>`);
     } else {
       items.push(`<span class="mkt-tick-item" id="btnTickerRefresh" style="cursor:pointer;color:var(--cyan);font-weight:700;">🔄 刷即時</span>`);
     }
@@ -9331,6 +9374,12 @@ if condition_big and (condition_buyA or condition_buyC) then ret = 1;`;
     const flashActMain = e.target.closest("[data-flash-act]");
     if (flashActMain) {
       handleFlashAction(flashActMain.dataset.flashAct);
+      return;
+    }
+    if (e.target.closest("#ovModeBadge")) {
+      e.stopPropagation();
+      if (LIVE_CFG.workerUrl) fetchLiveQuotesOnce(true);
+      else loadLiveData();
       return;
     }
     if (e.target.closest("#btnToggleDigest") || e.target.closest("#btnToggleDigestMore")) {
