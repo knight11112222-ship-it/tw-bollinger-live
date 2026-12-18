@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-<title>台股布林 × 股期備援診斷 × 漲跌停精算 v7.8</title>
+<title>台股布林 × 自動進場目標價 × 賺賠比 v7.9</title>
 <style>
   :root {
     --bg: #121212;
@@ -2602,6 +2602,111 @@
     flex-shrink: 0;
   }
 
+
+  /* ==========================================================================
+     v7.9 Auto Entry Zone / Stop-Loss / Target Price Plan (翻亞當 × 布林 × 8MA)
+     ========================================================================== */
+  .tv-btn.plan-on { background: rgba(245, 184, 46, 0.20); border-color: var(--gold); color: var(--gold); }
+  .plan-card {
+    border-color: rgba(245, 184, 46, 0.42);
+  }
+  .plan-grid-4 {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+    margin: 8px 0 9px;
+  }
+  @media (min-width: 640px) { .plan-grid-4 { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+  .plan-box {
+    background: var(--bg-sub);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 8px 10px;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+  .plan-box.entry { border-top: 2.5px solid var(--gold); }
+  .plan-box.stop  { border-top: 2.5px solid var(--down); }
+  .plan-box.t1    { border-top: 2.5px solid var(--orange); }
+  .plan-box.t2    { border-top: 2.5px solid var(--up); }
+  .plan-l { font-size: 10.5px; color: var(--text-sub); font-weight: 700; }
+  .plan-v {
+    font-size: 15px;
+    font-weight: 800;
+    font-family: ui-monospace, SFMono-Regular, monospace;
+    color: var(--text-strong);
+    line-height: 1.25;
+  }
+  .plan-s {
+    font-size: 10.5px;
+    color: var(--text-muted);
+    font-family: ui-monospace, monospace;
+    line-height: 1.3;
+  }
+  .plan-note-row {
+    background: var(--bg-sub);
+    border-left: 3px solid var(--gold);
+    border-radius: 6px;
+    padding: 7px 9px;
+    font-size: 11.5px;
+    color: var(--text);
+    line-height: 1.5;
+  }
+  .plan-foot {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    flex-wrap: wrap;
+    margin-top: 7px;
+    font-size: 10.5px;
+    color: var(--text-muted);
+  }
+  .st-row-plan {
+    font-size: 10.5px;
+    font-family: ui-monospace, monospace;
+    color: var(--text-sub);
+    margin-top: 3px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .st-row-plan strong { font-weight: 800; }
+  .card-plan-strip {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 4px;
+    margin: 2px 0 4px;
+    padding: 3px 6px;
+    background: var(--bg-sub);
+    border: 1px solid var(--border);
+    border-radius: 7px;
+    font-size: 9.8px;
+    font-family: ui-monospace, monospace;
+    color: var(--text-sub);
+    white-space: nowrap;
+    overflow: hidden;
+  }
+  .st-plan-pill {
+    font-size: 9px;
+    font-weight: 800;
+    padding: 1px 4.5px;
+    border-radius: 4px;
+    flex-shrink: 0;
+  }
+  .st-plan-pill.in_zone { background: rgba(245, 184, 46, 0.22); color: var(--gold); border: 1px solid rgba(245, 184, 46, 0.45); }
+  .st-plan-pill.wait_pull { background: rgba(56, 189, 248, 0.14); color: var(--cyan); border: 1px solid rgba(56, 189, 248, 0.35); }
+  .st-plan-pill.below_zone { background: rgba(251, 146, 60, 0.18); color: var(--orange); border: 1px solid rgba(251, 146, 60, 0.4); }
+  .st-plan-pill.broken, .st-plan-pill.watch { background: var(--bg-pill); color: var(--text-muted); border: 1px solid var(--border); }
+  [data-theme="paper"] .st-plan-pill.in_zone { color: #8c5a08; }
+  [data-theme="paper"] .st-plan-pill.wait_pull { color: #135e84; }
+  [data-theme="paper"] .st-plan-pill.below_zone { color: #9c4a10; }
+  html[data-font="large"] .plan-v, html:not([data-font]) .plan-v { font-size: 16px; }
+  html[data-font="xlarge"] .plan-v { font-size: 17.5px; }
+  html[data-font="large"] .st-row-plan, html:not([data-font]) .st-row-plan { font-size: 11px; }
+
 </style>
 </head>
 <body>
@@ -2684,6 +2789,9 @@
         <option value="pb">排序：最貼下軌 %b</option>
         <option value="warrant">排序：權證成交額</option>
         <option value="hedge">排序：自營避險買超</option>
+        <option value="rr">排序：賺賠比 (T2) 高→低</option>
+        <option value="upside">排序：距目標T1空間 %</option>
+        <option value="entryDist">排序：距進場區最近</option>
         <option value="valYi">排序：成交值由高到低</option>
       </select>
     </div>
@@ -2777,6 +2885,7 @@
           <button class="tv-btn active" id="btnTvCursor" title="十字線／拖曳平移">✛ 游標</button>
           <button class="tv-btn magnet-on" id="btnTvMagnet" title="自動吸附 K 棒高低開收價">🧲 磁鐵</button>
           <button class="tv-btn ma8-on" id="btnTvMa8" title="顯示／隱藏 8MA 均線">8MA</button>
+          <button class="tv-btn plan-on" id="btnTvPlan" title="顯示／隱藏 參考進場區間、防守與目標價">價位</button>
         </div>
         <div class="tv-tool-group">
           <button class="tv-btn" id="btnTvZoomIn" title="放大 K 線">＋</button>
@@ -2816,7 +2925,20 @@
         <div style="font-size:11.5px;color:var(--text);line-height:1.55;" id="dActionHint"></div>
       </div>
 
-      <div class="detail-grid">
+      <div class="info-card plan-card" id="dTradePlanCard" style="padding:11px;margin-top:11px;display:none;">
+        <h3>
+          <span>🎯 參考進場／防守／目標價（<span id="dPlanModeLbl">計算中</span>）</span>
+          <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+            <span class="pill-tag t-gold" id="dPlanStatusPill">--</span>
+            <button class="btn" id="btnCopyTradePlan" style="padding:3px 8px;font-size:11px;">📋 複製價位</button>
+          </div>
+        </h3>
+        <div class="plan-grid-4" id="dPlanGrid"></div>
+        <div class="plan-note-row" id="dPlanNote"></div>
+        <div class="plan-foot" id="dPlanFoot"></div>
+      </div>
+
+      <div class="detail-grid" style="margin-top:11px;">
         <div class="info-card" style="padding:11px;">
           <h3>📐 五週期布林結構（<span id="dBbSettingLbl">T20</span>）</h3>
           <table class="mini-tbl" id="dMultiTfTbl"></table>
@@ -3274,7 +3396,7 @@
     });
 
     if ("listStyle" in raw) out.listStyle = asEnum(raw.listStyle, ["list", "card"], DEFAULT_STRATEGY_CFG.listStyle);
-    if ("sort" in raw) out.sort = asEnum(raw.sort, ["score","momScore","chipScore","techScore","sectorScore","momDaily","momDelta","pb","warrant","futVol","futRatio","hedge","inst1d","inst3d","inst5d","inst10d","inst20d","foreign5d","trust5d","valYi"], DEFAULT_STRATEGY_CFG.sort);
+    if ("sort" in raw) out.sort = asEnum(raw.sort, ["score","momScore","chipScore","techScore","sectorScore","momDaily","momDelta","pb","warrant","futVol","futRatio","hedge","inst1d","inst3d","inst5d","inst10d","inst20d","foreign5d","trust5d","rr","upside","entryDist","valYi"], DEFAULT_STRATEGY_CFG.sort);
     if ("kbDays" in raw) {
       const kd = Number(raw.kbDays);
       out.kbDays = [1, 3, 5, 10, 20].includes(kd) ? kd : DEFAULT_STRATEGY_CFG.kbDays;
@@ -3284,7 +3406,7 @@
     if ("secGroup" in raw) out.secGroup = asEnum(raw.secGroup, ["theme", "sector", "fav"], DEFAULT_STRATEGY_CFG.secGroup);
     if ("secFlow" in raw) out.secFlow = asEnum(raw.secFlow, ["inst", "vol"], DEFAULT_STRATEGY_CFG.secFlow);
     if ("momMode" in raw) out.momMode = asEnum(raw.momMode, ["daily", "weekly", "inst"], DEFAULT_STRATEGY_CFG.momMode);
-    if ("chip" in raw) out.chip = asEnum(raw.chip, ["sa_high","full_res","rising_mom","mom_chip","mom_strong","mom_new","buy_a","buy_b","buy_c","warrant_hot","futures_hot","margin_dec","both_buy","pool"], DEFAULT_STRATEGY_CFG.chip);
+    if ("chip" in raw) out.chip = asEnum(raw.chip, ["sa_high","full_res","in_entry","rr_good","rising_mom","mom_chip","mom_strong","mom_new","buy_a","buy_b","buy_c","warrant_hot","futures_hot","margin_dec","both_buy","pool"], DEFAULT_STRATEGY_CFG.chip);
 
     return out;
   }
@@ -3427,6 +3549,7 @@
     engine: "canvas",      // canvas | official
     officialKey: "",
     showMa8: true,
+    showPlan: true,
     tool: "cursor",        // cursor | hray | trend | fib | frvp | range
     magnet: true,
     showFavBar: true,
@@ -3457,6 +3580,7 @@
     if (typeof savedTvUi.showFavBar === "boolean") tvState.showFavBar = savedTvUi.showFavBar;
     if (typeof savedTvUi.magnet === "boolean") tvState.magnet = savedTvUi.magnet;
     if (typeof savedTvUi.showMa8 === "boolean") tvState.showMa8 = savedTvUi.showMa8;
+    if (typeof savedTvUi.showPlan === "boolean") tvState.showPlan = savedTvUi.showPlan;
     if (savedTvUi.engine === "canvas" || savedTvUi.engine === "official") tvState.engine = savedTvUi.engine;
   } catch (_) {}
 
@@ -3470,6 +3594,7 @@
         showFavBar: tvState.showFavBar,
         magnet: tvState.magnet,
         showMa8: tvState.showMa8,
+        showPlan: tvState.showPlan,
         engine: tvState.engine
       }));
     } catch (_) {}
@@ -4859,6 +4984,261 @@
     return map;
   }
 
+  function roundTwStockTick(px, mode = "nearest") {
+    const v = Number(px);
+    if (!(v > 0) || !Number.isFinite(v)) return 0;
+    const step = getTwStockTick(v);
+    let q = v / step;
+    if (mode === "floor") q = Math.floor(q + 1e-9);
+    else if (mode === "ceil") q = Math.ceil(q - 1e-9);
+    else q = Math.round(q);
+    const out = +(q * step).toFixed(step < 0.1 ? 2 : (step < 1 ? 1 : 0));
+    return out > 0 ? out : step;
+  }
+
+  function fmtTwPx(px) {
+    const v = Number(px);
+    if (!(v > 0) || !Number.isFinite(v)) return "-";
+    if (v >= 1000) return Math.round(v).toString();
+    if (v >= 100) return Number.isInteger(v) ? v.toFixed(0) : v.toFixed(1);
+    if (v >= 50) return v.toFixed(1);
+    return v.toFixed(2);
+  }
+
+  function calcAtr(bars, period = 14) {
+    const n = bars ? bars.length : 0;
+    if (n < 2) return 0;
+    const start = Math.max(1, n - period);
+    let sum = 0, cnt = 0;
+    for (let i = start; i < n; i++) {
+      const h = Number(bars[i].high) || Number(bars[i].close) || 0;
+      const l = Number(bars[i].low) || Number(bars[i].close) || 0;
+      const pc = Number(bars[i - 1].close) || h;
+      const tr = Math.max(h - l, Math.abs(h - pc), Math.abs(l - pc));
+      if (tr > 0 && Number.isFinite(tr)) { sum += tr; cnt++; }
+    }
+    return cnt > 0 ? sum / cnt : 0;
+  }
+
+  function computeTradePlan(st, ctx) {
+    const price = Number(st.price) || 0;
+    if (!(price > 0)) return null;
+    const barsD = (st.bars && st.bars.D) || [];
+    const nD = barsD.length;
+    const { mSt, wSt, dSt, k60St, k30St, d0, dBias, above8MA, buyA, buyB, buyC, buyD, momStrong, retailKnife, warrantDump, marginOverheat } = ctx;
+
+    const rawAtr = calcAtr(barsD, 14);
+    const atr = rawAtr > 0 ? rawAtr : price * 0.028;
+
+    // Swing highs/lows from daily bars
+    const prev20Slice = nD >= 3 ? barsD.slice(Math.max(0, nD - 21), nD - 1) : barsD;
+    const last20Slice = barsD.slice(Math.max(0, nD - 20));
+    const last60Slice = barsD.slice(Math.max(0, nD - 60));
+    const prev20High = prev20Slice.length ? Math.max(...prev20Slice.map(b => Number(b.high) || price)) : price * 1.05;
+    const hi20 = last20Slice.length ? Math.max(...last20Slice.map(b => Number(b.high) || price)) : price * 1.05;
+    const lo20 = last20Slice.length ? Math.min(...last20Slice.map(b => Number(b.low) || price)) : price * 0.94;
+    const hi60 = last60Slice.length ? Math.max(...last60Slice.map(b => Number(b.high) || price)) : hi20;
+    const lo60 = last60Slice.length ? Math.min(...last60Slice.map(b => Number(b.low) || price)) : lo20;
+
+    const ma8 = (d0 && d0.ma8 > 0) ? d0.ma8 : price;
+    const midD = (dSt && dSt.valid && dSt.mid > 0) ? dSt.mid : ma8;
+    const upD  = (dSt && dSt.valid && dSt.up > 0)  ? dSt.up  : price + 2 * atr;
+    const dnD  = (dSt && dSt.valid && dSt.dn > 0)  ? dSt.dn  : price - 2 * atr;
+    const midW = (wSt && wSt.valid && wSt.mid > 0) ? wSt.mid : midD;
+    const upW  = (wSt && wSt.valid && wSt.up > 0)  ? wSt.up  : hi60;
+    const k30Dn = (k30St && k30St.valid && k30St.dn > 0) ? k30St.dn : 0;
+    const k30Mid = (k30St && k30St.valid && k30St.mid > 0) ? k30St.mid : 0;
+    const k60Dn = (k60St && k60St.valid && k60St.dn > 0) ? k60St.dn : 0;
+
+    const hasChipWarn = !!(retailKnife || warrantDump || marginOverheat);
+    const isBrokenTrend = (wSt && wSt.valid && !wSt.aboveMid) && (dSt && dSt.valid && !dSt.aboveMid) && (st.momentum.daily < 0);
+
+    // 1) Classify Strategy Mode & Entry Range
+    let mode = "range";
+    let modeLabel = "區間整理";
+    let modeCls = "t-cyan";
+    let eLo = 0, eHi = 0;
+    let stopRef = 0;
+    let note = "";
+
+    if (hasChipWarn) {
+      mode = "avoid";
+      modeLabel = "⚠ 紅燈避開";
+      modeCls = "t-warn";
+      const reclaim = Math.max(midD, ma8);
+      eLo = reclaim;
+      eHi = reclaim + 0.35 * atr;
+      stopRef = Math.min(midD, ma8) - 0.6 * atr;
+      note = "觸發籌碼紅燈，不建議現價進場；以上價位為重新站穩日線中軌／8MA後的右側觀察參考。";
+    } else if (isBrokenTrend) {
+      mode = "avoid";
+      modeLabel = "觀望待轉強";
+      modeCls = "t-muted";
+      const reclaim = Math.max(midD, ma8);
+      eLo = reclaim;
+      eHi = reclaim + 0.35 * atr;
+      stopRef = reclaim - 0.9 * atr;
+      note = "位於週與日中軌下方且動能偏弱，宜觀望；待放量站回日中軌／8MA再評估右側進場。";
+    } else if (buyA || buyD || (dSt.valid && dSt.aboveMid && momStrong && (!wSt.valid || wSt.aboveMid))) {
+      mode = "breakout";
+      modeLabel = (buyA && buyD) ? "開口×動能回測" : (buyD ? "動能點火回測" : (buyA ? "趨勢開口回測" : "強勢多頭回測"));
+      modeCls = (buyA || buyD) ? "t-red" : "t-orange";
+      const baseAnchor = Math.max(midD, ma8 * 0.995);
+      if (dBias != null && dBias > 12) {
+        eLo = Math.min(price * 0.96, ma8);
+        eHi = Math.min(price * 0.985, Math.max(eLo, ma8 + 0.45 * atr));
+        note = `日乖離 +${dBias.toFixed(1)}% 偏大，切勿追高；建議等拉回日 8MA（${fmtTwPx(ma8)}）附近或量縮守穩再分批評估。`;
+      } else if (dBias != null && dBias > 5) {
+        eLo = Math.max(midD * 0.99, Math.min(ma8, price * 0.98));
+        eHi = Math.min(price, Math.max(eLo, ma8 + 0.4 * atr));
+        note = `強勢多頭結構（站上日 8MA 與中軌），優先等回測 8MA～短均線承接，跌破日 8MA 減碼防守。`;
+      } else {
+        eLo = Math.min(price * 0.99, Math.max(midD, ma8 * 0.985));
+        eHi = price;
+        note = `剛站上關鍵均線且乖離健康（${dBias != null ? (dBias >= 0 ? "+" : "") + dBias.toFixed(1) + "%" : "-"}），可於 8MA～現價區間分批觀察，防守設日中軌／8MA下方。`;
+      }
+      stopRef = Math.min(midD, baseAnchor - 0.85 * atr);
+    } else if (buyB || buyC) {
+      mode = "pullback";
+      modeLabel = buyB ? "順大回測(分K)" : "週多日下軌低接";
+      modeCls = buyB ? "t-green" : "t-purple";
+      if (buyB && (k30Dn > 0 || k60Dn > 0)) {
+        const kSup = (k30Dn > 0 && k60Dn > 0) ? Math.min(k30Dn, k60Dn) : (k30Dn || k60Dn);
+        eLo = Math.min(price, kSup);
+        eHi = Math.min(price * 1.005, Math.max(eLo, k30Mid > 0 ? Math.min(k30Mid, eLo + 0.5 * atr) : eLo + 0.45 * atr));
+        stopRef = Math.min(eLo - 0.65 * atr, dnD > 0 ? Math.min(dnD, eLo - 0.4 * atr) : eLo - 0.65 * atr);
+        note = "大週期多頭架構下回測 30/60 分下軌，屬低追價風險位階；留意量縮止跌訊號，破下軌防守即撤。";
+      } else {
+        eLo = Math.min(price, dnD);
+        eHi = Math.min(price * 1.008, dnD + 0.35 * Math.max(atr, midD - dnD));
+        stopRef = Math.min(eLo - 0.6 * atr, lo20 * 0.99);
+        note = "週中軌仍偏多保護下回測日線下軌支撐，採分批低接、嚴設前低／ATR 防守。";
+      }
+    } else {
+      mode = "range";
+      modeLabel = (dSt.valid && dSt.aboveMid) ? "偏多整理承接" : "區間下緣觀察";
+      modeCls = "t-cyan";
+      if (dSt.valid && dSt.aboveMid) {
+        eLo = Math.min(price, midD);
+        eHi = Math.min(price * 1.005, Math.max(eLo, midD + 0.4 * atr));
+        stopRef = Math.min(eLo - 0.7 * atr, lo20 * 0.995);
+        note = "站上日中軌震盪整理，優先靠近日中軌回測有守處承接，避免在區間上緣追價。";
+      } else {
+        eLo = Math.min(price, Math.max(lo20, dnD));
+        eHi = Math.min(price * 1.005, Math.max(eLo, eLo + 0.4 * atr));
+        stopRef = Math.min(eLo - 0.65 * atr, lo20 * 0.99);
+        note = "處於日中軌下方區間震盪，僅參考下緣支撐低接或待重新站回日中軌再順勢切入。";
+      }
+    }
+
+    // Sanity & tick alignment for entry zone
+    if (!(eLo > 0)) eLo = price * 0.97;
+    if (!(eHi > 0)) eHi = price;
+    if (eLo > eHi) { const tmp = eLo; eLo = eHi; eHi = tmp; }
+    // Keep entry zone width reasonable (<= 6%)
+    if (eHi - eLo > eLo * 0.06) eLo = eHi * 0.94;
+    const entryLow = roundTwStockTick(eLo, "floor");
+    const entryHigh = Math.max(entryLow, roundTwStockTick(eHi, "ceil"));
+    const entryMid = (entryLow + entryHigh) / 2;
+
+    // 2) Stop-loss clamped to realistic swing risk [2.8%, 9.5%] below entryMid
+    const minStop = entryMid * (1 - 0.095);
+    const maxStop = Math.min(entryLow * 0.995, entryMid * (1 - 0.028));
+    let rawStop = stopRef > 0 ? stopRef : (entryLow - 0.9 * atr);
+    if (rawStop > maxStop) rawStop = maxStop;
+    if (rawStop < minStop) rawStop = minStop;
+    let stopLoss = roundTwStockTick(rawStop, "floor");
+    if (stopLoss >= entryLow) stopLoss = roundTwStockTick(entryLow - getTwStockTick(entryLow) * 2, "floor");
+    if (!(stopLoss > 0)) stopLoss = roundTwStockTick(price * 0.93, "floor");
+
+    const riskAbs = Math.max(getTwStockTick(entryMid), entryMid - stopLoss);
+    const riskPct = +((riskAbs / entryMid) * 100).toFixed(2);
+    const trailStop = roundTwStockTick(ma8, "floor");
+
+    // 3) Target Prices: Combine Bollinger Upper, Swing Highs & Adam Theory 1x Measured Move (取近15日區間翻亞當，貼合「越接近現在越準」)
+    const recent15 = nD >= 3 ? barsD.slice(Math.max(0, nD - 16), nD - 1) : barsD;
+    const boxHi15 = recent15.length ? Math.max(...recent15.map(b => Number(b.high) || price)) : prev20High;
+    const boxLo15 = recent15.length ? Math.min(...recent15.map(b => Number(b.low) || price)) : lo20;
+    const rawBoxH = Math.max(atr * 1.6, boxHi15 - boxLo15);
+    const boxHeight = Math.min(rawBoxH, price * 0.25);
+    const adam1Break = boxHi15 + boxHeight;
+    const adam1Short = hi20 + Math.max(atr * 1.2, hi20 - Math.max(lo20, midD));
+    const minT1 = Math.max(entryHigh * 1.025, entryMid + riskAbs * 1.05);
+
+    const candList = [
+      { px: upD, label: "日布林上軌" },
+      { px: prev20High, label: "前20日高點" },
+      { px: midW > entryMid * 1.02 ? midW : 0, label: "週線中軌" },
+      { px: upW, label: "週布林上軌" },
+      { px: hi60, label: "60日波段高" },
+      { px: adam1Short, label: "短波翻亞當" },
+      { px: adam1Break, label: "翻亞當1x" },
+      { px: entryMid + riskAbs * 1.6, label: "1.6R目標" },
+      { px: entryMid + riskAbs * 2.5, label: "2.5R目標" }
+    ]
+      .filter(c => Number.isFinite(c.px) && c.px > minT1)
+      .sort((a, b) => a.px - b.px);
+
+    // Pick T1: first clean structural resistance (prefer real structure over generic R multiple if nearby)
+    const structT1 = candList.find(c => !c.label.includes("R目標") && c.px <= entryMid * 1.28);
+    const pick1 = structT1 || candList[0] || { px: entryMid + riskAbs * 1.6, label: "1.6R目標" };
+    let t1 = roundTwStockTick(pick1.px, "nearest");
+    if (t1 <= entryHigh) t1 = roundTwStockTick(entryMid + riskAbs * 1.2, "ceil");
+
+    // Pick T2: strictly above T1 * 1.035 (prefer 翻亞當1x / 週上軌 / 60日高 / 2.5R)
+    const minT2 = Math.max(t1 * 1.035, entryMid + riskAbs * 1.9);
+    const cands2 = candList.filter(c => c.px >= minT2 && c.label !== pick1.label);
+    const adamPick = cands2.find(c => c.label.includes("翻亞當") && c.px <= entryMid * 1.48);
+    const structT2 = cands2.find(c => !c.label.includes("R目標") && c.px <= entryMid * 1.48);
+    const pick2 = structT2 || adamPick || cands2[0] || { px: Math.max(t1 + atr * 1.5, entryMid + riskAbs * 2.6), label: "翻亞當延伸" };
+    let t2 = roundTwStockTick(pick2.px, "nearest");
+    if (t2 <= t1) t2 = roundTwStockTick(t1 + Math.max(atr, riskAbs * 0.8), "ceil");
+
+    // Explicit Adam 1x reference value
+    const adamTarget = roundTwStockTick(adam1Break > entryHigh ? adam1Break : (entryMid + boxHeight * 0.618), "nearest");
+
+    const rr1 = +(((t1 - entryMid) / riskAbs)).toFixed(2);
+    const rr2 = +(((t2 - entryMid) / riskAbs)).toFixed(2);
+    const up1Pct = +(((t1 / price) - 1) * 100).toFixed(1);
+    const up2Pct = +(((t2 / price) - 1) * 100).toFixed(1);
+    const distEntryPct = price < entryLow
+      ? +(((price / entryLow) - 1) * 100).toFixed(1)
+      : (price > entryHigh ? +(((price / entryHigh) - 1) * 100).toFixed(1) : 0);
+
+    // 4) Entry status relative to current price
+    let status = "in_zone", statusLabel = "🎯 區間內", statusCls = "t-gold";
+    if (mode === "avoid") {
+      status = "watch";
+      statusLabel = hasChipWarn ? "⚠ 暫避" : "👀 待轉強";
+      statusCls = hasChipWarn ? "t-warn" : "t-muted";
+    } else if (price < stopLoss) {
+      status = "broken";
+      statusLabel = "🛑 破防守";
+      statusCls = "t-warn";
+    } else if (price < entryLow * 0.995) {
+      status = "below_zone";
+      statusLabel = "⚠ 偏低觀察";
+      statusCls = "t-orange";
+    } else if (price > entryHigh * 1.005) {
+      status = "wait_pull";
+      statusLabel = `⏳ 等回測`;
+      statusCls = "t-cyan";
+    }
+
+    return {
+      mode, modeLabel, modeCls,
+      status, statusLabel, statusCls,
+      entryLow, entryHigh, entryMid: roundTwStockTick(entryMid, "nearest"),
+      stopLoss, trailStop, riskPct,
+      t1, t1Label: pick1.label, up1Pct, rr1,
+      t2, t2Label: pick2.label, up2Pct, rr2,
+      adamTarget, atr14: +atr.toFixed(2),
+      prev20High: roundTwStockTick(prev20High, "nearest"),
+      lo20: roundTwStockTick(lo20, "nearest"),
+      distEntryPct, note
+    };
+  }
+
   function evaluateAll() {
     const themeBubbleMap = getLatestThemeBubbleMap();
 
@@ -5168,8 +5548,15 @@
         };
       });
 
+      const tradePlan = computeTradePlan(st, {
+        mSt, wSt, dSt, k60St, k30St, d0, dBias, above8MA,
+        buyA, buyB, buyC, buyD, momStrong,
+        retailKnife, warrantDump, marginOverheat
+      });
+
       return {
         ...st,
+        tradePlan,
         instWindows,
         bbMap,
         tfState: { M: mSt, W: wSt, D: dSt, "60m": k60St, "30m": k30St },
@@ -5231,6 +5618,7 @@
       techScore: 50, momScore: 50, chipScore: 50, sectorScore: 50,
       sectorQuad: "watching", sectorFlowX: 0, sectorFlowY: 0,
       score: 50, grade: "B", penalties: [],
+      tradePlan: null,
       dim4: [], breakdown: {}
     };
   }
@@ -5347,6 +5735,8 @@
       else if (cfg.chip === "futures_hot") list = list.filter(x => x.futuresHot);
       else if (cfg.chip === "margin_dec") list = list.filter(x => x.marginClean);
       else if (cfg.chip === "both_buy") list = list.filter(x => x.bothBuy);
+      else if (cfg.chip === "in_entry") list = list.filter(x => x.tradePlan && x.tradePlan.status === "in_zone");
+      else if (cfg.chip === "rr_good") list = list.filter(x => x.tradePlan && x.tradePlan.mode !== "avoid" && x.tradePlan.status !== "broken" && x.tradePlan.rr2 >= 2.0);
 
       list = applyScreenerSubFilters(list);
     } else if (cfg.nav === "fav") {
@@ -5378,6 +5768,9 @@
       else if (sortKey === "inst20d") { va = (a.instWindows && a.instWindows[20] ? a.instWindows[20].totalLots : 0); vb = (b.instWindows && b.instWindows[20] ? b.instWindows[20].totalLots : 0); }
       else if (sortKey === "foreign5d") { va = a.foreign5dLots; vb = b.foreign5dLots; }
       else if (sortKey === "trust5d") { va = a.trust5dLots; vb = b.trust5dLots; }
+      else if (sortKey === "rr") { va = (a.tradePlan && a.tradePlan.mode !== "avoid" ? a.tradePlan.rr2 : -99); vb = (b.tradePlan && b.tradePlan.mode !== "avoid" ? b.tradePlan.rr2 : -99); }
+      else if (sortKey === "upside") { va = (a.tradePlan && a.tradePlan.mode !== "avoid" ? a.tradePlan.up1Pct : -999); vb = (b.tradePlan && b.tradePlan.mode !== "avoid" ? b.tradePlan.up1Pct : -999); }
+      else if (sortKey === "entryDist") { va = (a.tradePlan && a.tradePlan.mode !== "avoid" ? Math.abs(a.tradePlan.distEntryPct) : 999); vb = (b.tradePlan && b.tradePlan.mode !== "avoid" ? Math.abs(b.tradePlan.distEntryPct) : 999); asc = true; }
       else { va = a.valYi; vb = b.valYi; }
       if (cfg.sortReverse) asc = !asc;
       return asc ? (va - vb) : (vb - va);
@@ -5393,6 +5786,8 @@
     const items = [
       { id: "sa_high", label: "S/A高分", cnt: pool.filter(x => x.grade === "S" || x.grade === "A").length },
       { id: "full_res", label: "漲潮共振", cnt: pool.filter(x => (x.sectorQuad === "rising" || x.sectorQuad === "rotating") && x.momScore >= 70 && x.chipScore >= 65).length },
+      { id: "in_entry", label: "🎯已入進場區", cnt: pool.filter(x => x.tradePlan && x.tradePlan.status === "in_zone").length },
+      { id: "rr_good", label: "賺賠比≥2R", cnt: pool.filter(x => x.tradePlan && x.tradePlan.mode !== "avoid" && x.tradePlan.status !== "broken" && x.tradePlan.rr2 >= 2.0).length },
       { id: "mom_strong", label: "強勢動能", cnt: pool.filter(x => x.momentum.daily >= cfg.momMin || x.momScore >= 75).length },
       { id: "mom_new", label: "動能點火", cnt: pool.filter(x => x.buyD || x.momFresh).length },
       { id: "buy_a", label: "開口點火", cnt: pool.filter(x => x.buyA).length },
@@ -5974,7 +6369,13 @@
               <div class="st-row-sub">
                 <span>${st.id}</span>
                 <span>${quadMeta(st.sectorQuad).dot}${st.theme.split("/")[0]}</span>
+                ${st.tradePlan ? `<span class="st-plan-pill ${st.tradePlan.status}">${st.tradePlan.status === "in_zone" ? "入區" : (st.tradePlan.status === "wait_pull" ? "等回" : (st.tradePlan.status === "below_zone" ? "偏低" : (st.tradePlan.status === "broken" ? "破防" : "觀望")))}</span>` : ""}
               </div>
+              ${st.tradePlan && options.showPlan !== false ? (
+                st.tradePlan.mode === "avoid"
+                  ? `<div class="st-row-plan">轉強價 <strong style="color:var(--text-sub);">${fmtTwPx(st.tradePlan.entryLow)}</strong> · 壓 <strong class="c-up">${fmtTwPx(st.tradePlan.t1)}</strong></div>`
+                  : `<div class="st-row-plan">進 <strong style="color:var(--gold);">${fmtTwPx(st.tradePlan.entryLow)}-${fmtTwPx(st.tradePlan.entryHigh)}</strong> · 損 <strong class="c-down">${fmtTwPx(st.tradePlan.stopLoss)}</strong> · T1 <strong class="c-up">${fmtTwPx(st.tradePlan.t1)}</strong></div>`
+              ) : ""}
             </div>
             <div class="st-row-spark">${buildMiniSvg(st)}</div>
           </div>
@@ -6024,6 +6425,11 @@
             <span class="${scCls(st.momScore)}">動${st.momScore}</span>
             <span class="${scCls(st.chipScore)}">籌${st.chipScore}</span>
           </div>
+          ${st.tradePlan ? (
+            st.tradePlan.mode === "avoid"
+              ? `<div class="card-plan-strip"><span>站回 <strong style="color:var(--text-sub);">${fmtTwPx(st.tradePlan.entryLow)}</strong></span><span>壓 <strong class="c-up">${fmtTwPx(st.tradePlan.t1)}</strong></span></div>`
+              : `<div class="card-plan-strip"><span>進 <strong style="color:var(--gold);">${fmtTwPx(st.tradePlan.entryLow)}-${fmtTwPx(st.tradePlan.entryHigh)}</strong></span><span>T1 <strong class="c-up">${fmtTwPx(st.tradePlan.t1)}</strong></span></div>`
+          ) : ""}
           <div class="mini-svg-wrap">${buildMiniSvg(st)}</div>
           <div class="card-tags">
             <span class="pill-tag ${st.buyTagCls}">${st.buyTag}</span>
@@ -6698,6 +7104,9 @@
       ["warrant", "權證金額"],
       ["futVol", "股期成交口數"],
       ["futRatio", "股期爆量倍數"],
+      ["rr", "賺賠比(T2)"],
+      ["upside", "距目標T1%"],
+      ["entryDist", "距進場區最近"],
       ["valYi", "成交值"]
     ];
 
@@ -7942,7 +8351,7 @@
           <div class="rank-num">${idx + 1}</div>
           <div style="min-width:0;">
             <div style="font-weight:700;color:var(--text-strong);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${st.id} ${st.name}</div>
-            <div style="font-size:11px;color:var(--text-muted);">${st.buyTag} · ${st.valYi.toFixed(0)}億</div>
+            <div style="font-size:11px;color:var(--text-muted);">${st.buyTag} · ${st.valYi.toFixed(0)}億${st.tradePlan ? ` · 進${fmtTwPx(st.tradePlan.entryLow)}-${fmtTwPx(st.tradePlan.entryHigh)} T1:${fmtTwPx(st.tradePlan.t1)}` : ""}</div>
           </div>
           <div class="num-r"><span class="score-pill sc-${st.grade}">${st.grade} ${st.score}</span></div>
           <div class="num-r ${pxCls}">
@@ -8287,6 +8696,47 @@
       `;
     }).join("");
     document.getElementById("dActionHint").textContent = st.actionHint;
+
+    const tpCard = document.getElementById("dTradePlanCard");
+    if (tpCard) {
+      const p = st.tradePlan;
+      if (p) {
+        tpCard.style.display = "block";
+        document.getElementById("dPlanModeLbl").textContent = p.modeLabel;
+        const stPill = document.getElementById("dPlanStatusPill");
+        stPill.textContent = p.statusLabel + (p.distEntryPct !== 0 && p.mode !== "avoid" ? ` (${p.distEntryPct > 0 ? "+" : ""}${p.distEntryPct}%)` : "");
+        stPill.className = `pill-tag ${p.statusCls}`;
+        document.getElementById("dPlanGrid").innerHTML = `
+          <div class="plan-box entry">
+            <span class="plan-l">${p.mode === "avoid" ? "右側轉強觀察區" : "參考進場區間"}</span>
+            <span class="plan-v" style="color:var(--gold);">${fmtTwPx(p.entryLow)}～${fmtTwPx(p.entryHigh)}</span>
+            <span class="plan-s">均價 ${fmtTwPx(p.entryMid)} ｜ ${p.distEntryPct === 0 ? "目前在區間內" : (p.distEntryPct > 0 ? `高於上緣 ${p.distEntryPct}%` : `低於下緣 ${Math.abs(p.distEntryPct)}%`)}</span>
+          </div>
+          <div class="plan-box stop">
+            <span class="plan-l">防守位（停損）</span>
+            <span class="plan-v c-down">${fmtTwPx(p.stopLoss)}</span>
+            <span class="plan-s">風險 -${p.riskPct}% ｜ 8MA ${fmtTwPx(p.trailStop)}</span>
+          </div>
+          <div class="plan-box t1">
+            <span class="plan-l">第一目標 T1（${p.t1Label}）</span>
+            <span class="plan-v c-up">${fmtTwPx(p.t1)}</span>
+            <span class="plan-s">距現價 ${p.up1Pct >= 0 ? "+" : ""}${p.up1Pct}% ｜ ${p.rr1.toFixed(2)}R</span>
+          </div>
+          <div class="plan-box t2">
+            <span class="plan-l">第二目標 T2（${p.t2Label}）</span>
+            <span class="plan-v c-up">${fmtTwPx(p.t2)}</span>
+            <span class="plan-s">距現價 ${p.up2Pct >= 0 ? "+" : ""}${p.up2Pct}% ｜ ${p.rr2.toFixed(2)}R</span>
+          </div>
+        `;
+        document.getElementById("dPlanNote").textContent = p.note;
+        document.getElementById("dPlanFoot").innerHTML = `
+          <span>ATR(14): ${p.atr14} ｜ 前20日高: ${fmtTwPx(p.prev20High)} ｜ 近15日翻亞當1x: ${fmtTwPx(p.adamTarget)}</span>
+          <span>技術面公式試算參考，非投資建議，實戰請嚴守防守位</span>
+        `;
+      } else {
+        tpCard.style.display = "none";
+      }
+    }
 
     const tfRows = [["月線", st.tfState.M], ["週線", st.tfState.W], ["日線", st.tfState.D], ["60分", st.tfState["60m"]], ["30分", st.tfState["30m"]]];
     document.getElementById("dMultiTfTbl").innerHTML = `
@@ -8823,6 +9273,15 @@
       if (bb[i] && bb[i].dn != null) minP = Math.min(minP, bb[i].dn);
     });
     if (refMA && Math.abs(refMA - st.price) / st.price < 0.25) { minP = Math.min(minP, refMA); maxP = Math.max(maxP, refMA); }
+    const tpPlan = (tvState.showPlan && st.tradePlan && (tf === "D" || tf === "W" || tf === "60m" || tf === "30m")) ? st.tradePlan : null;
+    if (tpPlan) {
+      [tpPlan.entryLow, tpPlan.entryHigh, tpPlan.stopLoss, tpPlan.t1, tpPlan.t2].forEach(lv => {
+        if (lv > 0 && Math.abs(lv - st.price) / st.price < 0.22) {
+          minP = Math.min(minP, lv);
+          maxP = Math.max(maxP, lv);
+        }
+      });
+    }
     const pm = (maxP - minP) * 0.09 || 1;
     minP -= pm; maxP += pm;
 
@@ -8907,6 +9366,51 @@
       ctx.beginPath(); ctx.moveTo(padL, yLast); ctx.lineTo(W - padR, yLast); ctx.stroke();
       ctx.restore();
       drawRightPricePill(ctx, W, padR, yLast, lastClose, lastCol, "#fff", "");
+    }
+
+    // v7.9 Auto Trade Plan Overlay (Entry Zone + Stop-Loss + T1/T2)
+    if (tpPlan) {
+      ctx.save();
+      const yEL = yOfP(tpPlan.entryLow), yEH = yOfP(tpPlan.entryHigh);
+      const bandTop = Math.max(yP0, Math.min(yEL, yEH));
+      const bandBot = Math.min(yP1, Math.max(yEL, yEH));
+      if (bandBot >= yP0 && bandTop <= yP1) {
+        ctx.fillStyle = tp.isLight ? "rgba(180,120,18,0.12)" : "rgba(245,184,46,0.13)";
+        ctx.fillRect(padL, bandTop, plotW, Math.max(3, bandBot - bandTop));
+        ctx.strokeStyle = tp.bbMid;
+        ctx.lineWidth = 1;
+        ctx.setLineDash([4, 3]);
+        ctx.beginPath(); ctx.moveTo(padL, bandTop); ctx.lineTo(W - padR, bandTop); ctx.stroke();
+        ctx.beginPath(); ctx.moveTo(padL, bandBot); ctx.lineTo(W - padR, bandBot); ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.fillStyle = tp.bbMid;
+        ctx.font = "700 9.5px ui-monospace, monospace";
+        ctx.textAlign = "left";
+        ctx.fillText(`${tpPlan.mode === "avoid" ? "轉強" : "進場"} ${fmtTwPx(tpPlan.entryLow)}-${fmtTwPx(tpPlan.entryHigh)}`, padL + 5, Math.max(yP0 + 26, bandTop - 3));
+      }
+      const planLines = [
+        { lv: tpPlan.stopLoss, col: tp.down, txt: "損", lbl: `防守 ${fmtTwPx(tpPlan.stopLoss)}` },
+        { lv: tpPlan.t1, col: "#fb923c", txt: "T1", lbl: `T1 ${fmtTwPx(tpPlan.t1)} (${tpPlan.t1Label})` },
+        { lv: tpPlan.t2, col: tp.up, txt: "T2", lbl: `T2 ${fmtTwPx(tpPlan.t2)} (${tpPlan.t2Label})` }
+      ];
+      planLines.forEach(pl => {
+        if (pl.lv >= minP && pl.lv <= maxP) {
+          const yy = yOfP(pl.lv);
+          if (yy >= yP0 && yy <= yP1) {
+            ctx.strokeStyle = pl.col;
+            ctx.lineWidth = 1.1;
+            ctx.setLineDash([5, 3]);
+            ctx.beginPath(); ctx.moveTo(padL, yy); ctx.lineTo(W - padR, yy); ctx.stroke();
+            ctx.setLineDash([]);
+            ctx.fillStyle = pl.col;
+            ctx.font = "700 9.5px ui-monospace, monospace";
+            ctx.textAlign = "left";
+            ctx.fillText(pl.lbl, padL + 5, Math.max(yP0 + 26, yy - 3));
+            drawRightPricePill(ctx, W, padR, yy, pl.lv, pl.col, "#fff", pl.txt);
+          }
+        }
+      });
+      ctx.restore();
     }
 
     // Render Saved TradingView Drawings & Active Preview inside Main Price Pane
@@ -9110,6 +9614,8 @@
     if (magBtn) magBtn.classList.toggle("magnet-on", tvState.magnet);
     const ma8Btn = document.getElementById("btnTvMa8");
     if (ma8Btn) ma8Btn.classList.toggle("ma8-on", tvState.showMa8);
+    const planBtn = document.getElementById("btnTvPlan");
+    if (planBtn) planBtn.classList.toggle("plan-on", tvState.showPlan);
     document.querySelectorAll("#tvFavBar .tv-btn[data-tvtool]").forEach(b => {
       b.classList.toggle("active", b.dataset.tvtool === tvState.tool);
     });
@@ -9252,13 +9758,20 @@ if condition_big and (condition_buyA or condition_buyC) then ret = 1;`;
   function exportCsv() {
     const list = getFilteredList();
     if (!list.length) { showToast("目前名單為空"); return; }
-    const hdr = ["代號","名稱","泡泡族群","板塊象限","評分等級","總分","布林分","動能評分","籌碼評分","板塊分","買點標籤","最新價","漲跌幅%","成交值(億)","日動能","動能增量","週動能","外資連買天","自營避險1日","融資增減","權證總額(萬)","認購占比%"];
-    const rows = list.map(s => [
-      s.id, s.name, s.theme, quadMeta(s.sectorQuad).label, s.grade, s.score,
-      s.techScore, s.momScore, s.chipScore, s.sectorScore, s.buyTag, s.price, s.chgPct, s.valYi,
-      s.momentum.daily, s.momentum.dailyDelta, s.momentum.weekly, s.foreignDays,
-      s.hedge1dLots, s.margin.chg, s.warrant.totalWan, s.warrant.callRatio
-    ]);
+    const hdr = ["代號","名稱","泡泡族群","板塊象限","評分等級","總分","布林分","動能評分","籌碼評分","板塊分","買點標籤","最新價","漲跌幅%","成交值(億)","日動能","動能增量","週動能","外資連買天","自營避險1日","融資增減","權證總額(萬)","認購占比%","策略定位","進場狀態","進場下緣","進場上緣","防守位","8MA移動停損","目標T1","T1依據","T1空間%","目標T2","T2依據","T2空間%","風險%","賺賠比T1","賺賠比T2"];
+    const rows = list.map(s => {
+      const p = s.tradePlan || {};
+      return [
+        s.id, s.name, s.theme, quadMeta(s.sectorQuad).label, s.grade, s.score,
+        s.techScore, s.momScore, s.chipScore, s.sectorScore, s.buyTag, s.price, s.chgPct, s.valYi,
+        s.momentum.daily, s.momentum.dailyDelta, s.momentum.weekly, s.foreignDays,
+        s.hedge1dLots, s.margin.chg, s.warrant.totalWan, s.warrant.callRatio,
+        p.modeLabel || "", p.statusLabel || "", p.entryLow || "", p.entryHigh || "",
+        p.stopLoss || "", p.trailStop || "", p.t1 || "", p.t1Label || "", p.up1Pct != null ? p.up1Pct : "",
+        p.t2 || "", p.t2Label || "", p.up2Pct != null ? p.up2Pct : "",
+        p.riskPct != null ? p.riskPct : "", p.rr1 != null ? p.rr1 : "", p.rr2 != null ? p.rr2 : ""
+      ];
+    });
     const csv = "\uFEFF" + [hdr, ...rows].map(r => r.map(v => `"${String(v).replace(/"/g, '""')}"`).join(",")).join("\n");
     const a = document.createElement("a");
     a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8;" }));
@@ -9890,6 +10403,36 @@ if condition_big and (condition_buyA or condition_buyC) then ret = 1;`;
     if (chartCache) drawDetailChart(chartCache.st);
     showToast(tvState.showMa8 ? "已顯示 8MA 均線" : "已隱藏 8MA 均線");
   };
+
+  const btnTvPlanEl = document.getElementById("btnTvPlan");
+  if (btnTvPlanEl) {
+    btnTvPlanEl.onclick = () => {
+      tvState.showPlan = !tvState.showPlan;
+      saveTvUi();
+      updateTvToolbarUi();
+      if (chartCache) drawDetailChart(chartCache.st);
+      showToast(tvState.showPlan ? "已顯示進場／防守／目標價" : "已隱藏價位輔助線");
+    };
+  }
+
+  const btnCopyPlanEl = document.getElementById("btnCopyTradePlan");
+  if (btnCopyPlanEl) {
+    btnCopyPlanEl.onclick = () => {
+      const st = findAnyStock(cfg.detailId);
+      const p = st && st.tradePlan;
+      if (!p) { showToast("目前無可複製的價位"); return; }
+      const txt = [
+        `【${st.id} ${st.name}｜${p.modeLabel}】現價 ${fmtTwPx(st.price)} (${st.chgPct >= 0 ? "+" : ""}${st.chgPct.toFixed(2)}%)`,
+        `• 狀態：${p.statusLabel}`,
+        `• 建議進場區：${fmtTwPx(p.entryLow)} ～ ${fmtTwPx(p.entryHigh)} (均價 ${fmtTwPx(p.entryMid)})`,
+        `• 防守位(停損)：${fmtTwPx(p.stopLoss)} (-${p.riskPct}%)｜8MA移動停損：${fmtTwPx(p.trailStop)}`,
+        `• 第一目標 T1：${fmtTwPx(p.t1)} (${p.t1Label}｜${p.up1Pct >= 0 ? "+" : ""}${p.up1Pct}%｜${p.rr1.toFixed(2)}R)`,
+        `• 第二目標 T2：${fmtTwPx(p.t2)} (${p.t2Label}｜${p.up2Pct >= 0 ? "+" : ""}${p.up2Pct}%｜${p.rr2.toFixed(2)}R)`,
+        `• 備註：${p.note}`
+      ].join("\n");
+      navigator.clipboard.writeText(txt).then(() => showToast("已複製進場／目標價位")).catch(() => showToast("複製失敗，請手動選取"));
+    };
+  }
 
   // TradingView Toolbar & Drawing Sheet Bindings (v4.3)
   document.getElementById("btnOpenTvDrawer").onclick = () => {
