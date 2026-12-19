@@ -430,9 +430,18 @@ def fetch_liquid_stocks_and_warrants(
         return round(v, 2) if (not np.isnan(v) and v > 0) else round(fallback, 2)
 
     # 1) TWSE 上市普通股（官方收盤價含 13:30 最後一盤撮合價）
-    resp_twse = requests.get(CONFIG["TWSE_OPENAPI_URL"], headers=headers, timeout=25)
-    resp_twse.raise_for_status()
-    for row in resp_twse.json():
+    twse_rows = []
+    for _attempt in range(4):
+        try:
+            resp_twse = requests.get(CONFIG["TWSE_OPENAPI_URL"], headers=headers, timeout=60)
+            resp_twse.raise_for_status()
+            twse_rows = resp_twse.json()
+            break
+        except Exception as e:
+            print(f"TWSE OpenAPI attempt {_attempt + 1}/4 failed: {e}")
+            if _attempt < 3:
+                time.sleep(5 * (_attempt + 1))
+    for row in twse_rows:
         sid = str(get_any(row, ["Code", "證券代號"], "")).strip()
         name = str(get_any(row, ["Name", "證券名稱"], "")).strip()
         d_str = parse_roc_date(get_any(row, ["Date", "日期"], ""))
@@ -469,9 +478,18 @@ def fetch_liquid_stocks_and_warrants(
                 })
 
     # 2) TPEx 上櫃普通股（官方收盤價含 13:30 最後一盤撮合價）
-    resp_tpex = requests.get(CONFIG["TPEX_OPENAPI_URL"], headers=headers, timeout=25)
-    resp_tpex.raise_for_status()
-    for row in resp_tpex.json():
+    tpex_rows = []
+    for _attempt in range(4):
+        try:
+            resp_tpex = requests.get(CONFIG["TPEX_OPENAPI_URL"], headers=headers, timeout=60)
+            resp_tpex.raise_for_status()
+            tpex_rows = resp_tpex.json()
+            break
+        except Exception as e:
+            print(f"TPEx OpenAPI attempt {_attempt + 1}/4 failed: {e}")
+            if _attempt < 3:
+                time.sleep(5 * (_attempt + 1))
+    for row in tpex_rows:
         sid = str(get_any(row, ["SecuritiesCompanyCode", "代號"], "")).strip()
         name = str(get_any(row, ["CompanyName", "名稱"], "")).strip()
         d_str = parse_roc_date(get_any(row, ["Date", "資料日期"], ""))

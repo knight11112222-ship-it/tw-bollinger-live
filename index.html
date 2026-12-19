@@ -4792,7 +4792,7 @@
     return updated;
   }
 
-  async function fetchLiveQuotesOnce(isManual = false) {
+  async function fetchLiveQuotesOnce(isManual = false, attempt = 0) {
     const workerBase = (LIVE_CFG.workerUrl || "").trim().replace(/\/+$/, "");
     if (!workerBase || !ALL_STOCKS.length) return 0;
     if (liveState.fetching) return 0;
@@ -4825,7 +4825,7 @@
       const focusParam = focusList.length ? `&focus=${encodeURIComponent(focusList.join(","))}` : "";
       const reqUrl = `${workerBase}/?symbols=${encodeURIComponent(symTokens.join(","))}&futures=1${focusParam}${isManual ? "&nocache=1" : ""}`;
       const ctrl = new AbortController();
-      const fetchTimer = setTimeout(() => ctrl.abort(), 12000);
+      const fetchTimer = setTimeout(() => ctrl.abort(), 25000);
       let resp;
       try {
         resp = await fetch(reqUrl, { cache: "no-store", signal: ctrl.signal });
@@ -4846,7 +4846,11 @@
         syncLiveUiControls();
         updateModeBadgeLive();
         updateTopMarketTicker();
-        if (isManual) showToast(`⚠ ${liveState.lastError}`);
+        if (attempt < 2) {
+          setTimeout(() => fetchLiveQuotesOnce(isManual, attempt + 1), 3000);
+        } else if (isManual) {
+          showToast(`⚠ ${liveState.lastError}`);
+        }
         return 0;
       }
       if (isManual) {
@@ -4854,11 +4858,15 @@
       }
       return n;
     } catch (err) {
-      liveState.lastError = err?.name === "AbortError" ? "連線逾時(12s)" : (err?.message || "無法連線 Worker");
+      liveState.lastError = err?.name === "AbortError" ? "連線逾時(25s)" : (err?.message || "無法連線 Worker");
       syncLiveUiControls();
       updateModeBadgeLive();
       updateTopMarketTicker();
-      if (isManual) showToast(`即時抓取失敗：${liveState.lastError}`);
+      if (attempt < 2) {
+        setTimeout(() => fetchLiveQuotesOnce(isManual, attempt + 1), 3000);
+      } else if (isManual) {
+        showToast(`即時抓取失敗：${liveState.lastError}`);
+      }
       return 0;
     } finally {
       liveState.fetching = false;
