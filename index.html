@@ -3677,20 +3677,26 @@
     fastMs: 0,
     fullFetching: false
   };
-  const ALERT_COOLDOWN_KEY = "tw_bb_alert_cooldown_v74";
+  const ALERT_COOLDOWN_KEY = "tw_bb_alert_cooldown_v81";
   const ALERT_COOLDOWN_MS = 30 * 60 * 1000;
+  const ALERT_DAILY_MAX_PER_STOCK = 2;
   function loadAlertCooldownMap() {
     try {
       const todayTw = getTwClockNow().dateStr;
       const raw = JSON.parse(localStorage.getItem(ALERT_COOLDOWN_KEY) || "null");
       if (raw && raw.date === todayTw && raw.map && typeof raw.map === "object") {
-        const nowMs = Date.now();
-        const pruned = {};
-        Object.entries(raw.map).forEach(([k, ts]) => {
-          const n = Number(ts);
-          if (Number.isFinite(n) && (nowMs - n) < ALERT_COOLDOWN_MS) pruned[k] = n;
+        const normalized = {};
+        Object.entries(raw.map).forEach(([k, v]) => {
+          if (v && typeof v === "object") {
+            const lastMs = Number(v.lastMs) || 0;
+            const count = Number(v.count) || 0;
+            if (count > 0 || lastMs > 0) normalized[k] = { lastMs, count: Math.max(1, count) };
+          } else {
+            const n = Number(v);
+            if (Number.isFinite(n) && n > 0) normalized[k] = { lastMs: n, count: 1 };
+          }
         });
-        return pruned;
+        return normalized;
       }
     } catch (_) {}
     return {};
@@ -4408,15 +4414,20 @@
   }
 
   function pushIntradayAbnormalAlert(alertObj) {
-    // 同一檔個股 30 分鐘內只提醒一次（不區分 warrant / futures / dual，且寫入 localStorage 避免重整後重複跳通知）
+    // 同一檔個股一天最多提醒 2 次，且兩次之間至少間隔 30 分鐘（不區分 warrant / futures / dual，跨重整持久化）
     if (!alertObj.isSim) {
       liveState.cooldownMap = loadAlertCooldownMap();
       const coolKey = String(alertObj.id || "").trim();
       const nowMs = Date.now();
-      const lastMs = liveState.cooldownMap[coolKey] || 0;
-      if ((nowMs - lastMs) < ALERT_COOLDOWN_MS) return false;
-      liveState.cooldownMap[coolKey] = nowMs;
+      const rec = liveState.cooldownMap[coolKey] || { lastMs: 0, count: 0 };
+      if (rec.count >= ALERT_DAILY_MAX_PER_STOCK) return false;
+      if (rec.lastMs > 0 && (nowMs - rec.lastMs) < ALERT_COOLDOWN_MS) return false;
+      const nextCount = rec.count + 1;
+      liveState.cooldownMap[coolKey] = { lastMs: nowMs, count: nextCount };
       saveAlertCooldownMap();
+      alertObj = Object.assign({}, alertObj, {
+        badge: `${alertObj.badge} (${nextCount}/${ALERT_DAILY_MAX_PER_STOCK})`
+      });
     }
 
     liveState.alerts.unshift(alertObj);
