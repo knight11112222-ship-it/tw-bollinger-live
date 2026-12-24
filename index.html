@@ -3,7 +3,8 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-<title>台股布林 × 自動進場目標價 × 賺賠比 v7.9</title>
+<title>台股布林 × 主委大叔風控 × 極速即時 v8.0</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%2318191d'/%3E%3Cpath d='M12 44 L26 28 L36 36 L52 18' stroke='%23f5b82e' stroke-width='6' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3Ccircle cx='52' cy='18' r='5' fill='%23ef4444'/%3E%3C/svg%3E" />
 <style>
   :root {
     --bg: #121212;
@@ -1813,7 +1814,7 @@
   .bottom-nav-inner {
     pointer-events: auto;
     width: 100%;
-    max-width: 540px;
+    max-width: 600px;
     margin: 0 auto;
     height: 56px;
     background: var(--bg-elev);
@@ -1821,7 +1822,7 @@
     border-radius: 999px;
     box-shadow: 0 10px 28px rgba(0, 0, 0, 0.42);
     display: grid;
-    grid-template-columns: repeat(5, 1fr);
+    grid-template-columns: repeat(6, 1fr);
     padding: 4px 6px;
     gap: 2px;
   }
@@ -2830,6 +2831,10 @@
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 20.5l-1.45-1.32C5.4 14.5 2 11.4 2 7.8 2 4.9 4.3 2.8 7.2 2.8c1.7 0 3.3.8 4.3 2.1 1-1.3 2.6-2.1 4.3-2.1 2.9 0 5.2 2.1 5.2 5 0 3.6-3.4 6.7-8.55 11.38L12 20.5z"/></svg>
       <span>自選</span>
     </button>
+    <button class="nav-item" data-nav="risk">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3l7 4v5c0 5-3.5 8-7 9-3.5-1-7-4-7-9V7l7-4z"/><path d="M9 12l2 2 4-4"/></svg>
+      <span>風控</span>
+    </button>
   </div>
 </nav>
 <!-- Detail Sheet -->
@@ -2857,6 +2862,7 @@
     </div>
 
     <div class="sheet-body">
+      <div id="dRiskVerdictMount"></div>
       <div class="tf-row">
         <div class="tf-group" id="dTfGroup">
           <button class="tf-btn" data-tf="M">月線</button>
@@ -3194,6 +3200,7 @@
 <div class="swipe-edge-pill right" id="swipeEdgePill"></div>
 
 
+<script src="./risk-coach.js"></script>
 <script>
 
 (function() {
@@ -3475,7 +3482,8 @@
     secSelected: null,    // selected bubble name (or stock id in fav mode)
     secReplayIdx: -1,     // -1 means latest date
     // Multi-Dimensional Screener Filters (collapsed by default in v6.0 for clean layout)
-    digestOpen: true,
+    digestOpen: false,
+    listLimit: 35,
     thermoExpanded: false,
     contribExpanded: false,
     subIndTab: "concept", // concept | twse | tpex
@@ -3664,7 +3672,10 @@
     lastError: "",
     alerts: [],
     bannerAlert: null,
-    cooldownMap: {}
+    cooldownMap: {},
+    pollCount: 0,
+    fastMs: 0,
+    fullFetching: false
   };
   const ALERT_COOLDOWN_KEY = "tw_bb_alert_cooldown_v74";
   const ALERT_COOLDOWN_MS = 30 * 60 * 1000;
@@ -4155,20 +4166,53 @@
     }
   }
 
-  async function loadLiveData() {
+  const DATA_CACHE_NAME = "tw-bollinger-data-v8";
+  let lastDataUpdatedAt = "";
+
+  async function loadLiveData(forceNetwork = false) {
     const badge = document.getElementById("modeBadge");
     badge.className = "mode-badge";
-    badge.innerHTML = "<span>● 讀取 data.json 中...</span>";
+    badge.innerHTML = "<span>● 極速載入中...</span>";
+
+    let bootedFromCache = false;
+    if (!forceNetwork && "caches" in window) {
+      try {
+        const cache = await caches.open(DATA_CACHE_NAME);
+        const cachedResp = await cache.match("./data.json");
+        if (cachedResp) {
+          const cachedData = await cachedResp.json();
+          if (cachedData && Array.isArray(cachedData.stocks) && cachedData.stocks.length > 0) {
+            lastDataUpdatedAt = (cachedData.meta && cachedData.meta.updatedAt) || "";
+            ingestPayload(cachedData);
+            bootedFromCache = true;
+            badge.innerHTML = "<span>⚡ 快取秒開 · 背景核對中</span>";
+          }
+        }
+      } catch (_) {}
+    }
 
     try {
-      const resp = await fetch("./data.json?t=" + Date.now(), { cache: "no-store" });
+      // 使用條件請求（ETag / 304）取代每次帶 ?t= 強制重抓 3.3MB；手動重載才 bypass cache
+      const fetchUrl = forceNetwork ? ("./data.json?t=" + Date.now()) : "./data.json";
+      const resp = await fetch(fetchUrl, { cache: forceNetwork ? "no-store" : "no-cache" });
       if (!resp.ok) throw new Error("HTTP " + resp.status);
+      const cloneForCache = resp.clone();
       const data = await resp.json();
       if (!data || !Array.isArray(data.stocks) || data.stocks.length === 0) {
         throw new Error("data.json 無個股資料");
       }
+      if ("caches" in window) {
+        caches.open(DATA_CACHE_NAME).then(c => c.put("./data.json", cloneForCache)).catch(() => {});
+      }
+      const nextStamp = (data.meta && data.meta.updatedAt) || "";
+      if (bootedFromCache && nextStamp && nextStamp === lastDataUpdatedAt && !forceNetwork) {
+        updateModeBadgeLive();
+        return;
+      }
+      lastDataUpdatedAt = nextStamp;
       try {
         ingestPayload(data);
+        if (forceNetwork) showToast("✅ 已重新載入最新 data.json");
       } catch (renderErr) {
         console.error("ingestPayload/render error:", renderErr);
         document.getElementById("headerDot").className = "status-dot err";
@@ -4182,6 +4226,10 @@
         nb.classList.add("show");
       }
     } catch (err) {
+      if (bootedFromCache) {
+        updateModeBadgeLive();
+        return;
+      }
       document.getElementById("headerDot").className = "status-dot err";
       badge.className = "mode-badge";
       badge.innerHTML = "<span>● 尚未取得 data.json</span>";
@@ -4195,7 +4243,7 @@
         </div>
       `;
       nb.classList.add("show");
-      document.getElementById("nbRetryBtn").onclick = loadLiveData;
+      document.getElementById("nbRetryBtn").onclick = () => loadLiveData(true);
       document.getElementById("nbOpenCfgBtn").onclick = () => document.getElementById("settingsSheet").classList.add("open");
       ALL_STOCKS = [];
       EVALUATED = [];
@@ -4792,6 +4840,43 @@
     return updated;
   }
 
+  function getPriorityLiveSymbols() {
+    const idSet = new Set();
+    const out = ["t00", "o00"];
+    const addId = (sid) => {
+      if (!sid || idSet.has(sid) || out.length >= 26) return;
+      const st = ALL_STOCKS.find(x => x.id === sid);
+      if (st) {
+        idSet.add(sid);
+        out.push((st.market === "tpex" ? "o" : "t") + st.id);
+      }
+    };
+    if (document.getElementById("detailSheet")?.classList.contains("open") && cfg.detailId) addId(cfg.detailId);
+    if (window.RiskCoach && typeof window.RiskCoach.getHeldStockIds === "function") {
+      window.RiskCoach.getHeldStockIds().forEach(addId);
+    }
+    FAVORITES.forEach(addId);
+    // 補前 10 檔高分熱門股，讓首頁與選股頂部也秒更
+    EVALUATED.slice().sort((a, b) => b.score - a.score).slice(0, 10).forEach(s => addId(s.id));
+    return { tokens: out, focusIds: Array.from(idSet).slice(0, 10) };
+  }
+
+  async function fetchLiveWorkerReq(reqUrl, timeoutMs = 15000) {
+    const ctrl = new AbortController();
+    const fetchTimer = setTimeout(() => ctrl.abort(), timeoutMs);
+    let resp;
+    try {
+      resp = await fetch(reqUrl, { cache: "no-store", signal: ctrl.signal });
+    } finally {
+      clearTimeout(fetchTimer);
+    }
+    let data = null;
+    try { data = await resp.json(); } catch (_) {}
+    if (!resp.ok) throw new Error((data && data.error) || `HTTP ${resp.status}`);
+    if (!data || !data.ok || !data.quotes) throw new Error((data && data.error) || "回傳報價為空");
+    return data;
+  }
+
   async function fetchLiveQuotesOnce(isManual = false, attempt = 0) {
     const workerBase = (LIVE_CFG.workerUrl || "").trim().replace(/\/+$/, "");
     if (!workerBase || !ALL_STOCKS.length) return 0;
@@ -4802,47 +4887,69 @@
     }
 
     liveState.fetching = true;
+    liveState.pollCount = (liveState.pollCount || 0) + 1;
+    const t0 = performance.now();
+    if (isManual) {
+      const ovB = document.getElementById("ovModeBadge");
+      if (ovB) ovB.textContent = "⚡ 極速抓取中...";
+      const tkR = document.getElementById("btnTickerRefresh");
+      if (tkR) tkR.textContent = "⏳ 抓取中...";
+    }
+
     try {
+      // 第一段：極速快車道（只抓大盤 + 持倉 + 自選 + 當前個股 + Top10，不帶 80 檔權證與 332 組股期）
+      const prio = getPriorityLiveSymbols();
+      const focusParam = prio.focusIds.length ? `&focus=${encodeURIComponent(prio.focusIds.join(","))}` : "";
+      const fastUrl = `${workerBase}/?symbols=${encodeURIComponent(prio.tokens.join(","))}${focusParam}${isManual ? "&nocache=1" : ""}`;
+
+      // 第二段：全池補齊（權證只在籌碼/自選頁或每 3 次輪詢抓；股期只在首次、籌碼頁或每 4 次輪詢抓，大幅加速！）
+      const needWarrants = isManual || cfg.nav === "chips" || cfg.nav === "fav" || (liveState.pollCount % 3 === 1);
+      const needFutures = (liveState.lastFutCount === 0) || cfg.nav === "chips" || (liveState.pollCount % 4 === 1);
+
       const wTokens = [];
-      const wSeen = new Set();
-      ALL_STOCKS.slice()
-        .sort((a, b) => (b.warrant.totalWan || 0) - (a.warrant.totalWan || 0))
-        .forEach(s => {
-          if (wTokens.length >= 80 || !(s.warrant && s.warrant.totalWan >= 50)) return;
-          const pfx = s.market === "tpex" ? "o" : "t";
-          (s.warrant.topContracts || []).slice(0, 2).forEach(c => {
-            const wc = String(c[0] || "").trim();
-            if (wc && !wSeen.has(wc) && wTokens.length < 80) {
-              wSeen.add(wc);
-              wTokens.push(pfx + wc);
-            }
+      if (needWarrants) {
+        const wSeen = new Set();
+        ALL_STOCKS.slice()
+          .sort((a, b) => (b.warrant.totalWan || 0) - (a.warrant.totalWan || 0))
+          .forEach(s => {
+            if (wTokens.length >= 60 || !(s.warrant && s.warrant.totalWan >= 50)) return;
+            const pfx = s.market === "tpex" ? "o" : "t";
+            (s.warrant.topContracts || []).slice(0, 2).forEach(c => {
+              const wc = String(c[0] || "").trim();
+              if (wc && !wSeen.has(wc) && wTokens.length < 60) {
+                wSeen.add(wc);
+                wTokens.push(pfx + wc);
+              }
+            });
           });
-        });
-      const focusList = [];
-      if (document.getElementById("detailSheet")?.classList.contains("open") && cfg.detailId) focusList.push(cfg.detailId);
-      FAVORITES.forEach(fid => { if (focusList.length < 10 && !focusList.includes(fid)) focusList.push(fid); });
+      }
       const symTokens = ["t00", "o00", ...ALL_STOCKS.map(s => (s.market === "tpex" ? "o" : "t") + s.id), ...wTokens];
-      const focusParam = focusList.length ? `&focus=${encodeURIComponent(focusList.join(","))}` : "";
-      const reqUrl = `${workerBase}/?symbols=${encodeURIComponent(symTokens.join(","))}&futures=1${focusParam}${isManual ? "&nocache=1" : ""}`;
-      const ctrl = new AbortController();
-      const fetchTimer = setTimeout(() => ctrl.abort(), 25000);
-      let resp;
+      const fullUrl = `${workerBase}/?symbols=${encodeURIComponent(symTokens.join(","))}${needFutures ? "&futures=1" : ""}${focusParam}${isManual ? "&nocache=1" : ""}`;
+
+      // 同時發射快車道 + 背景全池（不互相卡住！）
+      const fullPromise = fetchLiveWorkerReq(fullUrl, 22000).catch(err => ({ _err: err }));
+
+      let fastCount = 0;
       try {
-        resp = await fetch(reqUrl, { cache: "no-store", signal: ctrl.signal });
-      } finally {
-        clearTimeout(fetchTimer);
+        const fastData = await fetchLiveWorkerReq(fastUrl, 8000);
+        liveState.fastMs = Math.round(performance.now() - t0);
+        fastCount = applyLiveQuotes(fastData);
+        if (isManual && fastCount > 0) {
+          showToast(`⚡ 極速更新重點 ${fastCount} 檔 (${liveState.fastMs}ms)，全池背景同步中...`);
+        }
+      } catch (_) {
+        // 快車道若逾時直接等全池回傳，不中斷流程
       }
-      let data = null;
-      try { data = await resp.json(); } catch (_) {}
-      if (!resp.ok) {
-        throw new Error((data && data.error) || `HTTP ${resp.status}`);
+
+      const fullData = await fullPromise;
+      if (fullData && fullData._err) {
+        if (fastCount > 0) return fastCount;
+        throw fullData._err;
       }
-      if (!data || !data.ok || !data.quotes) {
-        throw new Error((data && data.error) || "回傳報價為空");
-      }
-      const n = applyLiveQuotes(data);
-      if (n === 0) {
-        liveState.lastError = (data.misDiag && data.misDiag.error) || "Worker 回傳 0 檔報價（TWSE MIS 暫無回應）";
+
+      const n = applyLiveQuotes(fullData);
+      if (n === 0 && fastCount === 0) {
+        liveState.lastError = (fullData.misDiag && fullData.misDiag.error) || "Worker 回傳 0 檔報價（TWSE MIS 暫無回應）";
         syncLiveUiControls();
         updateModeBadgeLive();
         updateTopMarketTicker();
@@ -4854,11 +4961,12 @@
         return 0;
       }
       if (isManual) {
-        showToast(`⚡ 已更新 ${n} 檔即時報價 (${data.time || "最新"})`);
+        const totalMs = Math.round(performance.now() - t0);
+        showToast(`✅ 全池 ${n} 檔報價同步完成 (${(totalMs / 1000).toFixed(1)}s ｜ ${fullData.time || "最新"})`);
       }
-      return n;
+      return Math.max(n, fastCount);
     } catch (err) {
-      liveState.lastError = err?.name === "AbortError" ? "連線逾時(25s)" : (err?.message || "無法連線 Worker");
+      liveState.lastError = err?.name === "AbortError" ? "連線逾時" : (err?.message || "無法連線 Worker");
       syncLiveUiControls();
       updateModeBadgeLive();
       updateTopMarketTicker();
@@ -6344,7 +6452,13 @@
       return renderCardsHtml(list);
     }
 
-    return `<div class="st-list-card">` + list.map((st, idx) => {
+    const limit = options.noLimit ? list.length : Math.max(35, Number(cfg.listLimit) || 35);
+    const sliced = list.slice(0, limit);
+    const hasMore = list.length > sliced.length;
+
+    const dgSnap = window.RiskCoach ? getDigestSummary() : null;
+
+    return `<div class="st-list-card">` + sliced.map((st, idx) => {
       const rank = idx + 1;
       const rkCls = rank === 1 ? "rk-1" : (rank === 2 ? "rk-2" : (rank === 3 ? "rk-3" : ""));
       const isUp = st.chgPct > 0;
@@ -6356,6 +6470,10 @@
       const chgPctStr = `${st.chgPct >= 0 ? "+" : ""}${st.chgPct.toFixed(2)}%`;
       const pxStr = st.price.toFixed(st.price >= 1000 ? 0 : (st.price >= 100 ? 1 : 2));
       const limState = getLimitState(st);
+      const rcV = window.RiskCoach ? window.RiskCoach.evaluateStockVerdict(st, dgSnap) : null;
+      const rcPill = rcV
+        ? `<span class="rc-badge rc-b-${rcV.level}" style="font-size:9.5px;padding:1px 5px;">${rcV.shortTag}</span>${rcV.held ? `<span class="pill-tag t-gold" style="font-size:9px;padding:1px 4px;">💼</span>` : ""}`
+        : "";
 
       const metaRight = options.metaMode === "bias"
         ? `日乖離 ${st.dBias != null ? (st.dBias >= 0 ? "+" : "") + st.dBias.toFixed(1) + "%" : "-"}`
@@ -6372,6 +6490,7 @@
               <div class="st-row-name-line">
                 <span class="st-row-name">${st.name}</span>
                 <span class="score-pill sc-${st.grade}" style="font-size:9.5px;padding:1px 5px;">${st.grade}${st.score}</span>
+                ${rcPill}
                 ${st.hasFutures ? `<span class="fut-pill-mini ${st.futuresHot ? "hot" : ""}" title="個股期貨 ${st.futures.code}">${st.futuresHot ? "期爆" : "期"}</span>` : ""}
               </div>
               <div class="st-row-sub">
@@ -6399,7 +6518,7 @@
           </div>
         </div>
       `;
-    }).join("") + `</div>`;
+    }).join("") + `</div>` + (hasMore ? `<div style="text-align:center;margin:10px 0 6px;"><button class="btn" id="btnLoadMoreStocks">▼ 顯示更多（還有 ${list.length - sliced.length} 檔）</button></div>` : "");
   }
 
   function renderCardsHtml(list) {
@@ -6790,6 +6909,9 @@
 
     return `
       <div class="ov-wrap">
+        <!-- 0. 今日 3 秒作戰卡（主委 × 大叔風控 + 我的持倉即時水位） -->
+        ${window.RiskCoach ? window.RiskCoach.renderOverviewActionCard(dg, EVALUATED) : ""}
+
         <!-- 1. 台灣指數三合一總覽 (加權指數 / 櫃買指數 / 台指期貨) -->
         <div class="ov-sec-head">
           <div class="ov-sec-title"><span>📊 台灣指數與大盤結構</span></div>
@@ -8494,7 +8616,8 @@
       screener: "精選選股",
       chips: "籌碼追蹤",
       flow: "動能板塊",
-      fav: "我的自選"
+      fav: "我的自選",
+      risk: "主委×大叔風控"
     };
     document.getElementById("pageTitle").textContent = titles[cfg.nav] || "市場總覽";
     const signalCnt = EVALUATED.filter(x => x.passMoney && (x.buyA || x.buyB || x.buyC || x.buyD || x.grade === "S")).length;
@@ -8532,6 +8655,8 @@
         requestAnimationFrame(() => requestAnimationFrame(paintBubble));
         setTimeout(paintBubble, 90);
       }
+    } else if (cfg.nav === "risk") {
+      main.innerHTML = window.RiskCoach ? window.RiskCoach.renderRiskTabView(EVALUATED, getDigestSummary()) : `<div class="empty-state">風控模組載入中...</div>`;
     } else {
       main.innerHTML = renderFavHubView();
     }
@@ -8634,6 +8759,7 @@
     hoverY = -1;
 
     document.querySelectorAll("#dTfGroup .tf-btn").forEach(b => b.classList.toggle("active", b.dataset.tf === cfg.detailTf));
+    if (window.RiskCoach) window.RiskCoach.resetDetailAuditState();
     document.getElementById("detailSheet").classList.add("open");
     renderTvFavBar();
     updateTvToolbarUi();
@@ -8643,6 +8769,11 @@
   function renderDetailContent() {
     const st = findAnyStock(cfg.detailId);
     if (!st) return;
+
+    const rcMount = document.getElementById("dRiskVerdictMount");
+    if (rcMount) {
+      rcMount.innerHTML = window.RiskCoach ? window.RiskCoach.renderDetailVerdictHtml(st, getDigestSummary()) : "";
+    }
 
     const pxCls = st.chgPct >= 0 ? "c-up" : "c-down";
     document.getElementById("dTitle").textContent = `${st.id} ${st.name}`;
@@ -9791,9 +9922,23 @@ if condition_big and (condition_buyA or condition_buyC) then ret = 1;`;
   // ==========================================================================
   // 9. Event Bindings
   // ==========================================================================
-  const NAV_ORDER = ["overview", "screener", "chips", "flow", "fav"];
-  const NAV_LABELS = { overview: "總覽", screener: "選股", chips: "籌碼", flow: "動能板塊", fav: "自選" };
-  const tabScrollPos = { overview: 0, screener: 0, chips: 0, flow: 0, fav: 0 };
+  const NAV_ORDER = ["overview", "screener", "chips", "flow", "fav", "risk"];
+  const NAV_LABELS = { overview: "總覽", screener: "選股", chips: "籌碼", flow: "動能板塊", fav: "自選", risk: "風控" };
+  const tabScrollPos = { overview: 0, screener: 0, chips: 0, flow: 0, fav: 0, risk: 0 };
+
+  function getRcCtx() {
+    return {
+      getEvaluated: () => EVALUATED,
+      getDigest: () => getDigestSummary(),
+      findStock: (id) => findAnyStock(id),
+      getDetailId: () => cfg.detailId,
+      switchNav: (nav) => switchMainNav(nav, false),
+      rerender: () => renderApp(),
+      rerenderDetail: () => renderDetailContent(),
+      toast: (msg) => showToast(msg),
+      openDetail: (id) => openDetail(id)
+    };
+  }
 
   function switchMainNav(nextNav, restoreScroll = true) {
     if (!NAV_ORDER.includes(nextNav)) return;
@@ -9990,6 +10135,13 @@ if condition_big and (condition_buyA or condition_buyC) then ret = 1;`;
   });
 
   document.getElementById("mainView").addEventListener("click", e => {
+    if (window.RiskCoach && window.RiskCoach.handleUiClick(e, getRcCtx())) return;
+    if (e.target.closest("#btnLoadMoreStocks")) {
+      e.stopPropagation();
+      cfg.listLimit = (Number(cfg.listLimit) || 35) + 45;
+      renderApp();
+      return;
+    }
     // Multi-Dimensional Screener Panel controls (v4.1)
     if (e.target.closest("#btnResetScreener")) {
       e.stopPropagation();
@@ -10257,6 +10409,7 @@ if condition_big and (condition_buyA or condition_buyC) then ret = 1;`;
   });
 
   document.getElementById("mainView").addEventListener("change", e => {
+    if (window.RiskCoach && window.RiskCoach.handleUiChange(e, getRcCtx())) return;
     if (e.target && e.target.id === "selFltTheme") {
       cfg.fltTheme = e.target.value;
       renderApp();
@@ -10348,6 +10501,7 @@ if condition_big and (condition_buyA or condition_buyC) then ret = 1;`;
   document.getElementById("dCloseBtn").onclick = () => document.getElementById("detailSheet").classList.remove("open");
   document.getElementById("detailSheet").onclick = e => { if (e.target.id === "detailSheet") e.target.classList.remove("open"); };
   document.getElementById("detailSheet").addEventListener("click", e => {
+    if (window.RiskCoach && window.RiskCoach.handleUiClick(e, getRcCtx())) return;
     const kbDaysBtn = e.target.closest("[data-kb-days]");
     if (kbDaysBtn) {
       cfg.kbDays = Number(kbDaysBtn.dataset.kbDays) || 1;
@@ -10812,7 +10966,7 @@ if condition_big and (condition_buyA or condition_buyC) then ret = 1;`;
   document.getElementById("btnOpenSettings").onclick = () => { syncLiveUiControls(); syncSettingsUiFromCfg(); document.getElementById("settingsSheet").classList.add("open"); };
   document.getElementById("sCloseBtn").onclick = () => document.getElementById("settingsSheet").classList.remove("open");
   document.getElementById("settingsSheet").onclick = e => { if (e.target.id === "settingsSheet") e.target.classList.remove("open"); };
-  document.getElementById("btnReloadJson").onclick = () => { document.getElementById("settingsSheet").classList.remove("open"); loadLiveData(); };
+  document.getElementById("btnReloadJson").onclick = () => { document.getElementById("settingsSheet").classList.remove("open"); loadLiveData(true); };
 
   function triggerSampleIntradayAlert() {
     const sampleSt = EVALUATED.find(x => x.hasFutures) || EVALUATED[0];
