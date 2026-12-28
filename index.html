@@ -3525,7 +3525,7 @@
     chkNearWeekGrace: true,
     // Fav & Key Broker Branch sub-state (v4.8)
     favSubTab: "stock",   // stock | branch
-    kbFilter: "all",      // all | fav | daytrade | highret | foreign
+    kbFilter: "acc20",    // acc20 | all | fav | daytrade | highret | foreign
     kbDays: 1,            // 1 | 3 | 5 | 10 | 20
     dInstMetric: "lots",  // lots | yi
     kbMetric: (function(){ try { const m = localStorage.getItem("tw_bb_kb_metric_v51"); return m === "amt" ? "amt" : "lots"; } catch(_) { return "lots"; } })(), // lots | amt
@@ -4398,12 +4398,13 @@
     } catch (_) {}
   }
 
-  function sendBarkAlertIfConfigured(title, body) {
+  function sendBarkAlertIfConfigured(title, body, notifId = "") {
     const base = (LIVE_CFG.barkUrl || "").trim().replace(/\/+$/, "");
     if (!base || !/^https?:\/\//i.test(base)) return;
     try {
       const appHref = window.location.origin + window.location.pathname;
-      const pushUrl = `${base}/${encodeURIComponent(title)}/${encodeURIComponent(body)}?group=TWStockAlert&sound=minuet&level=timeSensitive&url=${encodeURIComponent(appHref)}`;
+      const idParam = notifId ? `&id=${encodeURIComponent(notifId)}` : "";
+      const pushUrl = `${base}/${encodeURIComponent(title)}/${encodeURIComponent(body)}?group=TWStockAlert&sound=minuet&level=timeSensitive&isArchive=1${idParam}&url=${encodeURIComponent(appHref)}`;
       fetch(pushUrl, { mode: "no-cors", cache: "no-store" }).catch(() => {});
     } catch (_) {}
   }
@@ -4431,7 +4432,13 @@
   }
 
   function pushIntradayAbnormalAlert(alertObj) {
-    // 同一檔個股一天最多提醒 2 次，且兩次之間至少間隔 30 分鐘（不區分 warrant / futures / dual，跨重整持久化）
+    // 同一檔個股一天最多提醒 2 次（早盤/午盤各最多 1 次，且間隔 >= 30 分鐘；並帶固定 Bark id 與 Worker 同步去重）
+    const twClk = getTwClockNow();
+    const twMins = (twClk.hour || 0) * 60 + (twClk.minute || 0);
+    const slot = twMins < 675 ? 1 : 2;
+    const dateCompact = String(twClk.dateStr || "").replace(/-/g, "");
+    const notifId = alertObj.isSim ? "" : `tw_${dateCompact}_${alertObj.id}_s${slot}`;
+
     if (!alertObj.isSim) {
       liveState.cooldownMap = loadAlertCooldownMap();
       const coolKey = String(alertObj.id || "").trim();
@@ -4443,7 +4450,7 @@
       liveState.cooldownMap[coolKey] = { lastMs: nowMs, count: nextCount };
       saveAlertCooldownMap();
       alertObj = Object.assign({}, alertObj, {
-        badge: `${alertObj.badge} (${nextCount}/${ALERT_DAILY_MAX_PER_STOCK})`
+        badge: `${alertObj.badge} (${slot === 1 ? "早盤 1/2" : "午盤 2/2"})`
       });
     }
 
@@ -4456,7 +4463,8 @@
     playAlertChime();
     sendBarkAlertIfConfigured(
       `${alertObj.badge}｜${alertObj.name}(${alertObj.id})`,
-      `${alertObj.msg}（現股 ${alertObj.price} / ${alertObj.chgPct >= 0 ? "+" : ""}${alertObj.chgPct.toFixed(2)}%）`
+      `${alertObj.msg}（現股 ${alertObj.price} / ${alertObj.chgPct >= 0 ? "+" : ""}${alertObj.chgPct.toFixed(2)}%）`,
+      notifId
     );
     return true;
   }
@@ -8119,45 +8127,108 @@
     };
   }
 
+  const KB_PURE_STOCK_RE = /^[1-9]\d{3}$/;
+
+  function fmtKbRatio(r) {
+    const n = Number(r);
+    if (!Number.isFinite(n) || n < 0) return "—";
+    if (n > 0 && n < 0.1) return "<0.1%";
+    if (n >= 99.9) return ">99%";
+    return `${n.toFixed(1)}%`;
+  }
+
+  function getBranchAcc20(b) {
+    if (b && b.acc20 && b.acc20.samples > 0) return b.acc20;
+    // 若尚未跑新版 Actions，前端即時用 160 檔歷史日K 算出近 20 日純個股買超準確率！
+    if (!b || !ALL_STOCKS.length) return null;
+    const perfMap = {};
+    ALL_STOCKS.forEach(s => {
+      const barsD = (s.bars && s.bars.D) || [];
+      if (barsD.length < 6) return;
+      const cNow = barsD[barsD.length - 1].close;
+      const c20 = barsD[Math.max(0, barsD.length - 21)].close;
+      const c10 = barsD[Math.max(0, barsD.length - 11)].close;
+      if (cNow > 0 && c20 > 0) {
+        perfMap[s.id] = {
+          name: s.name,
+          ret20: +(((cNow / c20) - 1) * 100).toFixed(1),
+          ret10: c10 > 0 ? +(((cNow / c10) - 1) * 100).toFixed(1) : 0
+        };
+      }
+    });
+    const seen = new Set();
+    const items = [];
+    const byD = b.byDays || {};
+    [["20", "ret20"], ["10", "ret10"], ["5", "ret10"]].forEach(([wk, rf]) => {
+      if (items.length >= 6) return;
+      const snap = byD[wk] || (wk === "20" ? b : null);
+      if (!snap) return;
+      [...(snap.topBuyAmt || []), ...(snap.topBuy || [])].forEach(row => {
+        const sid = String(row[0] || "").trim();
+        if (!KB_PURE_STOCK_RE.test(sid) || seen.has(sid) || !perfMap[sid]) return;
+        seen.add(sid);
+        items.push([sid, perfMap[sid].name, perfMap[sid][rf]]);
+      });
+    });
+    if (!items.length) return null;
+    const wins = items.filter(x => x[2] > 0).length;
+    const winRate = +((wins / items.length) * 100).toFixed(1);
+    const avgRet = +(items.reduce((a, x) => a + x[2], 0) / items.length).toFixed(1);
+    const best = items.slice().sort((a, c) => c[2] - a[2])[0];
+    const score = +(winRate * 0.65 + Math.max(-20, Math.min(35, avgRet * 2.2)) + Math.min(8, items.length) * 1.2).toFixed(1);
+    return { winRate, avgRet, wins, samples: items.length, score, bestPick: best, qualified: items.length >= 3 };
+  }
+
   function getBranchRows(b, metric, days = cfg.kbDays) {
     const { snap, hasWindowData } = getBranchWindowSnap(b, days);
+    const onlyPure = arr => (arr || []).filter(r => KB_PURE_STOCK_RE.test(String(r[0] || "").trim()));
     if (metric === "amt") {
       const hasNative = (Array.isArray(snap.topBuyAmt) && snap.topBuyAmt.length > 0) || (Array.isArray(snap.topSellAmt) && snap.topSellAmt.length > 0);
       if (hasNative) {
-        return { buys: snap.topBuyAmt || [], sells: snap.topSellAmt || [], hasNativeAmt: true, snap, hasWindowData };
+        return { buys: onlyPure(snap.topBuyAmt), sells: onlyPure(snap.topSellAmt), hasNativeAmt: true, snap, hasWindowData };
       }
-      const fbBuys = (snap.topBuy || []).filter(r => Number(r[4]) > 0).map(r => [r[0], r[1], Number(r[4]), Number(r[3]), Number(r[2])]).sort((a, c) => c[2] - a[2]);
-      const fbSells = (snap.topSell || []).filter(r => Number(r[4]) < 0).map(r => [r[0], r[1], Number(r[4]), Number(r[3]), Number(r[2])]).sort((a, c) => a[2] - c[2]);
+      const fbBuys = onlyPure(snap.topBuy).filter(r => Number(r[4]) > 0).map(r => [r[0], r[1], Number(r[4]), Number(r[3]), Number(r[2])]).sort((a, c) => c[2] - a[2]);
+      const fbSells = onlyPure(snap.topSell).filter(r => Number(r[4]) < 0).map(r => [r[0], r[1], Number(r[4]), Number(r[3]), Number(r[2])]).sort((a, c) => a[2] - c[2]);
       return { buys: fbBuys, sells: fbSells, hasNativeAmt: false, snap, hasWindowData };
     }
-    return { buys: snap.topBuy || [], sells: snap.topSell || [], hasNativeAmt: true, snap, hasWindowData };
+    return { buys: onlyPure(snap.topBuy), sells: onlyPure(snap.topSell), hasNativeAmt: true, snap, hasWindowData };
   }
 
   function computeKeyBranchConsensus(branches, metric = cfg.kbMetric, days = cfg.kbDays) {
     const buyMap = new Map();
     const sellMap = new Map();
     branches.forEach(b => {
+      const acc = getBranchAcc20(b);
+      const isHi = !!(acc && acc.qualified && acc.winRate >= 60);
       const { buys, sells } = getBranchRows(b, metric, days);
       buys.forEach(row => {
         const [sid, sname, val, ratio] = row;
-        if (!buyMap.has(sid)) buyMap.set(sid, { id: sid, name: sname, branches: [], totalVal: 0, totalLots: 0, maxRatio: 0 });
+        if (!KB_PURE_STOCK_RE.test(String(sid || "").trim())) return;
+        if (!buyMap.has(sid)) buyMap.set(sid, { id: sid, name: sname, branches: [], hiCnt: 0, totalVal: 0, totalLots: 0, maxRatio: 0 });
         const o = buyMap.get(sid);
-        o.branches.push(b.name);
+        if (!o.branches.includes(b.name)) {
+          o.branches.push(b.name);
+          if (isHi) o.hiCnt++;
+        }
         o.totalVal += Number(val) || 0;
         o.totalLots += Number(val) || 0;
         o.maxRatio = Math.max(o.maxRatio, Number(ratio) || 0);
       });
       sells.forEach(row => {
         const [sid, sname, val, ratio] = row;
-        if (!sellMap.has(sid)) sellMap.set(sid, { id: sid, name: sname, branches: [], totalVal: 0, totalLots: 0, maxRatio: 0 });
+        if (!KB_PURE_STOCK_RE.test(String(sid || "").trim())) return;
+        if (!sellMap.has(sid)) sellMap.set(sid, { id: sid, name: sname, branches: [], hiCnt: 0, totalVal: 0, totalLots: 0, maxRatio: 0 });
         const o = sellMap.get(sid);
-        o.branches.push(b.name);
+        if (!o.branches.includes(b.name)) {
+          o.branches.push(b.name);
+          if (isHi) o.hiCnt++;
+        }
         o.totalVal += Number(val) || 0;
         o.totalLots += Number(val) || 0;
         o.maxRatio = Math.max(o.maxRatio, Number(ratio) || 0);
       });
     });
-    const coBuy = Array.from(buyMap.values()).filter(x => x.branches.length >= 2).sort((a, b) => (b.branches.length - a.branches.length) || (b.totalVal - a.totalVal));
+    const coBuy = Array.from(buyMap.values()).filter(x => x.branches.length >= 2).sort((a, b) => (b.hiCnt - a.hiCnt) || (b.branches.length - a.branches.length) || (b.totalVal - a.totalVal));
     const coSell = Array.from(sellMap.values()).filter(x => x.branches.length >= 2).sort((a, b) => (b.branches.length - a.branches.length) || (a.totalVal - b.totalVal));
     return { coBuy, coSell };
   }
@@ -8178,7 +8249,8 @@
     const totAmt = buyYi + sellYi;
     const buyPctW = totAmt > 0 ? Math.max(28, Math.min(72, Math.round((buyYi / totAmt) * 100))) : 50;
     const sellPctW = 100 - buyPctW;
-    const tagCls = t => t.includes("隔日沖") ? "dt" : (t.includes("高報酬") ? "hr" : (t.includes("外資") ? "fg" : ""));
+    const tagCls = t => t.includes("準確率") ? "hr" : (t.includes("隔日沖") ? "dt" : (t.includes("高報酬") ? "hr" : (t.includes("外資") ? "fg" : "")));
+    const acc = getBranchAcc20(b);
 
     const hasMore = rawBuys.length > 3 || rawSells.length > 3;
     const fmtVal = v => isAmt ? fmtWanCompact(v, false) : Number(v).toLocaleString();
@@ -8190,13 +8262,20 @@
             <div class="kb-name">${b.name}</div>
             <div class="kb-sub-row">
               <div style="display:flex;gap:3px;flex-wrap:wrap;">
-                ${(b.tags || []).map(t => `<span class="kb-tag ${tagCls(t)}">${t}</span>`).join("")}
+                ${(b.tags || []).slice(0, 3).map(t => `<span class="kb-tag ${tagCls(t)}">${t}</span>`).join("")}
               </div>
               <span class="kb-date">${days > 1 ? `近${days}日` : dtShort}</span>
             </div>
           </div>
           <button class="fav-btn ${isFav ? "active" : ""}" data-fav-branch="${b.name}" title="${isFav ? "移出自選分點" : "加入自選分點"}">${isFav ? "♥" : "♡"}</button>
         </div>
+
+        ${acc && acc.samples > 0 ? `
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;padding:4px 7px;margin-bottom:6px;border-radius:7px;background:var(--bg-sub);font-size:10.5px;font-family:ui-monospace,monospace;">
+            <span>🎯20日勝率 <strong class="${acc.winRate >= 60 ? "c-up" : "c-down"}">${acc.winRate}%</strong> (${acc.wins}/${acc.samples})</span>
+            <span>均報 <strong class="${acc.avgRet >= 0 ? "c-up" : "c-down"}">${acc.avgRet >= 0 ? "+" : ""}${acc.avgRet}%</strong></span>
+          </div>
+        ` : ""}
 
         <div class="kb-amt-row">
           <span>買</span>
@@ -8210,9 +8289,9 @@
         <table class="kb-tbl">
           <thead>
             <tr>
-              <th>${days}日 TOP${limit}</th>
-              <th class="r">${isAmt ? "買賣超(金額)" : "買賣超(張)"}</th>
-              <th class="r">${isAmt ? "佔成交比" : "買賣超比"}</th>
+              <th>${days}日純個股</th>
+              <th class="r">${isAmt ? "買賣超(額)" : "買賣超(張)"}</th>
+              <th class="r">${isAmt ? "佔成交比" : "量比"}</th>
             </tr>
           </thead>
           <tbody>
@@ -8220,17 +8299,17 @@
               <tr class="kb-row" data-open-kb="${r[0]}" data-open-kb-name="${r[1]}">
                 <td><span class="kb-st-name" title="${r[0]} ${r[1]}">${r[1]}</span></td>
                 <td class="r c-up"><strong>${fmtVal(r[2])}</strong></td>
-                <td class="r c-up">${Number(r[3]).toFixed(1)}%</td>
+                <td class="r c-up">${fmtKbRatio(r[3])}</td>
               </tr>
             `).join("")}
             ${sells.map((r, idx) => `
               <tr class="kb-row ${idx === 0 ? "kb-div" : ""}" data-open-kb="${r[0]}" data-open-kb-name="${r[1]}">
                 <td><span class="kb-st-name" title="${r[0]} ${r[1]}">${r[1]}</span></td>
                 <td class="r c-down"><strong>${fmtVal(r[2])}</strong></td>
-                <td class="r c-down">${Number(r[3]).toFixed(1)}%</td>
+                <td class="r c-down">${fmtKbRatio(r[3])}</td>
               </tr>
             `).join("")}
-            ${(!buys.length && !sells.length) ? `<tr><td colspan="3" style="text-align:center;color:var(--text-muted);padding:10px 0;">${!hasWindowData ? `跑新版 v6.7 Actions 後解鎖近${days}日資料` : "尚無此天期進出明細"}</td></tr>` : ""}
+            ${(!buys.length && !sells.length) ? `<tr><td colspan="3" style="text-align:center;color:var(--text-muted);padding:10px 0;">${!hasWindowData ? `跑新版 Actions 後解鎖近${days}日資料` : "已過濾 ETF，此區間無純個股進出"}</td></tr>` : ""}
           </tbody>
         </table>
 
@@ -8250,20 +8329,28 @@
       return `
         <div class="panel-wrap">
           <div class="notice-box show" style="margin:0;">
-            <strong>尚未載入關鍵分點資料（需跑一次新版 <code>update_data.py</code>）</strong><br/>
-            請確認已將新版 <code>update_data.py</code> 上傳至 GitHub，並到 <strong>Actions → Update Real Taiwan Stock Bollinger Data → Run workflow</strong> 執行一次，即可自動載入 20 大關鍵分點 1/3/5/10/20 日張數與金額雙排行。
+            <strong>尚未載入關鍵分點資料</strong><br/>
+            請至 GitHub <strong>Actions → Update Real Taiwan Stock Bollinger Data → Run workflow</strong> 執行一次，即可載入 34 家純個股關鍵分點與近 20 日買超準確率排行。
           </div>
         </div>
       `;
     }
 
+    // 預先算出所有分點近 20 日買超準確率排行（供頂部排行與「🎯 20日高準確率」篩選使用）
+    const rankedByAcc = KEY_BRANCHES
+      .map(b => ({ b, acc: getBranchAcc20(b) }))
+      .filter(x => x.acc && x.acc.samples >= 2)
+      .sort((a, c) => (c.acc.score - a.acc.score) || (c.acc.winRate - a.acc.winRate) || (c.acc.avgRet - a.acc.avgRet));
+
     let list = KEY_BRANCHES.slice();
     if (onlyFav) {
       list = list.filter(b => FAV_BRANCHES.has(b.name));
     } else {
-      if (cfg.kbFilter === "fav") list = list.filter(b => FAV_BRANCHES.has(b.name));
+      if (cfg.kbFilter === "acc20") {
+        list = rankedByAcc.map(x => x.b);
+      } else if (cfg.kbFilter === "fav") list = list.filter(b => FAV_BRANCHES.has(b.name));
       else if (cfg.kbFilter === "daytrade") list = list.filter(b => (b.tags || []).some(t => t.includes("隔日沖")));
-      else if (cfg.kbFilter === "highret") list = list.filter(b => (b.tags || []).some(t => t.includes("高報酬")));
+      else if (cfg.kbFilter === "highret") list = list.filter(b => (b.tags || []).some(t => t.includes("高報酬") || t.includes("波段") || t.includes("地緣")));
       else if (cfg.kbFilter === "foreign") list = list.filter(b => (b.tags || []).some(t => t.includes("外資")));
     }
 
@@ -8281,11 +8368,12 @@
     const hasMultiDayData = KEY_BRANCHES.some(b => b.byDays && (b.byDays["3"] || b.byDays["5"] || b.byDays["10"] || b.byDays["20"]));
     const { coBuy, coSell } = computeKeyBranchConsensus(list.length ? list : KEY_BRANCHES, cfg.kbMetric, days);
     const kbChips = [
-      { id: "all", label: `全部關鍵分點 (${KEY_BRANCHES.length})` },
-      { id: "fav", label: `♥ 自選分點 (${KEY_BRANCHES.filter(b => FAV_BRANCHES.has(b.name)).length})` },
-      { id: "daytrade", label: "⚡ 隔日沖主力" },
-      { id: "highret", label: "🏆 高報酬王" },
-      { id: "foreign", label: "🌐 外資大主力" }
+      { id: "acc20", label: `🎯 20日高準確率 (${rankedByAcc.length})` },
+      { id: "all", label: `全部 (${KEY_BRANCHES.length})` },
+      { id: "fav", label: `♥ 自選 (${KEY_BRANCHES.filter(b => FAV_BRANCHES.has(b.name)).length})` },
+      { id: "highret", label: "🏆 波段/地緣" },
+      { id: "daytrade", label: "⚡ 隔日沖" },
+      { id: "foreign", label: "🌐 外資" }
     ];
 
     const fmtCoVal = v => isAmt ? fmtWanCompact(v, true) : `${v >= 0 ? "+" : ""}${Math.round(v).toLocaleString()}張`;
@@ -8301,22 +8389,52 @@
           ${KB_DAY_OPTIONS.map(d => `<button class="pill-sw-btn gold-active ${days === d ? "active" : ""}" data-kb-days="${d}">${d}日</button>`).join("")}
         </div>
       </div>
-      ${days > 1 && !hasMultiDayData ? `<div style="font-size:11.5px;color:var(--gold);background:var(--gold-dim);border:1px solid var(--border);border-radius:9px;padding:6px 10px;">💡 目前 <code>data.json</code> 僅含 1 日分點；覆蓋新版 <strong><code>update_data.py</code></strong> 並跑一次 GitHub Actions 即可解鎖 <strong>3 / 5 / 10 / 20 日</strong>多天期主力進出排行。</div>` : ""}
+      ${days > 1 && !hasMultiDayData ? `<div style="font-size:11.5px;color:var(--gold);background:var(--gold-dim);border:1px solid var(--border);border-radius:9px;padding:6px 10px;">💡 跑一次 GitHub Actions 即可更新 34 家純個股分點與近 20 日買超準確率資料。</div>` : ""}
     `;
 
+    // 頂部整理卡 1：近 20 日買超準確率 Top 5 分點榜（一眼看出最近誰買最準！）
+    const accTopHtml = (!onlyFav && rankedByAcc.length) ? `
+      <div class="info-card" style="padding:11px;">
+        <h3 style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;">
+          <span>🏆 近 20 日純個股買超準確率 Top 5 分點</span>
+          <span style="font-size:10.5px;color:var(--text-muted);font-weight:500;">已自動排除 ETF 造市雜訊</span>
+        </h3>
+        <div style="display:flex;flex-direction:column;gap:5px;margin-top:6px;">
+          ${rankedByAcc.slice(0, 5).map((x, idx) => {
+            const best = x.acc.bestPick;
+            return `
+              <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 8px;border-radius:8px;background:var(--bg-sub);font-size:12px;">
+                <div style="display:flex;align-items:center;gap:6px;min-width:0;">
+                  <span class="rk-badge ${idx < 3 ? `rk-${idx + 1}` : ""}" style="width:20px;height:20px;font-size:10px;">${idx + 1}</span>
+                  <strong style="color:var(--text-strong);white-space:nowrap;">${x.b.name}</strong>
+                  ${best ? `<span style="font-size:10.5px;color:var(--text-sub);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:pointer;" data-open-kb="${best[0]}" data-open-kb-name="${best[1]}">代表作 ${best[1]} <strong class="${best[2] >= 0 ? "c-up" : "c-down"}">${best[2] >= 0 ? "+" : ""}${best[2]}%</strong></span>` : ""}
+                </div>
+                <div style="font-family:ui-monospace,monospace;white-space:nowrap;flex-shrink:0;">
+                  <strong class="${x.acc.winRate >= 60 ? "c-up" : "c-down"}">${x.acc.winRate}%</strong>
+                  <span style="color:var(--text-muted);font-size:10.5px;">(${x.acc.wins}/${x.acc.samples})</span>
+                  <span class="${x.acc.avgRet >= 0 ? "c-up" : "c-down"}" style="margin-left:4px;font-weight:700;">${x.acc.avgRet >= 0 ? "+" : ""}${x.acc.avgRet}%</span>
+                </div>
+              </div>
+            `;
+          }).join("")}
+        </div>
+      </div>
+    ` : "";
+
+    // 頂部整理卡 2：純個股同步集火雷達（已徹底排除 00xxx ETF，整理成整齊雙欄/清單！）
     const coBuyHtml = (coBuy.length || coSell.length) ? `
       <div class="info-card" style="padding:11px;">
-        <h3>🎯 ${dayLabelTxt}關鍵分點集火雷達（${isAmt ? "金額排行" : "張數排行"} · ≥ 2 家同步進出）</h3>
+        <h3>🎯 ${dayLabelTxt}純個股集火雷達（${isAmt ? "金額" : "張數"} · 已排除 ETF）</h3>
         ${coBuy.length ? `
-          <div style="font-size:11px;color:var(--up-text);font-weight:700;margin-bottom:5px;">🔥 ${dayLabelTxt}同步買超：</div>
-          <div class="kb-cobuy-wrap" style="margin-bottom:${coSell.length ? "8px" : "0"};">
-            ${coBuy.slice(0, 10).map(x => `<button class="chip-pill" data-open-kb="${x.id}" data-open-kb-name="${x.name}" style="padding:4px 9px;font-size:11px;">${x.name} <span class="chip-cnt c-up">${x.branches.length}家 ${fmtCoVal(x.totalVal)}</span></button>`).join("")}
+          <div style="font-size:11px;color:var(--up-text);font-weight:700;margin-bottom:5px;">🔥 同步買超（高準確率分點優先）：</div>
+          <div class="kb-cobuy-wrap" style="margin-bottom:${coSell.length ? "9px" : "0"};">
+            ${coBuy.slice(0, 8).map(x => `<button class="chip-pill" data-open-kb="${x.id}" data-open-kb-name="${x.name}" style="padding:4px 9px;font-size:11px;">${x.name} <span class="chip-cnt c-up">${x.branches.length}家${x.hiCnt > 0 ? `·🎯${x.hiCnt}` : ""} ${fmtCoVal(x.totalVal)}</span></button>`).join("")}
           </div>
         ` : ""}
         ${coSell.length ? `
-          <div style="font-size:11px;color:var(--down-text);font-weight:700;margin-bottom:5px;">⚠️ ${dayLabelTxt}同步賣超（防隔日沖／倒貨）：</div>
+          <div style="font-size:11px;color:var(--down-text);font-weight:700;margin-bottom:5px;">⚠️ 同步賣超（防倒貨）：</div>
           <div class="kb-cobuy-wrap">
-            ${coSell.slice(0, 8).map(x => `<button class="chip-pill" data-open-kb="${x.id}" data-open-kb-name="${x.name}" style="padding:4px 9px;font-size:11px;">${x.name} <span class="chip-cnt c-down">${x.branches.length}家 ${fmtCoVal(x.totalVal)}</span></button>`).join("")}
+            ${coSell.slice(0, 6).map(x => `<button class="chip-pill" data-open-kb="${x.id}" data-open-kb-name="${x.name}" style="padding:4px 9px;font-size:11px;">${x.name} <span class="chip-cnt c-down">${x.branches.length}家 ${fmtCoVal(x.totalVal)}</span></button>`).join("")}
           </div>
         ` : ""}
       </div>
@@ -8330,6 +8448,7 @@
             ${kbChips.map(c => `<button class="chip-pill ${cfg.kbFilter === c.id ? "active" : ""}" data-kb-flt="${c.id}">${c.label}</button>`).join("")}
           </div>
         ` : ""}
+        ${accTopHtml}
         ${coBuyHtml}
         ${list.length ? `<div class="kb-grid">${list.map(renderKeyBranchCardHtml).join("")}</div>` : `<div class="empty-state">${onlyFav ? "尚未收藏分點，請至底部「籌碼」分頁點右上角 ♡ 收藏" : "目前篩選無符合的關鍵分點"}</div>`}
       </div>

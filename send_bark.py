@@ -88,6 +88,7 @@ def send_bark_notification(
     group: str = "台股看板",
     sound: str = "minuet",
     dry_run: bool = False,
+    notif_id: str = "",
 ) -> dict:
     endpoint, device_key = resolve_bark_endpoint(bark_url)
     payload = {
@@ -98,6 +99,8 @@ def send_bark_notification(
         "sound": sound,
         "isArchive": "1",
     }
+    if notif_id:
+        payload["id"] = notif_id
     if dashboard_url:
         payload["url"] = dashboard_url
 
@@ -140,7 +143,7 @@ def main():
     digest = (data.get("meta") or {}).get("dailyDigest") or build_fallback_digest(data)
 
     if args.mode == "morning":
-        title = digest.get("barkTitleMorning") or "還有 30 分鐘開盤｜台股盤前重點"
+        title = digest.get("barkTitleMorning") or "☀️ 08:00 台股盤前簡報"
         body = digest.get("barkBodyMorning") or ""
     else:
         title = digest.get("barkTitleEvening") or "📊 台股盤後重點整理"
@@ -153,12 +156,14 @@ def main():
         print("⚠️ 尚未在 GitHub Secrets 設定 BARK_URL，略過推播。")
         sys.exit(0)
 
+    today_tw = datetime.now(TW_TZ).strftime("%Y%m%d")
     res = send_bark_notification(
         bark_url=bark_url or "https://api.day.app/DRY_RUN_KEY/",
         title=title,
         body=body,
         dashboard_url=dashboard_url,
         dry_run=args.dry_run,
+        notif_id=f"tw_{args.mode}_{today_tw}",
     )
     print(f"✅ Bark 推播完成 ({args.mode}): {res}")
 

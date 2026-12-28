@@ -373,14 +373,59 @@ function resolveBarkEndpoint(env, overrideRaw = "") {
   return `https://api.day.app/${raw}`;
 }
 
-async function pushBarkNotification(barkBase, title, body, targetUrl, groupName = "TWStockAlert") {
+async function pushBarkNotification(barkBase, title, body, targetUrl, groupName = "TWStockAlert", notifId = "") {
   try {
-    const pushUrl = `${barkBase}/${encodeURIComponent(title)}/${encodeURIComponent(body)}?group=${encodeURIComponent(groupName)}&sound=minuet&level=timeSensitive&url=${encodeURIComponent(targetUrl)}`;
+    const idParam = notifId ? `&id=${encodeURIComponent(notifId)}` : "";
+    const pushUrl = `${barkBase}/${encodeURIComponent(title)}/${encodeURIComponent(body)}?group=${encodeURIComponent(groupName)}&sound=minuet&level=timeSensitive&isArchive=1${idParam}&url=${encodeURIComponent(targetUrl)}`;
     const resp = await fetch(pushUrl, { method: "GET" });
     return resp.ok;
   } catch (_) {
     return false;
   }
+}
+
+// 跨機房防重複讀取/寫入層：優先使用全球一致 Cloudflare KV (ALERT_KV)，再搭配記憶體快取與 Edge Cache API
+const __MEM_ALERT_STORE = globalThis.__TW_ALERT_MEM || (globalThis.__TW_ALERT_MEM = new Map());
+
+async function getAlertStateValue(env, cache, key) {
+  const now = Date.now();
+  const mem = __MEM_ALERT_STORE.get(key);
+  if (mem && mem.exp > now) return mem.val;
+
+  if (env && env.ALERT_KV && typeof env.ALERT_KV.get === "function") {
+    try {
+      const kvVal = await env.ALERT_KV.get(key);
+      if (kvVal !== null && kvVal !== undefined) {
+        __MEM_ALERT_STORE.set(key, { val: kvVal, exp: now + 3600_000 });
+        return kvVal;
+      }
+    } catch (_) {}
+  }
+
+  try {
+    const hit = await cache.match(new Request(`https://cooldown.local/v82/${encodeURIComponent(key)}`, { method: "GET" }));
+    if (hit) {
+      const txt = await hit.text();
+      __MEM_ALERT_STORE.set(key, { val: txt, exp: now + 1800_000 });
+      return txt;
+    }
+  } catch (_) {}
+  return null;
+}
+
+async function setAlertStateValue(env, cache, key, val, ttlSec = 57600) {
+  const sVal = String(val);
+  __MEM_ALERT_STORE.set(key, { val: sVal, exp: Date.now() + ttlSec * 1000 });
+  const tasks = [
+    cache.put(
+      new Request(`https://cooldown.local/v82/${encodeURIComponent(key)}`, { method: "GET" }),
+      new Response(sVal, { headers: { "Cache-Control": `public, max-age=${ttlSec}` } })
+    ).catch(() => {}),
+  ];
+  if (env && env.ALERT_KV && typeof env.ALERT_KV.put === "function") {
+    tasks.push(env.ALERT_KV.put(key, sVal, { expirationTtl: Math.max(60, ttlSec) }).catch(() => {}));
+  }
+  await Promise.all(tasks);
 }
 
 function getTwClockInfo() {
@@ -454,11 +499,12 @@ async function runScheduledTasks(env) {
   const appUrl = env.APP_URL || "https://knight11112222-ship-it.github.io/tw-bollinger-live/";
   const dataJsonUrl = env.DATA_JSON_URL || (appUrl.replace(/\/+$/, "") + "/data.json");
   const cache = caches.default;
+  const dateCompact = clk.dateStr.replace(/-/g, "");
 
-  // 任務 A：平日台灣時間 08:30–08:36 準時發送盤前早報（同日僅發送一次）
-  if (clk.totalMin >= 510 && clk.totalMin <= 516) {
-    const morningKey = new Request(`https://cooldown.local/morning_digest/${clk.dateStr}`, { method: "GET" });
-    const alreadySentMorning = await cache.match(morningKey);
+  // 任務 A：平日台灣時間 08:00–08:06 準時發送盤前簡報（同日僅發送一次，並帶固定 Bark id 防重複）
+  if (clk.totalMin >= 480 && clk.totalMin <= 486) {
+    const morningKey = `morning_digest_${dateCompact}`;
+    const alreadySentMorning = await getAlertStateValue(env, cache, morningKey);
     if (!alreadySentMorning) {
       const resp = await fetch(dataJsonUrl + "?t=" + Date.now());
       if (resp.ok) {
@@ -470,10 +516,17 @@ async function runScheduledTasks(env) {
         );
         const digest = payload?.meta?.dailyDigest;
         if (digest && digest.barkBodyMorning) {
-          const title = digest.barkTitleMorning || "還有 30 分鐘開盤｜台股盤前重點早報";
-          const sent = await pushBarkNotification(barkBase, title, digest.barkBodyMorning, appUrl, "TWStockDigest");
+          const title = digest.barkTitleMorning || "☀️ 08:00 台股盤前簡報";
+          const sent = await pushBarkNotification(
+            barkBase,
+            title,
+            digest.barkBodyMorning,
+            appUrl,
+            "TWStockDigest",
+            `tw_morning_${dateCompact}`
+          );
           if (sent) {
-            await cache.put(morningKey, new Response("1", { headers: { "Cache-Control": "public, max-age=43200" } }));
+            await setAlertStateValue(env, cache, morningKey, "1", 43200);
           }
         }
       }
@@ -514,6 +567,10 @@ async function runScheduledTasks(env) {
   const proj = getIntradayVolMultiplier(clk.totalMin);
   const mult = proj.isIntraday ? proj.mult : 1.0;
 
+  // 將台股盤中切為 2 個自然時段：早盤 (09:00-11:15 = slot 1)、午盤 (11:15-13:35 = slot 2)
+  // 每個時段同一檔最多通知 1 次，並附固定 Bark id 確保跨機房也不重複洗版！
+  const sessionSlot = clk.totalMin < 675 ? 1 : 2;
+
   let sentCount = 0;
   const triggeredList = [];
 
@@ -550,7 +607,7 @@ async function runScheduledTasks(env) {
       }
     }
 
-    // 2) 檢查股期異常爆量
+    // 2) 檢查股期異常爆量（需期交所即時 MIS 暢通，避免拿前日 OpenAPI 日報誤報）
     let fSurge = false;
     let estFutVol = 0;
     let fRatio = 0;
@@ -569,49 +626,45 @@ async function runScheduledTasks(env) {
 
     const kind = wSurge && fSurge ? "dual" : fSurge ? "futures" : "warrant";
 
-    // v8.1 雙重去重：同一檔個股一天最多推播 2 次（不區分 warrant / futures / dual），且兩次間隔 >= cooldownSec（預設 30 分鐘）
-    const dailyReq = new Request(`https://cooldown.local/${clk.dateStr}/daily_cnt_stock_${s.id}`, { method: "GET" });
-    let dailyCnt = 0;
-    const dailyHit = await cache.match(dailyReq);
-    if (dailyHit) {
-      dailyCnt = parseInt(await dailyHit.text(), 10) || 0;
-    }
-    if (dailyCnt >= dailyMaxAlerts) continue;
+    // 四層防洗版檢查：1) 該時段已發過 -> 跳過 2) 全天達上限 -> 跳過 3) 30分冷卻中 -> 跳過 4) Bark id 同槽覆寫
+    const slotKey = `slot_${dateCompact}_${s.id}_s${sessionSlot}`;
+    const dailyKey = `daily_cnt_${dateCompact}_${s.id}`;
+    const coolKey = `cool_${dateCompact}_${s.id}`;
 
-    const coolReq = new Request(`https://cooldown.local/${clk.dateStr}/stock_${s.id}`, { method: "GET" });
-    const alreadySent = await cache.match(coolReq);
-    if (alreadySent) continue;
+    const [slotHit, dailyRaw, coolHit] = await Promise.all([
+      getAlertStateValue(env, cache, slotKey),
+      getAlertStateValue(env, cache, dailyKey),
+      getAlertStateValue(env, cache, coolKey),
+    ]);
+    const dailyCnt = parseInt(String(dailyRaw || "0"), 10) || 0;
+    if (slotHit || dailyCnt >= dailyMaxAlerts || coolHit) continue;
 
-    const nextCnt = dailyCnt + 1;
-    const cntTag = `(${nextCnt}/${dailyMaxAlerts})`;
+    const nextCnt = Math.min(dailyMaxAlerts, Math.max(sessionSlot, dailyCnt + 1));
+    const slotLabel = sessionSlot === 1 ? "早盤 1/2" : "午盤 2/2";
+    const notifId = `tw_${dateCompact}_${s.id}_s${sessionSlot}`;
 
     let title = "";
     let body = "";
     if (kind === "dual") {
-      title = `🔥 股期×權證雙爆量 ${cntTag}｜${s.name}(${s.id})`;
+      title = `🔥 股期×權證雙爆量 (${slotLabel})｜${s.name}(${s.id})`;
       body = `現股 ${q.p} (${chgPct >= 0 ? "+" : ""}${chgPct}%)｜${ft.code} 預估${estFutVol}口(${fRatio}x) ＋ 權證預估${Math.round(estTotalWan)}萬(${wRatio}x)`;
     } else if (kind === "futures") {
       const bStr = basis >= 0 ? `正價差+${basis}` : `逆價差${basis}`;
-      title = `📈 股期異常爆量 ${cntTag}｜${s.name}(${s.id})`;
+      title = `📈 股期異常爆量 (${slotLabel})｜${s.name}(${s.id})`;
       body = `現股 ${q.p} (${chgPct >= 0 ? "+" : ""}${chgPct}%)｜${ft.code} 預估${estFutVol}口 (${fRatio}x均量 · ${bStr})`;
     } else {
-      title = `⚡ 權證異常爆量 ${cntTag}｜${s.name}(${s.id})`;
+      title = `⚡ 權證異常爆量 (${slotLabel})｜${s.name}(${s.id})`;
       body = `現股 ${q.p} (${chgPct >= 0 ? "+" : ""}${chgPct}%)｜權證預估${Math.round(estTotalWan)}萬 (${wRatio}x均量 · 認購${w.callRatio || 0}%)`;
     }
 
-    const ok = await pushBarkNotification(barkBase, title, body, appUrl, "TWStockAlert");
+    const ok = await pushBarkNotification(barkBase, title, body, appUrl, "TWStockAlert", notifId);
     if (ok) {
       sentCount++;
-      triggeredList.push(`${s.id} ${s.name}(${kind} ${cntTag})`);
+      triggeredList.push(`${s.id} ${s.name}(${kind} ${slotLabel})`);
       await Promise.all([
-        cache.put(
-          coolReq,
-          new Response("1", { headers: { "Cache-Control": `public, max-age=${cooldownSec}` } })
-        ),
-        cache.put(
-          dailyReq,
-          new Response(String(nextCnt), { headers: { "Cache-Control": "public, max-age=57600" } })
-        ),
+        setAlertStateValue(env, cache, slotKey, "1", 57600),
+        setAlertStateValue(env, cache, dailyKey, String(nextCnt), 57600),
+        setAlertStateValue(env, cache, coolKey, "1", cooldownSec),
       ]);
     }
   }
@@ -623,11 +676,13 @@ async function runScheduledTasks(env) {
       JSON.stringify({
         ok: true,
         hasRun: true,
+        hasAlertKv: !!(env && env.ALERT_KV),
         date: clk.dateStr,
         time: latestTime || clk.timeStr,
         source,
         scannedStocks: scanStocks.length,
         futuresCount: Object.keys(futures || {}).length,
+        futuresSource: futuresSource || "",
         futuresError: (futuresDiag && !futuresDiag.ok) ? futuresDiag.error : "",
         txfPrice: txf ? txf.p : null,
         cooldownSec,

@@ -2,8 +2,8 @@ name: Send Daily Bark Stock Digest
 
 on:
   schedule:
-    # 台灣時間 (UTC+8) 平日 08:30 盤前推播（開盤前 30 分鐘）
-    - cron: '30 0 * * 1-5'
+    # 台灣時間 (UTC+8) 平日 07:40 觸發（避開 GitHub Actions 整點/半點尖峰排隊，確保 07:45~08:00 準時送達！）
+    - cron: '40 23 * * 0-4'
     # 台灣時間 (UTC+8) 平日 16:45 盤後法人＋關鍵分點總整理推播
     - cron: '45 8 * * 1-5'
   workflow_dispatch:
