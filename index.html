@@ -2021,6 +2021,7 @@
     display: flex;
     align-items: center;
     gap: 5px;
+    min-width: 0;
   }
   .st-row-name {
     font-size: 15px;
@@ -2029,20 +2030,36 @@
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
+    flex: 0 1 auto;
+    min-width: 3.4em;
   }
   .st-row-sub {
     display: flex;
     align-items: center;
-    gap: 7px;
+    gap: 6px;
     margin-top: 2px;
     font-size: 11.5px;
     color: var(--text-muted);
     font-family: ui-monospace, monospace;
+    white-space: nowrap;
+    min-width: 0;
+  }
+  .st-row-theme {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
   .st-row-spark {
-    width: 72px;
+    width: 68px;
     height: 20px;
     flex-shrink: 0;
+  }
+  @media (max-width: 480px) {
+    .st-row-item { gap: 7px; padding: 10px 10px; }
+    .st-row-left { gap: 6px; }
+    .st-row-spark { width: 44px; }
+    .rk-badge { width: 20px; height: 20px; font-size: 10.5px; }
   }
   .st-row-right {
     text-align: right;
@@ -3200,7 +3217,7 @@
 <div class="swipe-edge-pill right" id="swipeEdgePill"></div>
 
 
-<script src="./risk-coach.js"></script>
+<script src="./risk-coach.js?v=81"></script>
 <script>
 
 (function() {
@@ -6482,9 +6499,12 @@
       const pxStr = st.price.toFixed(st.price >= 1000 ? 0 : (st.price >= 100 ? 1 : 2));
       const limState = getLimitState(st);
       const rcV = window.RiskCoach ? window.RiskCoach.evaluateStockVerdict(st, dgSnap) : null;
-      const rcPill = rcV
-        ? `<span class="rc-badge rc-b-${rcV.level}" style="font-size:9.5px;padding:1px 5px;">${rcV.shortTag}</span>${rcV.held ? `<span class="pill-tag t-gold" style="font-size:9px;padding:1px 4px;">💼</span>` : ""}`
+      const heldPill = rcV && rcV.held
+        ? `<span class="pill-tag t-gold" style="font-size:9px;padding:1px 4px;flex-shrink:0;">💼</span>`
         : "";
+      const row2StatusPill = rcV
+        ? `<span class="rc-badge rc-b-${rcV.level}" style="font-size:9.5px;padding:1px 6px;">${rcV.shortTag}</span>`
+        : (st.tradePlan ? `<span class="st-plan-pill ${st.tradePlan.status}">${st.tradePlan.status === "in_zone" ? "入區" : (st.tradePlan.status === "wait_pull" ? "等回" : (st.tradePlan.status === "below_zone" ? "偏低" : (st.tradePlan.status === "broken" ? "破防" : "觀望")))}</span>` : "");
 
       const metaRight = options.metaMode === "bias"
         ? `日乖離 ${st.dBias != null ? (st.dBias >= 0 ? "+" : "") + st.dBias.toFixed(1) + "%" : "-"}`
@@ -6500,14 +6520,14 @@
             <div class="st-row-info">
               <div class="st-row-name-line">
                 <span class="st-row-name">${st.name}</span>
-                <span class="score-pill sc-${st.grade}" style="font-size:9.5px;padding:1px 5px;">${st.grade}${st.score}</span>
-                ${rcPill}
-                ${st.hasFutures ? `<span class="fut-pill-mini ${st.futuresHot ? "hot" : ""}" title="個股期貨 ${st.futures.code}">${st.futuresHot ? "期爆" : "期"}</span>` : ""}
+                <span class="score-pill sc-${st.grade}" style="font-size:9.5px;padding:1px 5px;flex-shrink:0;">${st.grade}${st.score}</span>
+                ${st.hasFutures ? `<span class="fut-pill-mini ${st.futuresHot ? "hot" : ""}" style="flex-shrink:0;" title="個股期貨 ${st.futures.code}">${st.futuresHot ? "期爆" : "期"}</span>` : ""}
+                ${heldPill}
               </div>
               <div class="st-row-sub">
-                <span>${st.id}</span>
-                <span>${quadMeta(st.sectorQuad).dot}${st.theme.split("/")[0]}</span>
-                ${st.tradePlan ? `<span class="st-plan-pill ${st.tradePlan.status}">${st.tradePlan.status === "in_zone" ? "入區" : (st.tradePlan.status === "wait_pull" ? "等回" : (st.tradePlan.status === "below_zone" ? "偏低" : (st.tradePlan.status === "broken" ? "破防" : "觀望")))}</span>` : ""}
+                <span style="flex-shrink:0;">${st.id}</span>
+                <span class="st-row-theme">${quadMeta(st.sectorQuad).dot}${st.theme.split("/")[0]}</span>
+                ${row2StatusPill}
               </div>
               ${st.tradePlan && options.showPlan !== false ? (
                 st.tradePlan.mode === "avoid"

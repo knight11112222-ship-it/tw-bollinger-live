@@ -508,7 +508,7 @@
     if (hist && hist.inCooldown) {
       level = "red";
       badge = "🔴 冷卻禁買";
-      shortTag = "冷卻中";
+      shortTag = "冷卻";
       headline = `剛賣出這檔還沒滿 ${state.rules.cooldownHours} 小時（${hist.cooldownReason}），嚴禁手癢追回！`;
     } else if (avoid || broken) {
       level = "red";
@@ -520,7 +520,7 @@
     } else if (aboveT1 || highBias || (waitPull && nowRr1 < 0.8)) {
       level = "yellow";
       badge = "🟡 好股太貴・等回測";
-      shortTag = "太貴等回";
+      shortTag = "等回";
       const pullTxt = p ? `${p.entryLow}～${p.entryHigh}` : "月線附近";
       if (aboveT1) {
         headline = `別被 ${st.grade}${st.score} 分騙去追！現價 ${st.price} 已衝過第一目標 ${p.t1}，現在買幾乎沒肉吃，乖乖等回測 ${pullTxt}。`;
@@ -1298,7 +1298,7 @@
       .rc-lvl-green { border-left: 4px solid var(--down) !important; background: linear-gradient(135deg, rgba(16,185,129,0.09), var(--bg-card) 55%); }
       .rc-lvl-orange { border-left: 4px solid var(--orange) !important; background: linear-gradient(135deg, rgba(251,146,60,0.09), var(--bg-card) 55%); }
       .rc-ac-top, .rc-v-head, .rc-card-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
-      .rc-badge { font-size: 11.5px; font-weight: 800; padding: 3px 9px; border-radius: 999px; display: inline-flex; align-items: center; gap: 4px; }
+      .rc-badge { font-size: 11.5px; font-weight: 800; padding: 3px 9px; border-radius: 999px; display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; flex-shrink: 0; }
       .rc-b-red { background: rgba(239,68,68,0.2); color: #fca5a5; border: 1px solid rgba(239,68,68,0.45); }
       .rc-b-yellow { background: rgba(245,184,46,0.2); color: var(--gold); border: 1px solid rgba(245,184,46,0.45); }
       .rc-b-green { background: rgba(16,185,129,0.2); color: #6ee7b7; border: 1px solid rgba(16,185,129,0.45); }
