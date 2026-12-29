@@ -8286,9 +8286,9 @@
         </div>
 
         ${acc && acc.samples > 0 ? `
-          <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;padding:4px 7px;margin-bottom:6px;border-radius:7px;background:var(--bg-sub);font-size:10.5px;font-family:ui-monospace,monospace;">
-            <span>🎯20日勝率 <strong class="${acc.winRate >= 60 ? "c-up" : "c-down"}">${acc.winRate}%</strong> (${acc.wins}/${acc.samples})</span>
-            <span>均報 <strong class="${acc.avgRet >= 0 ? "c-up" : "c-down"}">${acc.avgRet >= 0 ? "+" : ""}${acc.avgRet}%</strong></span>
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;padding:5px 8px;margin-bottom:6px;border-radius:7px;background:var(--bg-sub);font-size:10.5px;font-family:ui-monospace,monospace;">
+            <span>🎯 近20日勝率 <strong style="${acc.winRate >= 65 ? "color:var(--up-text);" : (acc.winRate >= 50 ? "color:var(--gold);" : "color:var(--down-text);")}">${acc.winRate}%</strong> <span style="color:var(--text-muted);">(${acc.wins}/${acc.samples}檔漲)</span></span>
+            <span>均漲 <strong class="${acc.avgRet >= 0 ? "c-up" : "c-down"}">${acc.avgRet >= 0 ? "+" : ""}${acc.avgRet}%</strong></span>
           </div>
         ` : ""}
 
@@ -8407,27 +8407,38 @@
       ${days > 1 && !hasMultiDayData ? `<div style="font-size:11.5px;color:var(--gold);background:var(--gold-dim);border:1px solid var(--border);border-radius:9px;padding:6px 10px;">💡 跑一次 GitHub Actions 即可更新 34 家純個股分點與近 20 日買超準確率資料。</div>` : ""}
     `;
 
-    // 頂部整理卡 1：近 20 日買超準確率 Top 5 分點榜（一眼看出最近誰買最準！）
+    // 頂部整理卡 1：近 20 日買超準確率 Top 5 分點榜（雙 KPI 卡片＋雙行排版，一眼秒懂勝率與平均漲幅）
     const accTopHtml = (!onlyFav && rankedByAcc.length) ? `
       <div class="info-card" style="padding:11px;">
-        <h3 style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;">
+        <h3 style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:2px;">
           <span>🏆 近 20 日純個股買超準確率 Top 5 分點</span>
           <span style="font-size:10.5px;color:var(--text-muted);font-weight:500;">已自動排除 ETF 造市雜訊</span>
         </h3>
-        <div style="display:flex;flex-direction:column;gap:5px;margin-top:6px;">
+        <div style="font-size:11px;color:var(--text-muted);margin-bottom:8px;">追蹤分點買超個股的近 20 日表現｜點「代表作」可直接看線圖</div>
+        <div style="display:flex;flex-direction:column;gap:6px;">
           ${rankedByAcc.slice(0, 5).map((x, idx) => {
             const best = x.acc.bestPick;
+            const wrStyle = x.acc.winRate >= 65
+              ? "color:var(--up-text);"
+              : (x.acc.winRate >= 50 ? "color:var(--gold);" : "color:var(--down-text);");
             return `
-              <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 8px;border-radius:8px;background:var(--bg-sub);font-size:12px;">
-                <div style="display:flex;align-items:center;gap:6px;min-width:0;">
-                  <span class="rk-badge ${idx < 3 ? `rk-${idx + 1}` : ""}" style="width:20px;height:20px;font-size:10px;">${idx + 1}</span>
-                  <strong style="color:var(--text-strong);white-space:nowrap;">${x.b.name}</strong>
-                  ${best ? `<span style="font-size:10.5px;color:var(--text-sub);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:pointer;" data-open-kb="${best[0]}" data-open-kb-name="${best[1]}">代表作 ${best[1]} <strong class="${best[2] >= 0 ? "c-up" : "c-down"}">${best[2] >= 0 ? "+" : ""}${best[2]}%</strong></span>` : ""}
+              <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:7px 9px;border-radius:10px;background:var(--bg-sub);border:1px solid var(--border);">
+                <div style="display:flex;align-items:center;gap:8px;min-width:0;flex:1;">
+                  <span class="rk-badge ${idx < 3 ? `rk-${idx + 1}` : ""}" style="width:22px;height:22px;font-size:11px;flex-shrink:0;">${idx + 1}</span>
+                  <div style="min-width:0;flex:1;">
+                    <div style="font-size:13.5px;font-weight:800;color:var(--text-strong);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${x.b.name}</div>
+                    ${best ? `<div style="font-size:11px;color:var(--text-sub);margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:pointer;" data-open-kb="${best[0]}" data-open-kb-name="${best[1]}">代表作 <span style="color:var(--text-strong);font-weight:600;">${best[1]}</span> <strong class="${best[2] >= 0 ? "c-up" : "c-down"}">${best[2] >= 0 ? "+" : ""}${best[2]}%</strong> <span style="opacity:.6;">›</span></div>` : ""}
+                  </div>
                 </div>
-                <div style="font-family:ui-monospace,monospace;white-space:nowrap;flex-shrink:0;">
-                  <strong class="${x.acc.winRate >= 60 ? "c-up" : "c-down"}">${x.acc.winRate}%</strong>
-                  <span style="color:var(--text-muted);font-size:10.5px;">(${x.acc.wins}/${x.acc.samples})</span>
-                  <span class="${x.acc.avgRet >= 0 ? "c-up" : "c-down"}" style="margin-left:4px;font-weight:700;">${x.acc.avgRet >= 0 ? "+" : ""}${x.acc.avgRet}%</span>
+                <div style="display:flex;align-items:stretch;gap:6px;flex-shrink:0;">
+                  <div style="min-width:74px;padding:4px 7px;border-radius:8px;background:var(--bg-card);border:1px solid var(--border);text-align:center;">
+                    <div style="font-size:9.5px;color:var(--text-muted);line-height:1.2;white-space:nowrap;">勝率 · ${x.acc.wins}/${x.acc.samples}漲</div>
+                    <div style="font-size:13px;font-weight:800;font-family:ui-monospace,monospace;line-height:1.35;margin-top:1px;${wrStyle}">${x.acc.winRate}%</div>
+                  </div>
+                  <div style="min-width:64px;padding:4px 7px;border-radius:8px;background:var(--bg-card);border:1px solid var(--border);text-align:center;">
+                    <div style="font-size:9.5px;color:var(--text-muted);line-height:1.2;white-space:nowrap;">${x.acc.avgRet >= 0 ? "20日均漲" : "20日均跌"}</div>
+                    <div class="${x.acc.avgRet >= 0 ? "c-up" : "c-down"}" style="font-size:13px;font-weight:800;font-family:ui-monospace,monospace;line-height:1.35;margin-top:1px;">${x.acc.avgRet >= 0 ? "+" : ""}${x.acc.avgRet}%</div>
+                  </div>
                 </div>
               </div>
             `;
