@@ -6745,11 +6745,15 @@
     kwTags.push({ label: "外資", cls: fYi >= 0 ? "up" : "dn", action: 'data-go-chip="both_buy"' });
 
     // 3. Paragraph 1: 【大盤與期現貨結構】
+    const mktDt = String((RAW_META && RAW_META.marketDate) || "").slice(0, 10);
+    const taiexDt = String(macro.taiexDate || mktDt).slice(0, 10);
+    const txfDt = String(macro.txfDate || "").slice(0, 10);
+    const dtBadge = (!isLive && taiexDt) ? `${taiexDt.slice(5).replace("-", "/")} ` : "";
     let pIndex = `<span class="ai-sec-lbl">【大盤與期現貨結構】</span>`;
     if (th.taiex) {
       const tDiff = Number(th.taiexChg) || 0;
       const tDirWord = tDiff >= 0 ? "漲" : "跌";
-      pIndex += `加權指數${isLive ? "盤中報" : "收"}${Math.round(th.taiex).toLocaleString()}點${hlDir(`${tDirWord}${Math.abs(tDiff).toFixed(2)}點（${fmtS(tChgPct)}%）`, tDiff)}`;
+      pIndex += `${dtBadge}加權指數${isLive ? "盤中報" : "收"}${Math.round(th.taiex).toLocaleString()}點${hlDir(`${tDirWord}${Math.abs(tDiff).toFixed(2)}點（${fmtS(tChgPct)}%）`, tDiff)}`;
     }
     if (macro.tpex) {
       const oDiff = Number(macro.tpexChg) || 0;
@@ -6760,17 +6764,17 @@
       const fPx = Number(macro.txf);
       const fDiff = Number(macro.txfChg) || 0;
       const fPct = Number(macro.txfChgPct) || 0;
-      const mktDt = String((RAW_META && RAW_META.marketDate) || "").slice(0, 10);
-      const txfDt = String(macro.txfDate || "").slice(0, 10);
       const txfIsLive = !!macro.txfIsLive;
       const basis = +(fPx - Number(th.taiex)).toFixed(2);
       const dateMismatch = !txfIsLive && (
+        (txfDt && taiexDt && txfDt !== taiexDt) ||
         (txfDt && mktDt && txfDt !== mktDt) ||
         (!txfDt && Math.abs(basis) > 350 && ((fDiff * (Number(th.taiexChg) || 0)) < 0))
       );
       if (dateMismatch) {
         const dtTag = txfDt ? txfDt.slice(5).replace("-", "/") : "前日";
-        pIndex += `。台指期目前為${dtTag}收盤${Math.round(fPx).toLocaleString()}點（期交所日報尚未同步至${mktDt ? mktDt.slice(5).replace("-", "/") : "今日"}，暫不計算跨日期現貨價差）`;
+        const refTag = (taiexDt || mktDt) ? (taiexDt || mktDt).slice(5).replace("-", "/") : "今日";
+        pIndex += `。台指期目前為${dtTag}收盤${Math.round(fPx).toLocaleString()}點（尚未與${refTag}現貨日期對齊，暫不計算跨日期現貨價差）`;
       } else {
         const basisDesc = basis >= 0
           ? "呈現正價差結構，顯示期貨相對現貨偏多"

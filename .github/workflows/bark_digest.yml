@@ -3,8 +3,8 @@ name: Send Daily Bark Stock Digest
 on:
   schedule:
     # 盤前 08:00 早報已統一交由 Cloudflare Worker Cron 準時推播（避免與 GitHub Actions 雙邊重複推播或排隊延遲）
-    # 台灣時間 (UTC+8) 平日 16:45 盤後法人＋關鍵分點總整理推播
-    - cron: '45 8 * * 1-5'
+    # 台灣時間 (UTC+8) 平日 17:05 盤後法人＋關鍵分點總整理推播（確保 16:05/16:40 update.yml 已完成當日資料同步）
+    - cron: '5 9 * * 1-5'
   workflow_dispatch:
     inputs:
       mode:

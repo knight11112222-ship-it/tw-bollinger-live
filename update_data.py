@@ -1675,14 +1675,183 @@ def update_rolling_futures(prev_rec: dict | None, latest_f: dict | None, market_
 def _yf_close_series(symbol: str, period: str = "6mo") -> pd.Series:
     try:
         hist = yf.Ticker(symbol).history(period=period, interval="1d", auto_adjust=False)
-        if hist is None or hist.empty:
-            return pd.Series(dtype=float)
-        if isinstance(hist.columns, pd.MultiIndex):
-            hist.columns = hist.columns.get_level_values(0)
-        s = pd.to_numeric(hist["Close"], errors="coerce").dropna()
-        return s[s > 0]
+        if hist is not None and not hist.empty:
+            if isinstance(hist.columns, pd.MultiIndex):
+                hist.columns = hist.columns.get_level_values(0)
+            s = pd.to_numeric(hist["Close"], errors="coerce").dropna()
+            s = s[s > 0]
+            if len(s) > 0:
+                return s
     except Exception:
-        return pd.Series(dtype=float)
+        pass
+
+    # 備援：直連 Yahoo v8 Chart JSON（避開 yfinance 在 GitHub Actions IP 被限流導致靜默回傳空值）
+    try:
+        from urllib.parse import quote
+        url = f"https://query1.finance.yahoo.com/v8/finance/chart/{quote(symbol)}?range={period}&interval=1d"
+        resp = requests.get(
+            url,
+            headers={"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)"},
+            timeout=15,
+        )
+        resp.raise_for_status()
+        res = ((resp.json().get("chart") or {}).get("result") or [None])[0]
+        if res:
+            ts_list = res.get("timestamp") or []
+            closes = (((res.get("indicators") or {}).get("quote") or [{}])[0].get("close")) or []
+            idx_dates, vals = [], []
+            for ts, c in zip(ts_list, closes):
+                if c is None:
+                    continue
+                cf = float(c)
+                if cf > 0:
+                    dt_str = datetime.fromtimestamp(int(ts), tz=TW_TZ).strftime("%Y-%m-%d")
+                    idx_dates.append(dt_str)
+                    vals.append(cf)
+            if vals:
+                return pd.Series(vals, index=idx_dates, dtype=float)
+    except Exception:
+        pass
+    return pd.Series(dtype=float)
+
+
+def fetch_twse_taiex_history(months: int = 4) -> list[tuple[str, float, float]]:
+    """
+    直接從證交所官方 RWD FMTQIK 抓取最近數個月的每日「發行量加權股價指數」收盤與漲跌點數（0 Yahoo 依賴）。
+    回傳依日期遞增排序的 [(YYYY-MM-DD, close, chg), ...]。
+    """
+    headers = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)"}
+    now_tw = datetime.now(TW_TZ)
+    y, m = now_tw.year, now_tw.month
+    by_date: dict[str, tuple[float, float]] = {}
+
+    for _ in range(max(1, months)):
+        date_param = f"{y:04d}{m:02d}01"
+        try:
+            resp = requests.get(
+                "https://www.twse.com.tw/rwd/zh/afterTrading/FMTQIK",
+                params={"response": "json", "date": date_param},
+                headers=headers,
+                timeout=15,
+            )
+            resp.raise_for_status()
+            payload = resp.json()
+            if isinstance(payload, dict) and payload.get("stat") == "OK":
+                for row in (payload.get("data") or []):
+                    if not isinstance(row, list) or len(row) < 6:
+                        continue
+                    dt = parse_roc_date(row[0])
+                    close_v = parse_number(row[4])
+                    chg_v = parse_number(row[5])
+                    if dt and not np.isnan(close_v) and close_v > 0:
+                        by_date[dt] = (float(close_v), 0.0 if np.isnan(chg_v) else float(chg_v))
+        except Exception as e:
+            print(f"⚠️ TWSE FMTQIK ({date_param}) 讀取失敗: {e}")
+        m -= 1
+        if m == 0:
+            m = 12
+            y -= 1
+
+    return [(dt, vals[0], vals[1]) for dt, vals in sorted(by_date.items())]
+
+
+def fetch_tpex_index_latest() -> dict:
+    """
+    直接從櫃買中心官方 OpenAPI tpex_index 抓取最新櫃買指數收盤與漲跌（取代已失效的 Yahoo ^TWOII）。
+    """
+    headers = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)"}
+    try:
+        resp = requests.get(
+            "https://www.tpex.org.tw/openapi/v1/tpex_index",
+            headers=headers,
+            timeout=15,
+        )
+        resp.raise_for_status()
+        rows = resp.json()
+        if isinstance(rows, list) and rows:
+            for r in reversed(rows):
+                if not isinstance(r, dict):
+                    continue
+                dt = parse_roc_date(get_any(r, ["Date", "日期"], ""))
+                close_v = parse_number(get_any(r, ["Close", "收盤"], ""))
+                chg_v = parse_number(get_any(r, ["Change", "漲跌"], ""))
+                if not np.isnan(close_v) and close_v > 0:
+                    chg_f = 0.0 if np.isnan(chg_v) else round(float(chg_v), 2)
+                    prev_v = float(close_v) - chg_f
+                    pct_f = round((chg_f / prev_v) * 100.0, 2) if prev_v > 0 else 0.0
+                    return {
+                        "tpex": round(float(close_v), 2),
+                        "tpexChg": chg_f,
+                        "tpexChgPct": pct_f,
+                        "tpexDate": dt,
+                    }
+    except Exception as e:
+        print(f"⚠️ 櫃買中心 tpex_index 讀取失敗: {e}")
+    return {}
+
+
+def fetch_taifex_mis_txf() -> dict:
+    """
+    直接從期交所 MIS 即時／收盤端點抓取當日台指期近月主契約收盤與漲跌（彌補 OpenAPI 日報收盤後延遲一天的问题）。
+    """
+    try:
+        resp = requests.post(
+            "https://mis.taifex.com.tw/futures/api/getQuoteList",
+            json={
+                "MarketType": "0",
+                "SymbolType": "F",
+                "KindID": "1",
+                "CID": "TXF",
+                "ExpireMonth": "",
+                "RowSize": "全部",
+                "PageNo": "",
+                "SortColumn": "",
+                "AscDesc": "A",
+            },
+            headers={
+                "Content-Type": "application/json",
+                "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)",
+                "Origin": "https://mis.taifex.com.tw",
+                "Referer": "https://mis.taifex.com.tw/futures/RegularSession/EquityIndices/FuturesDomestic/",
+            },
+            timeout=15,
+        )
+        resp.raise_for_status()
+        qlist = ((resp.json().get("RtData") or {}).get("QuoteList")) or []
+        best = None
+        best_vol = -1
+        for q in qlist:
+            if not isinstance(q, dict):
+                continue
+            sym_id = str(q.get("SymbolID") or "").strip().upper()
+            if not sym_id.endswith("-F") or "/" in sym_id or sym_id == "TXF-S":
+                continue
+            px = parse_number(q.get("CLastPrice"))
+            vol = parse_number(q.get("CTotalVolume"))
+            tv = 0 if np.isnan(vol) else int(round(vol))
+            if not np.isnan(px) and px > 0 and tv >= best_vol:
+                best_vol = tv
+                best = q
+        if best:
+            px = round(float(parse_number(best.get("CLastPrice"))), 2)
+            diff_v = parse_number(best.get("CDiff"))
+            pct_v = parse_number(best.get("CDiffRate"))
+            ref_v = parse_number(best.get("CRefPrice"))
+            chg_f = 0.0 if np.isnan(diff_v) else round(float(diff_v), 2)
+            if np.isnan(pct_v):
+                pct_f = round((chg_f / float(ref_v)) * 100.0, 2) if (not np.isnan(ref_v) and ref_v > 0) else 0.0
+            else:
+                pct_f = round(float(pct_v), 2)
+            dt = parse_roc_date(best.get("CDate") or "")
+            return {
+                "txf": px,
+                "txfChg": chg_f,
+                "txfChgPct": pct_f,
+                "txfDate": dt,
+            }
+    except Exception as e:
+        print(f"⚠️ 期交所 MIS 台指期抓取失敗 ({e})，將改用 OpenAPI 日報")
+    return {}
 
 
 def fetch_twse_total_margin_summary(latest_market_date: str = "") -> dict:
@@ -1728,7 +1897,9 @@ def fetch_market_thermometer_macro(
     """
     抓取全球與台股市場溫度計核心宏觀指標（0 FinMind 額度）：
     - 美股 ^VIX、^VIX3M 與期限結構比 (VIX / VIX3M，> 1.0 為逆價差恐慌)
-    - 台股加權 ^TWII 最新指數、單日漲跌%、20MA/60MA 乖離率
+    - 台股加權指數：優先走證交所官方 FMTQIK（含 taiexDate 與精準 20MA/60MA 乖離），Yahoo ^TWII 僅作備援
+    - 櫃買指數：直接走櫃買中心官方 OpenAPI tpex_index（含 tpexDate）
+    - 台指期：比對期交所 MIS 當日收盤與 OpenAPI 日報，自動取最新交易日（含 txfDate）
     - 上市大盤總融資餘額與單日增減（億元）
     """
     prev = dict(prev_macro or {})
@@ -1742,11 +1913,13 @@ def fetch_market_thermometer_macro(
         "taiexChgPct": prev.get("taiexChgPct"),
         "taiexBias20": prev.get("taiexBias20"),
         "taiexBias60": prev.get("taiexBias60"),
+        "taiexDate": prev.get("taiexDate"),
         "twseMarginBalYi": prev.get("twseMarginBalYi"),
         "twseMarginChgYi": prev.get("twseMarginChgYi"),
         "tpex": prev.get("tpex"),
         "tpexChg": prev.get("tpexChg"),
         "tpexChgPct": prev.get("tpexChgPct"),
+        "tpexDate": prev.get("tpexDate"),
         "txf": prev.get("txf"),
         "txfChg": prev.get("txfChg"),
         "txfChgPct": prev.get("txfChgPct"),
@@ -1766,32 +1939,59 @@ def fetch_market_thermometer_macro(
     if out["vix"] and out["vix3m"] and out["vix3m"] > 0:
         out["vixTermRatio"] = round(out["vix"] / out["vix3m"], 3)
 
-    s_twii = _yf_close_series("^TWII", period="6mo")
-    if len(s_twii) >= 2:
-        c0 = float(s_twii.iloc[-1])
-        c1 = float(s_twii.iloc[-2])
+    # 1) 加權指數：優先用證交所官方 FMTQIK（絕對不會卡前幾天舊資料）
+    twse_hist = fetch_twse_taiex_history(months=4)
+    if len(twse_hist) >= 2:
+        dt0, c0, chg0 = twse_hist[-1]
+        prev_c = c0 - chg0
+        closes_arr = [row[1] for row in twse_hist]
         out["taiex"] = round(c0, 2)
-        out["taiexChg"] = round(c0 - c1, 2)
-        out["taiexChgPct"] = round(((c0 / c1) - 1.0) * 100.0, 2) if c1 > 0 else 0.0
-        if len(s_twii) >= 20:
-            ma20 = float(s_twii.tail(20).mean())
+        out["taiexChg"] = round(chg0, 2)
+        out["taiexChgPct"] = round((chg0 / prev_c) * 100.0, 2) if prev_c > 0 else 0.0
+        out["taiexDate"] = dt0
+        if len(closes_arr) >= 20:
+            ma20 = float(np.mean(closes_arr[-20:]))
             if ma20 > 0:
                 out["taiexBias20"] = round(((c0 / ma20) - 1.0) * 100.0, 2)
-        if len(s_twii) >= 60:
-            ma60 = float(s_twii.tail(60).mean())
+        if len(closes_arr) >= 60:
+            ma60 = float(np.mean(closes_arr[-60:]))
             if ma60 > 0:
                 out["taiexBias60"] = round(((c0 / ma60) - 1.0) * 100.0, 2)
+    else:
+        s_twii = _yf_close_series("^TWII", period="6mo")
+        if len(s_twii) >= 2:
+            c0 = float(s_twii.iloc[-1])
+            c1 = float(s_twii.iloc[-2])
+            out["taiex"] = round(c0, 2)
+            out["taiexChg"] = round(c0 - c1, 2)
+            out["taiexChgPct"] = round(((c0 / c1) - 1.0) * 100.0, 2) if c1 > 0 else 0.0
+            try:
+                out["taiexDate"] = str(s_twii.index[-1])[:10]
+            except Exception:
+                pass
+            if len(s_twii) >= 20:
+                ma20 = float(s_twii.tail(20).mean())
+                if ma20 > 0:
+                    out["taiexBias20"] = round(((c0 / ma20) - 1.0) * 100.0, 2)
+            if len(s_twii) >= 60:
+                ma60 = float(s_twii.tail(60).mean())
+                if ma60 > 0:
+                    out["taiexBias60"] = round(((c0 / ma60) - 1.0) * 100.0, 2)
 
-    s_twoii = _yf_close_series("^TWOII", period="1mo")
-    if len(s_twoii) >= 2:
-        o0 = float(s_twoii.iloc[-1])
-        o1 = float(s_twoii.iloc[-2])
-        out["tpex"] = round(o0, 2)
-        out["tpexChg"] = round(o0 - o1, 2)
-        out["tpexChgPct"] = round(((o0 / o1) - 1.0) * 100.0, 2) if o1 > 0 else 0.0
+    # 2) 櫃買指數：官方 TPEx OpenAPI
+    tpex_info = fetch_tpex_index_latest()
+    if tpex_info:
+        out.update(tpex_info)
 
-    if tx_info:
-        out.update(tx_info)
+    # 3) 台指期：比對期交所 MIS 當日收盤與 OpenAPI 日報，永遠採用日期最新者
+    mis_txf = fetch_taifex_mis_txf()
+    oa_txf = dict(tx_info or {})
+    mis_dt = str(mis_txf.get("txfDate") or "")
+    oa_dt = str(oa_txf.get("txfDate") or "")
+    if mis_txf and (not oa_txf or mis_dt >= oa_dt):
+        out.update(mis_txf)
+    elif oa_txf:
+        out.update(oa_txf)
 
     ms = fetch_twse_total_margin_summary(latest_market_date)
     if ms:
@@ -1799,7 +1999,9 @@ def fetch_market_thermometer_macro(
 
     print(
         f"🌡️ 市場溫度計宏觀: VIX={out['vix']} | VIX3M={out['vix3m']} | 期限比={out['vixTermRatio']} | "
-        f"加權={out['taiex']} (20MA乖離 {out['taiexBias20']}%) | 櫃買={out['tpex']} | 台指期={out['txf']}({out['txfChg']}/{out['txfChgPct']}%) | 融資增減={out['twseMarginChgYi']}億"
+        f"加權={out['taiex']}({out['taiexChg']}/{out['taiexChgPct']}% @{out['taiexDate']}, 20MA乖離 {out['taiexBias20']}%) | "
+        f"櫃買={out['tpex']}({out['tpexChg']}/{out['tpexChgPct']}% @{out['tpexDate']}) | "
+        f"台指期={out['txf']}({out['txfChg']}/{out['txfChgPct']}% @{out['txfDate']}) | 融資增減={out['twseMarginChgYi']}億"
     )
     return out
 
@@ -3061,8 +3263,10 @@ def build_daily_digest(
     taiex = market_macro.get("taiex")
     taiex_chg = market_macro.get("taiexChg")
     taiex_pct = market_macro.get("taiexChgPct")
+    taiex_date = str(market_macro.get("taiexDate") or "").strip()
+    taiex_dt_tag = f"{taiex_date[5:].replace('-', '/')} " if taiex_date else ""
     taiex_line = (
-        f"【加權收盤】{taiex:,.0f} ({taiex_chg:+.0f} / {taiex_pct:+.2f}%)"
+        f"【加權收盤】{taiex_dt_tag}{taiex:,.0f} ({taiex_chg:+.0f} / {taiex_pct:+.2f}%)"
         if (taiex is not None and taiex_chg is not None and taiex_pct is not None)
         else ""
     )
@@ -3090,8 +3294,9 @@ def build_daily_digest(
         idx_extra.append(f"櫃買 {tpex_val:.2f}({tpex_pct:+.2f}%)")
     txf_date = str(market_macro.get("txfDate") or "").strip()
     if txf_val is not None and taiex is not None:
-        if txf_date and m_date and txf_date != m_date:
-            idx_extra.append(f"台指期 {txf_val:,.0f}(前日{txf_date[5:]}資料，待同步)")
+        ref_dt = taiex_date or m_date
+        if txf_date and ref_dt and txf_date != ref_dt:
+            idx_extra.append(f"台指期 {txf_val:,.0f}({txf_date[5:].replace('-', '/')}資料，與{ref_dt[5:].replace('-', '/')}不同日)")
         else:
             basis_pts = round(float(txf_val) - float(taiex), 2)
             idx_extra.append(f"台指期 {txf_val:,.0f}({'正價差' if basis_pts >= 0 else '逆價差'}{basis_pts:+.2f}點)")

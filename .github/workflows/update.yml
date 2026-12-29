@@ -7,7 +7,9 @@ on:
     - cron: '35 1 * * 1-5'
     - cron: '5,35 2-5 * * 1-5'
     - cron: '15 7 * * 1-5'
-    - cron: '35 8 * * 1-5'
+    # 台灣時間 16:05 / 16:40 盤後更新（趕在 17:05 盤後簡報推播前完成今日指數、法人與分點同步）
+    - cron: '5 8 * * 1-5'
+    - cron: '40 8 * * 1-5'
   workflow_dispatch:
 
 permissions:
@@ -46,6 +48,7 @@ jobs:
             git add data.json
             if ! git diff --cached --quiet; then
               TZ=Asia/Taipei git commit -m "chore: update real TW stock data"
+              git pull --rebase origin main || true
               git push
             else
               echo "No changes in data.json"
