@@ -1510,10 +1510,13 @@ def fetch_official_stock_futures(
         contract = str(get_any(r, ["Contract", "契約"], "")).strip().upper()
         month_str = str(get_any(r, ["ContractMonth(Week)", "到期月份(週別)"], "")).strip()
         if contract == "TX" and month_str and "/" not in month_str:
+            tx_date = parse_roc_date(get_any(r, ["Date", "交易日期"], ""))
+            if tx_date and tx_date > fut_date:
+                fut_date = tx_date
             tx_vol = parse_number(get_any(r, ["Volume", "成交量"]))
             tx_close = parse_number(get_any(r, ["Last", "Close", "最後成交價", "收盤價"]))
             tx_chg = parse_number(get_any(r, ["Change", "漲跌價"]))
-            tx_chg_pct = parse_number(get_any(r, ["Change%", "ChangePercent", "漲跌%"]))
+            tx_chg_pct = parse_number(get_any(r, ["%", "Change%", "ChangePercent", "漲跌%"]))
             tv = 0 if np.isnan(tx_vol) else int(round(tx_vol))
             if not np.isnan(tx_close) and tx_close > 0 and tv >= best_tx_vol:
                 best_tx_vol = tv
@@ -1526,6 +1529,7 @@ def fetch_official_stock_futures(
                     "txf": round(float(tx_close), 2),
                     "txfChg": chg_f,
                     "txfChgPct": pct_f,
+                    "txfDate": tx_date or fut_date,
                 }
             continue
         if not contract or contract not in stf_map:
@@ -1746,6 +1750,7 @@ def fetch_market_thermometer_macro(
         "txf": prev.get("txf"),
         "txfChg": prev.get("txfChg"),
         "txfChgPct": prev.get("txfChgPct"),
+        "txfDate": prev.get("txfDate"),
     }
 
     s_vix = _yf_close_series("^VIX", period="2mo")
@@ -3083,9 +3088,13 @@ def build_daily_digest(
     idx_extra = []
     if tpex_val is not None and tpex_pct is not None:
         idx_extra.append(f"櫃買 {tpex_val:.2f}({tpex_pct:+.2f}%)")
+    txf_date = str(market_macro.get("txfDate") or "").strip()
     if txf_val is not None and taiex is not None:
-        basis_pts = round(float(txf_val) - float(taiex), 2)
-        idx_extra.append(f"台指期 {txf_val:,.0f}({'正價差' if basis_pts >= 0 else '逆價差'}{basis_pts:+.2f}點)")
+        if txf_date and m_date and txf_date != m_date:
+            idx_extra.append(f"台指期 {txf_val:,.0f}(前日{txf_date[5:]}資料，待同步)")
+        else:
+            basis_pts = round(float(txf_val) - float(taiex), 2)
+            idx_extra.append(f"台指期 {txf_val:,.0f}({'正價差' if basis_pts >= 0 else '逆價差'}{basis_pts:+.2f}點)")
     extra_idx_line = f"【櫃買與期現價差】{' ｜ '.join(idx_extra)}" if idx_extra else ""
 
     evening_lines = (

@@ -6760,12 +6760,23 @@
       const fPx = Number(macro.txf);
       const fDiff = Number(macro.txfChg) || 0;
       const fPct = Number(macro.txfChgPct) || 0;
+      const mktDt = String((RAW_META && RAW_META.marketDate) || "").slice(0, 10);
+      const txfDt = String(macro.txfDate || "").slice(0, 10);
+      const txfIsLive = !!macro.txfIsLive;
       const basis = +(fPx - Number(th.taiex)).toFixed(2);
-      const basisType = basis >= 0 ? "正價差" : "逆價差";
-      const basisDesc = basis >= 0
-        ? "呈現正價差結構，顯示期貨領先現貨偏多表態，市場追價意願積極"
-        : "呈現逆價差結構，顯示期貨相對現貨略顯避險保守，短線須防盤中震盪洗盤";
-      pIndex += `。台指期${isLive ? "盤中報價" : "收盤"}${Math.round(fPx).toLocaleString()}點${hlDir(`${fDiff >= 0 ? "漲" : "跌"}${Math.abs(fDiff).toFixed(0)}點（${fmtS(fPct)}%）`, fDiff)}，期現貨價差為${hlDir(`${fmtS(basis)}點`, basis)}，${basisDesc}`;
+      const dateMismatch = !txfIsLive && (
+        (txfDt && mktDt && txfDt !== mktDt) ||
+        (!txfDt && Math.abs(basis) > 350 && ((fDiff * (Number(th.taiexChg) || 0)) < 0))
+      );
+      if (dateMismatch) {
+        const dtTag = txfDt ? txfDt.slice(5).replace("-", "/") : "前日";
+        pIndex += `。台指期目前為${dtTag}收盤${Math.round(fPx).toLocaleString()}點（期交所日報尚未同步至${mktDt ? mktDt.slice(5).replace("-", "/") : "今日"}，暫不計算跨日期現貨價差）`;
+      } else {
+        const basisDesc = basis >= 0
+          ? "呈現正價差結構，顯示期貨相對現貨偏多"
+          : "呈現逆價差結構，顯示期貨相對現貨略顯避險保守，短線須防盤中震盪洗盤";
+        pIndex += `。台指期${txfIsLive ? "盤中報價" : "收盤"}${Math.round(fPx).toLocaleString()}點${hlDir(`${fDiff >= 0 ? "漲" : "跌"}${Math.abs(fDiff).toFixed(0)}點（${fmtS(fPct)}%）`, fDiff)}，期現貨價差為${hlDir(`${fmtS(basis)}點`, basis)}，${basisDesc}`;
+      }
     }
     if (posContrib.length || negContrib.length) {
       const posTxt = posContrib.slice(0, 3).map(x => `${hlStock(x.id, x.name)}${hlDir(`+${Number(x.pts || 0).toFixed(1)}點`, 1)}`).join("、");
