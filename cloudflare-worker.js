@@ -179,17 +179,19 @@ export default {
     // 2) 查詢雲端背景 Cron 排程最近一次執行狀態（?bgstatus=1）
     if (url.searchParams.get("bgstatus") === "1") {
       const cache = caches.default;
-      const hit = await cache.match(new Request("https://bg-cache.local/last_cron_status_v81", { method: "GET" }));
+      const hit = await cache.match(new Request("https://bg-cache.local/last_cron_status_v83", { method: "GET" }));
       if (!hit) {
         return new Response(
           JSON.stringify({
             ok: true,
+            workerVersion: "v8.3",
             hasRun: false,
+            hasAlertKv: !!(env && env.ALERT_KV),
             hasFugleKey: !!String(env?.FUGLE_API_KEY || "").trim(),
             hasBarkKey: !!resolveBarkEndpoint(env),
             cooldownSec: Math.max(60, parseInt(env?.ALERT_COOLDOWN_SEC || "1800", 10) || 1800),
             dailyMaxAlerts: getDailyAlertMax(env),
-            message: "尚未有盤中背景排程執行紀錄（平日 08:30–13:33 自動觸發；單檔每日上限 2 次）",
+            message: "尚未有盤中背景排程執行紀錄（平日 08:00 盤前簡報 · 09:02–13:33 盤中監控；單檔每日上限 2 次）",
           }),
           { status: 200, headers: corsHeaders }
         );
@@ -214,7 +216,7 @@ export default {
       const sent = await pushBarkNotification(
         barkTarget,
         "🚨 盤前早報＋盤中爆量推播連線成功",
-        `Cloudflare Worker 排程已就緒（行情源：${hasFugle ? "富果 Fugle ＋ MIS" : "TWSE MIS"}）：平日 08:30 盤前早報，09:02–13:33 自動監控爆量（同一檔每日上限 ${maxPerDay} 次）！`,
+        `Cloudflare Worker v8.3 排程已就緒（行情源：${hasFugle ? "富果 Fugle ＋ MIS" : "TWSE MIS"}｜KV防重：${env?.ALERT_KV ? "已啟用" : "未綁定"}）：平日 08:00 盤前簡報，09:02–13:33 自動監控爆量（同一檔每日上限 ${maxPerDay} 次）！`,
         env.APP_URL || "https://knight11112222-ship-it.github.io/tw-bollinger-live/",
         "TWStockDigest"
       );
@@ -353,7 +355,7 @@ export default {
   },
 
   // 5) Cloudflare Cron Trigger 背景排程（支援 */1 或 */3 0-5 * * 1-5）：
-  //    - 平日 08:30–08:36 準時發送盤前重點早報
+  //    - 平日 08:00–08:02 準時發送盤前重點簡報（同日僅發送一次）
   //    - 平日 09:02–13:33 自動掃描全池個股期貨與權證異常爆量（同一檔一天最多 2 次，間隔 >= 30 分鐘）
   async scheduled(event, env, ctx) {
     ctx.waitUntil(runScheduledTasks(env));
@@ -501,8 +503,8 @@ async function runScheduledTasks(env) {
   const cache = caches.default;
   const dateCompact = clk.dateStr.replace(/-/g, "");
 
-  // 任務 A：平日台灣時間 08:00–08:06 準時發送盤前簡報（同日僅發送一次，並帶固定 Bark id 防重複）
-  if (clk.totalMin >= 480 && clk.totalMin <= 486) {
+  // 任務 A：平日台灣時間 08:00–08:02 準時發送盤前簡報（縮短視窗避免跨機房多次觸發，並帶固定 Bark id 與 KV 防重複）
+  if (clk.totalMin >= 480 && clk.totalMin <= 482) {
     const morningKey = `morning_digest_${dateCompact}`;
     const alreadySentMorning = await getAlertStateValue(env, cache, morningKey);
     if (!alreadySentMorning) {
@@ -671,10 +673,11 @@ async function runScheduledTasks(env) {
 
   // 記錄最近一次背景掃描狀態供 ?bgstatus=1 查詢
   await cache.put(
-    new Request("https://bg-cache.local/last_cron_status_v81", { method: "GET" }),
+    new Request("https://bg-cache.local/last_cron_status_v83", { method: "GET" }),
     new Response(
       JSON.stringify({
         ok: true,
+        workerVersion: "v8.3",
         hasRun: true,
         hasAlertKv: !!(env && env.ALERT_KV),
         date: clk.dateStr,
