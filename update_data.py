@@ -1993,7 +1993,7 @@ def fetch_market_thermometer_macro(
     elif oa_txf:
         out.update(oa_txf)
 
-    ms = fetch_twse_total_margin_summary(latest_market_date)
+    ms = fetch_twse_total_margin_summary(out.get("taiexDate") or latest_market_date)
     if ms:
         out.update(ms)
 
@@ -3552,6 +3552,22 @@ def main():
         prev_macro=existing.get("meta", {}).get("marketMacro"),
         tx_info=tx_info,
     )
+    # 若證交所官方 FMTQIK (taiexDate) 與多數個股日K都已進入今日，但 STOCK_DAY_ALL OpenAPI 尚未翻日，主動推進 marketDate
+    taiex_dt = str(market_macro.get("taiexDate") or "").strip()
+    if taiex_dt and taiex_dt > latest_market_date and output_stocks:
+        bars_on_taiex_dt = 0
+        for st_obj in output_stocks:
+            d_bars = (st_obj.get("bars") or {}).get("D") or []
+            if d_bars:
+                try:
+                    last_bar_dt = datetime.fromtimestamp(int(d_bars[-1][0]) / 1000.0, tz=TW_TZ).strftime("%Y-%m-%d")
+                    if last_bar_dt >= taiex_dt:
+                        bars_on_taiex_dt += 1
+                except Exception:
+                    pass
+        if bars_on_taiex_dt >= max(10, len(output_stocks) // 2):
+            print(f"📅 偵測 STOCK_DAY_ALL 尚未翻日 ({latest_market_date})，但官方指數與 {bars_on_taiex_dt}/{len(output_stocks)} 檔日K已達 {taiex_dt} -> 對齊 marketDate={taiex_dt}")
+            latest_market_date = taiex_dt
     key_branches = fetch_key_broker_branches(
         all_vol_lots=all_vol_lots,
         all_val_k=all_val_k,

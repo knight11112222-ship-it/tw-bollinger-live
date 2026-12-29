@@ -4517,7 +4517,9 @@
     }
   }
 
-  function applyLiveQuotes(respData) {
+  function applyLiveQuotes(respData, opts = {}) {
+    const isFastPass = !!opts.isFastPass;
+    const requestedFutures = opts.requestedFutures !== undefined ? !!opts.requestedFutures : true;
     const quotes = (respData && respData.quotes) || {};
     const liveDate = respData.date || getTwClockNow().dateStr;
     const liveTime = respData.time || getTwClockNow().timeStr;
@@ -4801,10 +4803,11 @@
         RAW_META.marketMacro.taiex = idxP;
         RAW_META.marketMacro.taiexChg = idxChg;
         RAW_META.marketMacro.taiexChgPct = idxPct;
+        RAW_META.marketMacro.taiexDate = liveDate;
         RAW_META.marketMacro.taiexIsLive = true;
         RAW_META._taiexLiveDate = liveDate;
         RAW_META.marketMacro.taiexNeedsWorkerUpdate = false;
-      } else {
+      } else if (!isFastPass) {
         RAW_META.marketMacro.taiexIsLive = false;
         RAW_META.marketMacro.taiexNeedsWorkerUpdate = true;
       }
@@ -4816,38 +4819,48 @@
         RAW_META.marketMacro.tpex = otcP;
         RAW_META.marketMacro.tpexChg = +(otcP - otcY).toFixed(2);
         RAW_META.marketMacro.tpexChgPct = otcY > 0 ? +(((otcP / otcY) - 1) * 100).toFixed(2) : 0;
+        RAW_META.marketMacro.tpexDate = liveDate;
         RAW_META.marketMacro.tpexIsLive = true;
         RAW_META._tpexLiveDate = liveDate;
       }
 
       if (respData && respData.txf && Number(respData.txf.p) > 5000) {
         const txObj = respData.txf;
-        const txP = Number(txObj.p);
-        const txY = Number(txObj.y) > 5000 ? Number(txObj.y) : txP;
-        RAW_META.marketMacro.txf = txP;
-        const txChgVal = txObj.chg != null ? Number(txObj.chg) : +(txP - txY).toFixed(2);
-        let txPctVal = txObj.chgPct != null ? Number(txObj.chgPct) : (txY > 0 ? +(((txP / txY) - 1) * 100).toFixed(2) : 0);
-        if (txChgVal !== 0 && (!Number.isFinite(txPctVal) || txPctVal === 0) && (txP - txChgVal) > 0) {
-          txPctVal = +((txChgVal / (txP - txChgVal)) * 100).toFixed(2);
+        const isDailyFb = (respData.futuresSource === "taifex_openapi_daily" || !!txObj.isDailyFallback);
+        // 防洗回昨日舊價：Worker 若因期交所 MIS 520 退回 OpenAPI 昨日日報，絕不覆蓋 data.json 已有的今日台指期！
+        const hasExistingTxf = Number(RAW_META.marketMacro.txf) > 5000;
+        if (!isDailyFb || !hasExistingTxf) {
+          const txP = Number(txObj.p);
+          const txY = Number(txObj.y) > 5000 ? Number(txObj.y) : txP;
+          RAW_META.marketMacro.txf = txP;
+          const txChgVal = txObj.chg != null ? Number(txObj.chg) : +(txP - txY).toFixed(2);
+          let txPctVal = txObj.chgPct != null ? Number(txObj.chgPct) : (txY > 0 ? +(((txP / txY) - 1) * 100).toFixed(2) : 0);
+          if (txChgVal !== 0 && (!Number.isFinite(txPctVal) || txPctVal === 0) && (txP - txChgVal) > 0) {
+            txPctVal = +((txChgVal / (txP - txChgVal)) * 100).toFixed(2);
+          }
+          RAW_META.marketMacro.txfChg = txChgVal;
+          RAW_META.marketMacro.txfChgPct = txPctVal;
+          if (!isDailyFb) RAW_META.marketMacro.txfDate = liveDate;
+          RAW_META.marketMacro.txfIsLive = !isDailyFb;
         }
-        RAW_META.marketMacro.txfChg = txChgVal;
-        RAW_META.marketMacro.txfChgPct = txPctVal;
-        RAW_META.marketMacro.txfIsLive = (respData.futuresSource !== "taifex_openapi_daily" && !txObj.isDailyFallback);
       }
 
       liveState.active = true;
       liveState.lastDate = liveDate;
       liveState.lastTime = liveTime;
-      liveState.lastCount = updated;
-      liveState.lastFutCount = Number(respData.futuresCount) || 0;
-      liveState.lastFutMatched = futMatched;
-      liveState.lastFutErr = (respData.futuresDiag && !respData.futuresDiag.ok) ? (respData.futuresDiag.error || "無股期資料") : "";
-      liveState.lastFutSource = respData.futuresSource || "";
+      liveState.lastCount = isFastPass ? Math.max(liveState.lastCount || 0, updated) : updated;
+      if (requestedFutures) {
+        liveState.lastFutCount = Number(respData.futuresCount) || 0;
+        liveState.lastFutMatched = futMatched;
+        liveState.lastFutErr = (respData.futuresDiag && !respData.futuresDiag.ok) ? (respData.futuresDiag.error || "無股期資料") : "";
+        liveState.lastFutSource = respData.futuresSource || "";
+      }
       liveState.lastMisDiag = respData.misDiag || null;
       liveState.lastSource = respData.source || "twse_mis";
       liveState.lastFugleCount = Number(respData.fugleCount) || 0;
       liveState.estMult = proj.mult;
       liveState.isIntraday = proj.isIntraday;
+      liveState.lastSuccessMs = Date.now();
       liveState.lastError = "";
 
       // Recompute live 4-quadrant sector flows (volume-price live + institutional anchored)
@@ -4960,7 +4973,8 @@
           });
       }
       const symTokens = ["t00", "o00", ...ALL_STOCKS.map(s => (s.market === "tpex" ? "o" : "t") + s.id), ...wTokens];
-      const fullUrl = `${workerBase}/?symbols=${encodeURIComponent(symTokens.join(","))}${needFutures ? "&futures=1" : ""}${focusParam}${isManual ? "&nocache=1" : ""}`;
+      // 快車道已帶 focusParam 走富果即時，全池不重複傳 focusParam（節省富果免費額度並加快速度）
+      const fullUrl = `${workerBase}/?symbols=${encodeURIComponent(symTokens.join(","))}${needFutures ? "&futures=1" : ""}${isManual ? "&nocache=1" : ""}`;
 
       // 同時發射快車道 + 背景全池（不互相卡住！）
       const fullPromise = fetchLiveWorkerReq(fullUrl, 22000).catch(err => ({ _err: err }));
@@ -4969,7 +4983,7 @@
       try {
         const fastData = await fetchLiveWorkerReq(fastUrl, 8000);
         liveState.fastMs = Math.round(performance.now() - t0);
-        fastCount = applyLiveQuotes(fastData);
+        fastCount = applyLiveQuotes(fastData, { isFastPass: true, requestedFutures: false });
         if (isManual && fastCount > 0) {
           showToast(`⚡ 極速更新重點 ${fastCount} 檔 (${liveState.fastMs}ms)，全池背景同步中...`);
         }
@@ -4983,7 +4997,7 @@
         throw fullData._err;
       }
 
-      const n = applyLiveQuotes(fullData);
+      const n = applyLiveQuotes(fullData, { isFastPass: false, requestedFutures: needFutures });
       if (n === 0 && fastCount === 0) {
         liveState.lastError = (fullData.misDiag && fullData.misDiag.error) || "Worker 回傳 0 檔報價（TWSE MIS 暫無回應）";
         syncLiveUiControls();
@@ -5043,6 +5057,15 @@
     updateModeBadgeLive();
     syncLiveUiControls();
   }
+
+  // 手機／瀏覽器從背景切回前景時，盤中若距離上次成功更新 >= 15 秒立刻補刷，不等下一個 30 秒週期
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden || !LIVE_CFG.workerUrl || !LIVE_CFG.autoPoll) return;
+    if (!LIVE_CFG.forceOutsideHours && !isTwMarketOpenNow()) return;
+    if (Date.now() - (liveState.lastSuccessMs || 0) >= 15000) {
+      fetchLiveQuotesOnce(false);
+    }
+  });
 
   // ==========================================================================
   // 3. Bollinger + Momentum + Warrant 100-Point Scoring Engine (v3)
@@ -6766,9 +6789,9 @@
       const fPct = Number(macro.txfChgPct) || 0;
       const txfIsLive = !!macro.txfIsLive;
       const basis = +(fPx - Number(th.taiex)).toFixed(2);
+      const refSpotDt = taiexDt || mktDt;
       const dateMismatch = !txfIsLive && (
-        (txfDt && taiexDt && txfDt !== taiexDt) ||
-        (txfDt && mktDt && txfDt !== mktDt) ||
+        (txfDt && refSpotDt && txfDt !== refSpotDt) ||
         (!txfDt && Math.abs(basis) > 350 && ((fDiff * (Number(th.taiexChg) || 0)) < 0))
       );
       if (dateMismatch) {
