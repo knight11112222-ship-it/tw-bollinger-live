@@ -1903,7 +1903,7 @@ async function fetchMarketSnapshot(tokens, wantFutures, env = {}, opts = {}) {
 
 async function callGeminiFundamental(apiKey, promptText, enableSearch = true, env = {}) {
   const prefModel = String(env?.GEMINI_MODEL || "gemini-2.5-flash").trim();
-  const models = Array.from(new Set([prefModel, "gemini-2.5-flash", "gemini-2.0-flash"].filter(Boolean)));
+  const models = Array.from(new Set([prefModel, "gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-2.0-flash"].filter(Boolean)));
   let lastErr = "Gemini API 呼叫失敗";
 
   for (const model of models) {
@@ -1918,11 +1918,14 @@ async function callGeminiFundamental(apiKey, promptText, enableSearch = true, en
         };
         if (useSearch) body.tools = [{ google_search: {} }];
         const resp = await fetch(
-          `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`,
+          `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`,
           {
             method: "POST",
             signal: ctrl.signal,
-            headers: { "Content-Type": "application/json" },
+            headers: {
+              "Content-Type": "application/json",
+              "x-goog-api-key": apiKey,
+            },
             body: JSON.stringify(body),
           }
         );

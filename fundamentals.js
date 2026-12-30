@@ -519,7 +519,7 @@
   }
 
   async function callDirectGemini(apiKey, promptText) {
-    const models = ["gemini-2.5-flash", "gemini-2.0-flash"];
+    const models = ["gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-2.0-flash"];
     let lastErr = "Gemini 呼叫失敗";
     for (const model of models) {
       for (const useSearch of [true, false]) {
@@ -530,8 +530,15 @@
           };
           if (useSearch) body.tools = [{ google_search: {} }];
           const resp = await fetch(
-            `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`,
-            { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }
+            `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`,
+            {
+              method: "POST",
+              headers: {
+                "Content-Type": "application/json",
+                "x-goog-api-key": apiKey
+              },
+              body: JSON.stringify(body)
+            }
           );
           const j = await resp.json().catch(() => ({}));
           if (!resp.ok) {
@@ -874,7 +881,7 @@
         <div>1) 點 <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer" style="color:var(--gold);font-weight:700;">Google AI Studio 領免費 API Key ↗</a>（免費額度即夠日常個股研究）</div>
         <div style="margin:3px 0 7px;">2) 貼在下方保存（僅存於你自己的手機瀏覽器，或填進 Cloudflare Worker Secret <code style="color:var(--cyan);">GEMINI_API_KEY</code> 跨裝置共用）：</div>
         <div style="display:flex;gap:6px;align-items:center;">
-          <input type="password" id="fundGeminiKeyInput" class="search-input" value="${esc(getSavedLocalGeminiKey())}" placeholder="貼上 AIza... 開頭的 Gemini API Key" style="flex:1;padding:7px 10px;font-size:12px;" />
+          <input type="password" id="fundGeminiKeyInput" class="search-input" value="${esc(getSavedLocalGeminiKey())}" placeholder="貼上 AQ. 或 AIza 開頭的 Gemini API Key" style="flex:1;padding:7px 10px;font-size:12px;" />
           <button class="btn btn-gold" id="btnSaveGeminiKey" style="padding:7px 11px;font-size:12px;flex-shrink:0;">儲存並分析</button>
         </div>
       </div>
