@@ -361,10 +361,10 @@
 
     // 1) 全市場任意台股搜尋列
     const searchHtml = `
-      <div class="info-card" style="padding:10px 11px;margin-bottom:10px;">
-        <div style="display:flex;gap:6px;align-items:center;">
-          <input type="text" id="fundSearchInput" class="search-input" value="${esc(state.searchText)}" placeholder="查全台股基本面（輸入任意代號或股名，如 2330、南亞）..." style="flex:1;padding:8px 11px;font-size:13px;" />
-          <button class="btn btn-gold" id="btnFundSearchGo" style="padding:8px 12px;font-size:12.5px;flex-shrink:0;">查詢</button>
+      <div class="fund-card">
+        <div style="display:flex;gap:7px;align-items:center;">
+          <input type="text" id="fundSearchInput" class="search-input" value="${esc(state.searchText)}" placeholder="查全台股代號或股名（如 2330、南亞）" style="flex:1;padding:9px 11px;font-size:13px;" />
+          <button class="btn btn-gold" id="btnFundSearchGo" style="padding:9px 13px;font-size:12.5px;flex-shrink:0;">查詢</button>
         </div>
         <div id="fundSearchResults">${buildSearchChipsHtml(state.searchText, sid, quickPicks, ctx)}</div>
       </div>
@@ -378,47 +378,47 @@
 
     let summaryBody = "";
     if (loading && !data) {
-      summaryBody = `<div style="padding:20px 8px;text-align:center;color:var(--text-sub);font-size:12.5px;">⏳ 載入 <strong>${esc(sid)} ${esc(sname)}</strong> 關鍵基本面中...</div>`;
+      summaryBody = `<div style="padding:22px 8px;text-align:center;color:var(--text-sub);font-size:12.5px;">⏳ 載入 <strong>${esc(sid)} ${esc(sname)}</strong> 關鍵基本面中...</div>`;
     } else if (!data && state.errorMsg) {
-      summaryBody = `<div style="padding:14px 8px;text-align:center;color:var(--text-sub);font-size:12px;">⚠ 暫無法讀取財報（${esc(state.errorMsg)}），可直接點下方開啟 Antigravity 深度查詢。</div>`;
+      summaryBody = `<div style="padding:16px 8px;text-align:center;color:var(--text-sub);font-size:12px;">⚠ 暫無法讀取財報（${esc(state.errorMsg)}），可直接點下方開啟 Antigravity 深度查詢。</div>`;
     } else {
       const kpiCell = (lbl, valHtml, sub) => `
-        <div style="background:var(--bg-sub);border:1px solid var(--border);border-radius:9px;padding:7px 9px;">
-          <div style="font-size:10px;color:var(--text-muted);">${lbl}</div>
-          <div style="font-size:15px;font-weight:800;font-family:ui-monospace,monospace;margin-top:2px;">${valHtml}</div>
-          <div style="font-size:10px;color:var(--text-sub);margin-top:1px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${sub}</div>
+        <div class="fund-kpi">
+          <div class="fund-kpi-lbl">${lbl}</div>
+          <div class="fund-kpi-val">${valHtml}</div>
+          <div class="fund-kpi-sub">${sub}</div>
         </div>
       `;
 
       const peColor = per && per.pePosPct != null
-        ? (per.pePosPct <= 30 ? "#22c55e" : (per.pePosPct >= 75 ? "#ef4444" : "var(--gold)"))
+        ? (per.pePosPct <= 30 ? "var(--down-text)" : (per.pePosPct >= 75 ? "var(--up-text)" : "var(--gold)"))
         : "var(--gold)";
 
       summaryBody = `
-        ${verdict ? `<div style="margin:8px 0 9px;padding:6px 9px;border-radius:8px;background:var(--bg-sub);border-left:3px solid var(--gold);font-size:12px;color:var(--text-main);">${verdict.txt}</div>` : ""}
-        <div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;">
-          ${kpiCell("本益比 PE", `<span style="color:${peColor};">${per && per.pe != null ? per.pe : "-"}</span>`, per && per.peBandLabel ? `${per.peBandLabel} (${per.peMin}～${per.peMax})` : "近1年位階")}
+        ${verdict ? `<div class="fund-verdict">${verdict.txt}</div>` : ""}
+        <div class="fund-kpi-grid">
+          ${kpiCell("本益比 PE", `<span style="color:${peColor};">${per && per.pe != null ? per.pe : "-"}</span>`, per && per.peBandLabel ? `${per.peBandLabel} ${per.peMin}–${per.peMax}` : "近1年位階")}
           ${kpiCell("淨值比 PB", `<span style="color:var(--cyan);">${per && per.pb != null ? per.pb : "-"}</span>`, `殖利率 ${per && per.yieldPct != null ? per.yieldPct + "%" : "-"}`)}
           ${kpiCell("近4季 EPS", `<span class="${data && data.ttmEps > 0 ? "c-up" : "c-down"}">${data && data.ttmEps != null ? data.ttmEps : (lq && lq.eps != null ? lq.eps : "-")}</span>`, lq ? `${lq.qLabel} 單季 ${lq.eps ?? "-"}` : "-")}
-          ${kpiCell("最新月營收", `<span class="${rev && rev.yoy >= 0 ? "c-up" : "c-down"}">${rev && rev.yoy != null ? fmtPct(rev.yoy) : "-"}</span>`, rev ? `${rev.ym.slice(2)} ${fmtYi(rev.rev)} · 月${fmtPct(rev.mom)}` : "-")}
+          ${kpiCell("最新月營收", `<span class="${rev && rev.yoy >= 0 ? "c-up" : "c-down"}">${rev && rev.yoy != null ? fmtPct(rev.yoy) : "-"}</span>`, rev ? `${Number(rev.ym.slice(5))}月 ${fmtYi(rev.rev)}` : "-")}
           ${kpiCell("毛利率", `<span style="color:var(--text-strong);">${lq && lq.gmPct != null ? lq.gmPct + "%" : "-"}</span>`, data && data.gmQoq != null ? `季變動 ${data.gmQoq >= 0 ? "+" : ""}${data.gmQoq}%` : (lq ? lq.qLabel : "-"))}
           ${kpiCell("營益率", `<span style="color:var(--text-strong);">${lq && lq.omPct != null ? lq.omPct + "%" : "-"}</span>`, lq && lq.nmPct != null ? `淨利率 ${lq.nmPct}%` : "-")}
         </div>
 
         ${data && data.last4Q && data.last4Q.length ? `
-          <div style="margin-top:8px;display:grid;grid-template-columns:repeat(${data.last4Q.length},minmax(0,1fr));gap:5px;">
+          <div class="fund-q-strip" style="grid-template-columns:repeat(${data.last4Q.length},minmax(0,1fr));">
             ${data.last4Q.map(q => `
-              <div style="background:var(--bg-sub);border-radius:7px;padding:5px 6px;text-align:center;font-family:ui-monospace,monospace;">
-                <div style="font-size:10px;color:var(--text-muted);">${esc(q.qLabel)}</div>
-                <div class="${q.eps >= 0 ? "c-up" : "c-down"}" style="font-size:12px;font-weight:800;">${q.eps != null ? q.eps.toFixed(2) : "-"}</div>
-                <div style="font-size:9.5px;color:var(--text-sub);">毛 ${q.gmPct != null ? q.gmPct + "%" : "-"}</div>
+              <div class="fund-q-cell">
+                <div class="fund-q-lbl">${esc(q.qLabel)}</div>
+                <div class="fund-q-eps ${q.eps >= 0 ? "c-up" : "c-down"}">${q.eps != null ? q.eps.toFixed(2) : "-"}</div>
+                <div class="fund-q-gm">毛 ${q.gmPct != null ? q.gmPct + "%" : "-"}</div>
               </div>
             `).join("")}
           </div>
         ` : ""}
 
         ${data && data.latestDiv ? `
-          <div style="margin-top:8px;font-size:11px;color:var(--text-sub);display:flex;justify-content:space-between;gap:6px;flex-wrap:wrap;padding:5px 8px;border-radius:7px;background:var(--bg-sub);">
+          <div class="fund-div-bar">
             <span>💰 最近配息（${esc(data.latestDiv.year || data.latestDiv.exDate)}）：<strong style="color:var(--gold);">現金 ${data.latestDiv.cash} 元</strong>${data.latestDiv.stock > 0 ? ` ＋ 股票 ${data.latestDiv.stock}` : ""}</span>
             <span style="color:var(--text-muted);">除息日 ${esc(data.latestDiv.exDate || "-")}</span>
           </div>
@@ -427,13 +427,13 @@
     }
 
     const mainCardHtml = `
-      <div class="info-card" style="padding:12px;margin-bottom:10px;">
-        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
-          <div style="display:flex;align-items:center;gap:7px;flex-wrap:wrap;">
-            <strong style="font-size:16px;color:var(--text-strong);">📊 ${esc(sid)} ${esc(sname)}</strong>
-            ${st ? `<span class="${st.chgPct >= 0 ? "c-up" : "c-down"}" style="font-family:ui-monospace,monospace;font-size:14px;font-weight:800;">${st.price.toFixed(st.price >= 100 ? 1 : 2)} (${st.chgPct >= 0 ? "+" : ""}${st.chgPct.toFixed(2)}%)</span>` : ""}
+      <div class="fund-card">
+        <div class="fund-head">
+          <div style="display:flex;align-items:baseline;gap:6px;flex-wrap:wrap;min-width:0;flex:1;">
+            <strong class="fund-title">${esc(sid)} ${esc(sname)}</strong>
+            ${st ? `<span class="${st.chgPct >= 0 ? "c-up" : "c-down"}" style="font-family:var(--font-mono);font-variant-numeric:tabular-nums;font-size:13px;font-weight:700;white-space:nowrap;">${st.price.toFixed(st.price >= 100 ? 1 : 2)} (${st.chgPct >= 0 ? "+" : ""}${st.chgPct.toFixed(2)}%)</span>` : ""}
           </div>
-          <div style="display:flex;gap:5px;">
+          <div style="display:flex;gap:5px;flex-shrink:0;">
             <button class="btn" data-fund-open-chart="${esc(sid)}" data-fund-name="${esc(sname)}" style="padding:5px 9px;font-size:11.5px;">📈 K線</button>
             <button class="btn" id="btnFundReload" style="padding:5px 8px;font-size:11.5px;" title="重新整理">↻</button>
           </div>
@@ -444,21 +444,21 @@
 
     // 3) Antigravity 基本面深研一鍵直達卡 + 3 顆外部捷徑
     const agCardHtml = `
-      <div class="info-card" style="padding:12px;background:linear-gradient(135deg, rgba(245,184,46,0.12), rgba(56,189,248,0.08));border:1px solid rgba(245,184,46,0.38);">
-        <div style="font-size:12.5px;font-weight:800;color:var(--text-strong);margin-bottom:3px;">🤖 Antigravity 深度基本面查詢</div>
-        <div style="font-size:11px;color:var(--text-sub);margin-bottom:9px;">想看完整產業前景、三情境 EPS 或財報排雷？點一下自動複製 ${esc(sid)} ${esc(sname)} 關鍵數據並直開你的 Antigravity 研究視窗</div>
-        <div style="display:flex;gap:7px;flex-wrap:wrap;margin-bottom:9px;">
-          <button class="btn btn-gold" id="btnFundCopyAndAg" style="flex:1;min-width:200px;padding:8px 12px;font-size:12.5px;font-weight:800;">
+      <div class="fund-ag-card">
+        <div style="font-size:13px;font-weight:800;color:var(--text-strong);margin-bottom:4px;letter-spacing:-0.01em;">🤖 Antigravity 深度基本面研究</div>
+        <div style="font-size:11.5px;color:var(--text-sub);margin-bottom:10px;line-height:1.45;">想看完整產業前景、三情境 EPS 或財報排雷？點一下自動複製 ${esc(sid)} ${esc(sname)} 關鍵數據並直開研究視窗</div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px;">
+          <button class="btn btn-gold" id="btnFundCopyAndAg" style="flex:1;min-width:200px;padding:9px 13px;font-size:12.5px;justify-content:center;">
             🚀 複製 ${esc(sname)} 關鍵數值並開啟 Antigravity
           </button>
-          <a href="${ANTIGRAVITY_FUND_URL}" target="_blank" rel="noopener noreferrer" class="btn" style="padding:8px 11px;font-size:12px;text-decoration:none;display:inline-flex;align-items:center;">
+          <a href="${ANTIGRAVITY_FUND_URL}" target="_blank" rel="noopener noreferrer" class="btn" style="padding:9px 12px;font-size:12px;text-decoration:none;justify-content:center;">
             🔗 直接開啟
           </a>
         </div>
-        <div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;">
-          <a href="https://goodinfo.tw/tw/StockDetail.asp?STOCK_ID=${encodeURIComponent(sid)}" target="_blank" rel="noopener noreferrer" class="btn" style="text-align:center;text-decoration:none;font-size:11.5px;padding:6px 4px;">📊 Goodinfo</a>
-          <a href="https://statementdog.com/analysis/${encodeURIComponent(sid)}" target="_blank" rel="noopener noreferrer" class="btn" style="text-align:center;text-decoration:none;font-size:11.5px;padding:6px 4px;">🐶 財報狗</a>
-          <a href="https://www.cnyes.com/twstock/${encodeURIComponent(sid)}" target="_blank" rel="noopener noreferrer" class="btn" style="text-align:center;text-decoration:none;font-size:11.5px;padding:6px 4px;">📰 鉅亨新聞</a>
+        <div class="fund-ext-grid">
+          <a href="https://goodinfo.tw/tw/StockDetail.asp?STOCK_ID=${encodeURIComponent(sid)}" target="_blank" rel="noopener noreferrer" class="btn fund-ext-link">📊 Goodinfo</a>
+          <a href="https://statementdog.com/analysis/${encodeURIComponent(sid)}" target="_blank" rel="noopener noreferrer" class="btn fund-ext-link">🐶 財報狗</a>
+          <a href="https://www.cnyes.com/twstock/${encodeURIComponent(sid)}" target="_blank" rel="noopener noreferrer" class="btn fund-ext-link">📰 鉅亨新聞</a>
         </div>
       </div>
     `;
