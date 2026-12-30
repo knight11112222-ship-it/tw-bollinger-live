@@ -630,6 +630,24 @@
       });
     }
 
+    // 1B. 現貨抄底 78.1% 濾網專屬檢查（限現股、嚴禁開槓桿）
+    if (st && st.spotDip && st.spotDip.triggered) {
+      if (isMargin || isDayTrade) {
+        blocks++;
+        checks.push({
+          status: "block",
+          title: "🚫 現貨抄底訊號嚴禁開槓桿！",
+          detail: `這檔觸發的是「MACD<0走低＋RSI(2)<10＋破布林下軌」現貨撿便宜濾網（近10年32筆勝率78.1%、均抱12天彈回 20MA ${st.spotDip.bbMid}）。前提是不開槓桿分批撿現貨，開${tradeType}接刀只會先被洗斷頭！`
+        });
+      } else {
+        checks.push({
+          status: "pass",
+          title: "💎 符合現貨抄底 3/3 濾網（近10年勝率 78.1%）",
+          detail: `MACD ${st.spotDip.macd} (<3日前 ${st.spotDip.macd3}) · RSI(2) ${st.spotDip.rsi2} · 破下軌 ${st.spotDip.bbDn}。不開槓桿分批撿現貨，目標彈回 20MA（${st.spotDip.bbMid} · 空間 +${st.spotDip.toMa20Pct}%）獲利了結！`
+        });
+      }
+    }
+
     // 2. 冷卻期 & 個人黑歷史檢查
     if (hist && hist.inCooldown) {
       blocks++;
@@ -836,7 +854,7 @@
   // --------------------------------------------------------------------------
   // 5. UI Renderers (首頁 3 秒作戰卡 / 個股 3 秒結論卡 / 🛡️ 風控專屬分頁)
   // --------------------------------------------------------------------------
-  function renderOverviewActionCard(dg, evaluatedList) {
+  function renderOverviewActionCard(dg, evaluatedList, taiexDip) {
     const stc = dg.stance;
     const tw = getTwNow();
     const stats = getStats();
@@ -849,6 +867,50 @@
       const h = getStockHistory(s.code);
       return h && h.inCooldown;
     }).slice(0, 3);
+
+    // 偵測現貨抄底 78.1% 濾網（MACD<0且低於3日前 ＋ RSI(2)<10 ＋ 收破布林下軌 → 不開槓桿分批撿現貨、彈回20MA停利）
+    const dipHits = (evaluatedList || [])
+      .filter(s => s && s.spotDip && s.spotDip.triggered)
+      .sort((a, b) => (a.spotDip.rsi2 - b.spotDip.rsi2) || (b.valYi - a.valYi));
+    const dipNear = (evaluatedList || [])
+      .filter(s => s && s.spotDip && s.spotDip.near)
+      .sort((a, b) => (a.spotDip.rsi2 - b.spotDip.rsi2) || (b.valYi - a.valYi))
+      .slice(0, 3);
+
+    const fmtMissingConds = (d) => {
+      if (!d) return "";
+      const miss = [];
+      if (!d.condMacd) miss.push("MACD<0走低");
+      if (!d.condRsi2) miss.push(`RSI2<10(現${d.rsi2})`);
+      if (!d.condBbDn) miss.push("破下軌");
+      return miss.join("、");
+    };
+
+    let taiexDipHtml = "";
+    if (taiexDip && taiexDip.triggered) {
+      taiexDipHtml = `<span style="color:#38bdf8;font-weight:800;">🔥 大盤 3/3 亮燈！</span>MACD ${taiexDip.macd} 走低 · RSI(2) ${taiexDip.rsi2} · 破下軌 ${Math.round(taiexDip.bbDn).toLocaleString()} → <strong style="color:var(--gold);">不開槓桿分批撿現貨，彈回 20MA（${Math.round(taiexDip.bbMid).toLocaleString()} / +${taiexDip.toMa20Pct}%）停利</strong>（近10年32筆勝率78.1%・均抱12天）`;
+    } else if (taiexDip && taiexDip.near) {
+      taiexDipHtml = `<span style="color:var(--gold);font-weight:700;">👀 大盤逼近 2/3</span>（還差 ${fmtMissingConds(taiexDip)}｜彈回20MA空間 +${taiexDip.toMa20Pct}%）`;
+    } else if (taiexDip) {
+      taiexDipHtml = `大盤待機（${taiexDip.passedCount}/3 · RSI(2) ${taiexDip.rsi2}）`;
+    } else {
+      taiexDipHtml = `大盤待機（MACD<0走低＋RSI2<10＋破下軌）`;
+    }
+
+    let stockDipHtml = "";
+    if (dipHits.length > 0) {
+      const pills = dipHits.slice(0, 5).map(s =>
+        `<button class="rc-mini-btn" data-open="${escHtml(s.id)}" style="border-color:rgba(56,189,248,.55);color:#38bdf8;background:rgba(56,189,248,.12);padding:2px 7px;">💎 ${escHtml(s.name)} <span style="opacity:.85;">+${s.spotDip.toMa20Pct}%→20MA</span></button>`
+      ).join(" ");
+      stockDipHtml = `<div style="margin-top:5px;display:flex;align-items:center;gap:5px;flex-wrap:wrap;"><span style="color:#38bdf8;font-weight:700;font-size:11px;">個股亮燈 ${dipHits.length} 檔（限現股・禁融資）：</span>${pills}</div>`;
+    } else if (dipNear.length > 0) {
+      const pills = dipNear.map(s =>
+        `<button class="rc-mini-btn" data-open="${escHtml(s.id)}" style="padding:2px 7px;font-size:10.5px;">${escHtml(s.name)} <span style="color:var(--text-muted);">RSI2 ${s.spotDip.rsi2}</span></button>`
+      ).join(" ");
+      stockDipHtml = `<div style="margin-top:4px;display:flex;align-items:center;gap:5px;flex-wrap:wrap;"><span style="color:var(--text-muted);font-size:11px;">個股 0 檔亮燈｜2/3 逼近：</span>${pills}</div>`;
+    } else {
+      stockDipHtml = ` · 個股 0 檔符合（待機中）`;
+    }
 
     const stanceLevel = stc.posRange.includes("20") || stc.posRange.includes("30") ? "yellow" : (stc.posRange.includes("70") ? "green" : "orange");
 
@@ -874,6 +936,12 @@
               : `09:00–09:30 禁開新融資 · 單日上限 ${state.rules.maxDailyTrades} 筆（今日 ${stats.todayCount} 筆）${coolingStocks.length ? ` · 冷卻中：${coolingStocks.map(x => x.name).join("、")}` : ""}`}
             </div>
           </div>
+          <div class="rc-ac-row" ${(taiexDip && taiexDip.triggered) || dipHits.length > 0 ? `style="background:rgba(56,189,248,.10);border:1px solid rgba(56,189,248,.35);border-radius:8px;padding:6px 8px;"` : ""}>
+            <span class="rc-ac-ic">💎</span>
+            <div style="width:100%;">
+              <strong>現貨抄底：</strong>${taiexDipHtml}${dipHits.length > 0 || dipNear.length > 0 ? stockDipHtml : stockDipHtml}
+            </div>
+          </div>
           <div class="rc-ac-row">
             <span class="rc-ac-ic">💼</span>
             <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;width:100%;">
@@ -896,12 +964,38 @@
     const v = evaluateStockVerdict(st, dg);
     if (!v) return "";
     const p = st.tradePlan;
+    const dip = st.spotDip;
     const f = state.auditForm;
     const defaultStop = p && p.stopLoss > 0 ? p.stopLoss : +(st.price * 0.94).toFixed(2);
     const curLots = f.code === st.id ? f.lots : "1";
     const curType = f.code === st.id ? f.tradeType : "普通";
     const curStop = f.code === st.id && f.stopLoss ? f.stopLoss : String(defaultStop);
     const curReason = f.code === st.id ? f.reason : "";
+
+    let spotDipBannerHtml = "";
+    if (dip && dip.triggered) {
+      spotDipBannerHtml = `
+        <div style="margin:8px 0;padding:8px 10px;border-radius:9px;background:rgba(56,189,248,.12);border:1px solid rgba(56,189,248,.45);font-size:12px;line-height:1.5;">
+          <div style="font-weight:800;color:#38bdf8;">💎 現貨抄底濾網 3/3 亮燈（限現股・禁槓桿｜近10年勝率 78.1%・均抱 12 天）</div>
+          <div style="color:var(--text-main);margin-top:2px;">
+            日線 <strong>MACD ${dip.macd}</strong>（低於3日前 ${dip.macd3}）＋ <strong>RSI(2) ${dip.rsi2}</strong>（&lt;10）＋ <strong>收破下軌 ${dip.bbDn}</strong>
+          </div>
+          <div style="color:var(--gold);font-weight:700;margin-top:2px;">
+            🎯 策略：不開融資分批撿現貨 → 彈回 20MA（${dip.bbMid} · 預期空間 +${dip.toMa20Pct}%）獲利了結
+          </div>
+        </div>
+      `;
+    } else if (dip && dip.near) {
+      const miss = [];
+      if (!dip.condMacd) miss.push("MACD<0走低");
+      if (!dip.condRsi2) miss.push(`RSI(2)<10 (現 ${dip.rsi2})`);
+      if (!dip.condBbDn) miss.push(`收破下軌 ${dip.bbDn}`);
+      spotDipBannerHtml = `
+        <div style="margin:6px 0;padding:5px 9px;border-radius:8px;background:var(--bg-sub);border:1px dashed var(--border);font-size:11px;color:var(--text-sub);">
+          💎 現貨抄底逼近 <strong style="color:var(--gold);">2/3</strong>（還差：${miss.join("、")}｜彈回 20MA ${dip.bbMid} 空間 +${dip.toMa20Pct}%）
+        </div>
+      `;
+    }
 
     return `
       <div class="rc-verdict-box rc-lvl-${v.level}">
@@ -914,6 +1008,7 @@
         </div>
 
         <div class="rc-v-headline">${escHtml(v.headline)}</div>
+        ${spotDipBannerHtml}
 
         ${p ? `
           <div class="rc-v-kpis">

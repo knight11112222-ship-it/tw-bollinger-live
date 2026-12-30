@@ -2094,6 +2094,8 @@ def fetch_market_thermometer_macro(
         "txfChgPct": prev.get("txfChgPct"),
         "txfDate": prev.get("txfDate"),
         "trendThermo": prev.get("trendThermo"),
+        "taiexCloses": prev.get("taiexCloses"),
+        "taiexDipSignal": prev.get("taiexDipSignal"),
     }
 
     s_vix = _yf_close_series("^VIX", period="2mo")
@@ -2110,6 +2112,50 @@ def fetch_market_thermometer_macro(
         out["vixTermRatio"] = round(out["vix"] / out["vix3m"], 3)
 
     # 1) 加權指數：優先用證交所官方 FMTQIK（絕對不會卡前幾天舊資料）
+    def _compute_spot_dip_signal(closes: list[float], dt_str: str = "") -> dict | None:
+        if len(closes) < 30:
+            return None
+        k12, k26 = 2.0 / 13.0, 2.0 / 27.0
+        e12, e26 = float(closes[0]), float(closes[0])
+        macd_arr = []
+        for cv in closes:
+            fv = float(cv)
+            e12 = fv * k12 + e12 * (1.0 - k12)
+            e26 = fv * k26 + e26 * (1.0 - k26)
+            macd_arr.append(e12 - e26)
+        gains = [max(0.0, float(closes[i]) - float(closes[i - 1])) for i in range(1, len(closes))]
+        losses = [max(0.0, float(closes[i - 1]) - float(closes[i])) for i in range(1, len(closes))]
+        ag = (gains[0] + gains[1]) / 2.0
+        al = (losses[0] + losses[1]) / 2.0
+        for i in range(2, len(gains)):
+            ag = (ag + gains[i]) / 2.0
+            al = (al + losses[i]) / 2.0
+        rsi2 = 50.0 if (ag == 0.0 and al == 0.0) else (100.0 if al == 0.0 else 100.0 - 100.0 / (1.0 + ag / al))
+        w20 = [float(x) for x in closes[-20:]]
+        ma20 = float(np.mean(w20))
+        std20 = float(np.std(w20, ddof=0))
+        bb_dn = ma20 - 2.0 * std20
+        cur_c = float(closes[-1])
+        c_macd = bool(macd_arr[-1] < 0.0 and macd_arr[-1] < macd_arr[-4])
+        c_rsi2 = bool(rsi2 < 10.0)
+        c_bb = bool(cur_c < bb_dn)
+        cnt = int(c_macd) + int(c_rsi2) + int(c_bb)
+        return {
+            "triggered": bool(c_macd and c_rsi2 and c_bb),
+            "near": bool(cnt == 2),
+            "passedCount": cnt,
+            "condMacd": c_macd,
+            "condRsi2": c_rsi2,
+            "condBbDn": c_bb,
+            "macd": round(macd_arr[-1], 2),
+            "macd3": round(macd_arr[-4], 2),
+            "rsi2": round(rsi2, 1),
+            "bbMid": round(ma20, 2),
+            "bbDn": round(bb_dn, 2),
+            "toMa20Pct": round(((ma20 / cur_c) - 1.0) * 100.0, 1) if cur_c > 0 else 0.0,
+            "date": dt_str,
+        }
+
     twse_hist = fetch_twse_taiex_history(months=4)
     if len(twse_hist) >= 2:
         dt0, c0, chg0 = twse_hist[-1]
@@ -2127,6 +2173,10 @@ def fetch_market_thermometer_macro(
             ma60 = float(np.mean(closes_arr[-60:]))
             if ma60 > 0:
                 out["taiexBias60"] = round(((c0 / ma60) - 1.0) * 100.0, 2)
+        out["taiexCloses"] = [round(float(x), 2) for x in closes_arr[-60:]]
+        dip_sig = _compute_spot_dip_signal(closes_arr, dt0)
+        if dip_sig:
+            out["taiexDipSignal"] = dip_sig
     else:
         s_twii = _yf_close_series("^TWII", period="6mo")
         if len(s_twii) >= 2:
@@ -2135,8 +2185,10 @@ def fetch_market_thermometer_macro(
             out["taiex"] = round(c0, 2)
             out["taiexChg"] = round(c0 - c1, 2)
             out["taiexChgPct"] = round(((c0 / c1) - 1.0) * 100.0, 2) if c1 > 0 else 0.0
+            dt_fb = ""
             try:
-                out["taiexDate"] = str(s_twii.index[-1])[:10]
+                dt_fb = str(s_twii.index[-1])[:10]
+                out["taiexDate"] = dt_fb
             except Exception:
                 pass
             if len(s_twii) >= 20:
@@ -2147,6 +2199,11 @@ def fetch_market_thermometer_macro(
                 ma60 = float(s_twii.tail(60).mean())
                 if ma60 > 0:
                     out["taiexBias60"] = round(((c0 / ma60) - 1.0) * 100.0, 2)
+            closes_fb = [float(x) for x in s_twii.tolist()]
+            out["taiexCloses"] = [round(x, 2) for x in closes_fb[-60:]]
+            dip_sig = _compute_spot_dip_signal(closes_fb, dt_fb)
+            if dip_sig:
+                out["taiexDipSignal"] = dip_sig
 
     # 1B) 期貨 A+D+C 趨勢溫度計（官方 TWSE MI_5MINS_HIST 每日 OHLC，失敗則備援 ^TWII）
     ohlc_hist = fetch_twse_taiex_ohlc_history(months=5)

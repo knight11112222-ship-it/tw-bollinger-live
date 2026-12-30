@@ -5558,6 +5558,82 @@
     };
   }
 
+  function calcSpotDipSignalJs(closes) {
+    if (!Array.isArray(closes) || closes.length < 30) return null;
+    const arr = closes.map(Number).filter(v => Number.isFinite(v) && v > 0);
+    if (arr.length < 30) return null;
+    const k12 = 2 / 13, k26 = 2 / 27;
+    let e12 = arr[0], e26 = arr[0];
+    const macd = new Array(arr.length);
+    for (let i = 0; i < arr.length; i++) {
+      e12 = arr[i] * k12 + e12 * (1 - k12);
+      e26 = arr[i] * k26 + e26 * (1 - k26);
+      macd[i] = e12 - e26;
+    }
+    const n = arr.length;
+    const gains = [];
+    const losses = [];
+    for (let i = 1; i < n; i++) {
+      const diff = arr[i] - arr[i - 1];
+      gains.push(diff > 0 ? diff : 0);
+      losses.push(diff < 0 ? -diff : 0);
+    }
+    let ag = (gains[0] + gains[1]) / 2;
+    let al = (losses[0] + losses[1]) / 2;
+    for (let i = 2; i < gains.length; i++) {
+      ag = (ag + gains[i]) / 2;
+      al = (al + losses[i]) / 2;
+    }
+    const rsi2 = (ag === 0 && al === 0) ? 50 : (al === 0 ? 100 : 100 - 100 / (1 + ag / al));
+    const w20 = arr.slice(-20);
+    const ma20 = w20.reduce((s, v) => s + v, 0) / 20;
+    const std20 = Math.sqrt(w20.reduce((s, v) => s + (v - ma20) * (v - ma20), 0) / 20);
+    const bbDn = ma20 - 2 * std20;
+    const curC = arr[n - 1];
+    const macdNow = macd[n - 1];
+    const macd3 = macd[n - 4];
+    const condMacd = macdNow < 0 && macdNow < macd3;
+    const condRsi2 = rsi2 < 10;
+    const condBbDn = curC < bbDn;
+    const passedCount = (condMacd ? 1 : 0) + (condRsi2 ? 1 : 0) + (condBbDn ? 1 : 0);
+    return {
+      triggered: condMacd && condRsi2 && condBbDn,
+      near: passedCount === 2,
+      passedCount,
+      condMacd,
+      condRsi2,
+      condBbDn,
+      macd: +macdNow.toFixed(2),
+      macd3: +macd3.toFixed(2),
+      rsi2: +rsi2.toFixed(1),
+      bbMid: +ma20.toFixed(2),
+      bbDn: +bbDn.toFixed(2),
+      toMa20Pct: curC > 0 ? +(((ma20 / curC) - 1) * 100).toFixed(1) : 0
+    };
+  }
+
+  function getLiveTaiexDipSignal() {
+    const macro = (RAW_META && RAW_META.marketMacro) || {};
+    const baseCloses = Array.isArray(macro.taiexCloses) ? macro.taiexCloses.slice() : [];
+    if (baseCloses.length >= 30 && Number(macro.taiex) > 5000) {
+      const livePx = Number(macro.taiex);
+      const baseDt = String((macro.taiexDipSignal && macro.taiexDipSignal.date) || "").slice(0, 10);
+      const liveDt = String(macro.taiexDate || "").slice(0, 10);
+      if (macro.taiexIsLive && liveDt && baseDt && liveDt > baseDt) {
+        baseCloses.push(livePx);
+      } else {
+        baseCloses[baseCloses.length - 1] = livePx;
+      }
+      const sig = calcSpotDipSignalJs(baseCloses);
+      if (sig) {
+        sig.date = liveDt || baseDt;
+        sig.isLive = !!macro.taiexIsLive;
+        return sig;
+      }
+    }
+    return macro.taiexDipSignal || null;
+  }
+
   function evaluateAll() {
     const themeBubbleMap = getLatestThemeBubbleMap();
 
@@ -5578,6 +5654,7 @@
       const ld = st.bars.D.length - 1;
       const d0 = ld >= 0 ? bbD[ld] : null;
       const bd0 = ld >= 0 ? st.bars.D[ld] : null;
+      const spotDip = calcSpotDipSignalJs(st.bars.D.map(b => b.close));
       const chgPct = st.prevClose > 0 ? +(((st.price - st.prevClose) / st.prevClose) * 100).toFixed(2) : 0;
       const dBias = (dSt.valid && dSt.mid) ? +(((st.price / dSt.mid) - 1) * 100).toFixed(2) : null;
       const wBias = (wSt.valid && wSt.mid) ? +(((st.price / wSt.mid) - 1) * 100).toFixed(2) : null;
@@ -5875,6 +5952,7 @@
 
       return {
         ...st,
+        spotDip,
         tradePlan,
         instWindows,
         bbMap,
@@ -6678,6 +6756,9 @@
       const heldPill = rcV && rcV.held
         ? `<span class="pill-tag t-gold" style="font-size:9px;padding:1px 4px;flex-shrink:0;">💼</span>`
         : "";
+      const dipPill = (st.spotDip && st.spotDip.triggered)
+        ? `<span class="pill-tag t-cyan" style="font-size:9px;padding:1px 4px;flex-shrink:0;" title="現貨抄底 3/3 亮燈：MACD<0走低＋RSI(2)<10＋破下軌｜限現股不開槓桿">💎抄底</span>`
+        : "";
       const row2StatusPill = rcV
         ? `<span class="rc-badge rc-b-${rcV.level}" style="font-size:9.5px;padding:1px 6px;">${rcV.shortTag}</span>`
         : (st.tradePlan ? `<span class="st-plan-pill ${st.tradePlan.status}">${st.tradePlan.status === "in_zone" ? "入區" : (st.tradePlan.status === "wait_pull" ? "等回" : (st.tradePlan.status === "below_zone" ? "偏低" : (st.tradePlan.status === "broken" ? "破防" : "觀望")))}</span>` : "");
@@ -6698,6 +6779,7 @@
                 <span class="st-row-name">${st.name}</span>
                 <span class="score-pill sc-${st.grade}" style="font-size:9.5px;padding:1px 5px;flex-shrink:0;">${st.grade}${st.score}</span>
                 ${st.hasFutures ? `<span class="fut-pill-mini ${st.futuresHot ? "hot" : ""}" style="flex-shrink:0;" title="個股期貨 ${st.futures.code}">${st.futuresHot ? "期爆" : "期"}</span>` : ""}
+                ${dipPill}
                 ${heldPill}
               </div>
               <div class="st-row-sub">
@@ -7224,7 +7306,7 @@
     return `
       <div class="ov-wrap">
         <!-- 0. 今日 3 秒作戰卡（主委 × 大叔風控 + 我的持倉即時水位） -->
-        ${window.RiskCoach ? window.RiskCoach.renderOverviewActionCard(dg, EVALUATED) : ""}
+        ${window.RiskCoach ? window.RiskCoach.renderOverviewActionCard(dg, EVALUATED, getLiveTaiexDipSignal()) : ""}
 
         <!-- 1. 台灣指數三合一總覽 (加權指數 / 櫃買指數 / 台指期貨) -->
         <div class="ov-sec-head">
