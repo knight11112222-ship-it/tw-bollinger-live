@@ -1891,6 +1891,153 @@ def fetch_twse_total_margin_summary(latest_market_date: str = "") -> dict:
     return {}
 
 
+def fetch_twse_taiex_ohlc_history(months: int = 5) -> list[tuple[str, float, float, float, float]]:
+    """
+    從證交所官方 RWD MI_5MINS_HIST 抓取近 N 個月加權指數每日開高低收 (date, O, H, L, C)，
+    供期貨 A+D+C 趨勢溫度計計算 ATR20%、ATR5/20、ATR10/60、ADX(14)、20日高低突破與月季線距。
+    """
+    now_tw = datetime.now(TW_TZ)
+    y, m = now_tw.year, now_tw.month
+    headers = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)"}
+    by_date: dict[str, tuple[float, float, float, float]] = {}
+
+    for _ in range(months):
+        date_param = f"{y:04d}{m:02d}01"
+        try:
+            resp = requests.get(
+                "https://www.twse.com.tw/rwd/zh/TAIEX/MI_5MINS_HIST",
+                params={"response": "json", "date": date_param},
+                headers=headers,
+                timeout=15,
+            )
+            resp.raise_for_status()
+            payload = resp.json()
+            if isinstance(payload, dict) and payload.get("stat") == "OK":
+                for row in (payload.get("data") or []):
+                    if not isinstance(row, list) or len(row) < 5:
+                        continue
+                    dt = parse_roc_date(row[0])
+                    ov = parse_number(row[1])
+                    hv = parse_number(row[2])
+                    lv = parse_number(row[3])
+                    cv = parse_number(row[4])
+                    if dt and not any(np.isnan(x) for x in (ov, hv, lv, cv)) and cv > 0:
+                        by_date[dt] = (float(ov), float(hv), float(lv), float(cv))
+        except Exception as e:
+            print(f"⚠️ TWSE MI_5MINS_HIST ({date_param}) 讀取失敗: {e}")
+        m -= 1
+        if m == 0:
+            m = 12
+            y -= 1
+
+    return [(dt, v[0], v[1], v[2], v[3]) for dt, v in sorted(by_date.items())]
+
+
+def compute_ad_trend_thermo(ohlc_rows: list[tuple[str, float, float, float, float]], source: str = "TWSE") -> dict | None:
+    """
+    計算台指期 A_v4 + D_v3 + C_v3 每日趨勢溫度計：
+    - ATR20% (<1.30% 提醒評估切回 D_v2；>2.0% 高波動趨勢燃料)
+    - ATR5/20 (>1.25 短線波動擴張點火)
+    - ATR10/60 (<0.75 彈簧壓緊蓄力)
+    - ADX(14) 與 5 日變化 (<25 且 5日+3 以上為低檔剛翻揚)
+    - 20 日高低突破 & C_v3 自動開關 (Close > 22MA 且 |MA20-MA60|/Close < 3%)
+    """
+    if len(ohlc_rows) < 65:
+        return None
+    dates = [r[0] for r in ohlc_rows]
+    h = pd.Series([r[2] for r in ohlc_rows], dtype=float)
+    l = pd.Series([r[3] for r in ohlc_rows], dtype=float)
+    c = pd.Series([r[4] for r in ohlc_rows], dtype=float)
+    pc = c.shift(1)
+    tr = pd.concat([(h - l), (h - pc).abs(), (l - pc).abs()], axis=1).max(axis=1)
+
+    atr5 = tr.rolling(5).mean()
+    atr10 = tr.rolling(10).mean()
+    atr20 = tr.rolling(20).mean()
+    atr60 = tr.rolling(60).mean()
+
+    up_m = h.diff()
+    dn_m = -l.diff()
+    pdm = pd.Series(np.where((up_m > dn_m) & (up_m > 0), up_m, 0.0), dtype=float)
+    mdm = pd.Series(np.where((dn_m > up_m) & (dn_m > 0), dn_m, 0.0), dtype=float)
+    tr14 = tr.ewm(alpha=1.0 / 14.0, adjust=False).mean()
+    pdi = 100.0 * pdm.ewm(alpha=1.0 / 14.0, adjust=False).mean() / tr14
+    mdi = 100.0 * mdm.ewm(alpha=1.0 / 14.0, adjust=False).mean() / tr14
+    dx = 100.0 * (pdi - mdi).abs() / (pdi + mdi).replace(0, np.nan)
+    adx14 = dx.ewm(alpha=1.0 / 14.0, adjust=False).mean()
+
+    ma20 = c.rolling(20).mean()
+    ma22 = c.rolling(22).mean()
+    ma60 = c.rolling(60).mean()
+
+    cur_c = float(c.iloc[-1])
+    cur_atr20 = float(atr20.iloc[-1])
+    cur_atr5 = float(atr5.iloc[-1])
+    cur_atr10 = float(atr10.iloc[-1])
+    cur_atr60 = float(atr60.iloc[-1])
+    cur_adx = float(adx14.iloc[-1])
+    cur_adx_chg5 = float(adx14.iloc[-1] - adx14.iloc[-6])
+    cur_ma20 = float(ma20.iloc[-1])
+    cur_ma22 = float(ma22.iloc[-1])
+    cur_ma60 = float(ma60.iloc[-1])
+
+    if any(np.isnan(x) for x in (cur_c, cur_atr20, cur_atr5, cur_atr10, cur_atr60, cur_adx, cur_ma60)) or cur_c <= 0:
+        return None
+
+    atr20_pct = round(cur_atr20 / cur_c * 100.0, 2)
+    atr5_20 = round(cur_atr5 / cur_atr20, 2) if cur_atr20 > 0 else 1.0
+    atr10_60 = round(cur_atr10 / cur_atr60, 2) if cur_atr60 > 0 else 1.0
+    adx_val = round(cur_adx, 1)
+    adx_chg5 = round(cur_adx_chg5, 1)
+    ma_gap_pct = round(abs(cur_ma20 - cur_ma60) / cur_c * 100.0, 2)
+    c_switch_on = bool(cur_c > cur_ma22 and ma_gap_pct < 3.0)
+
+    prev20_hi = float(h.iloc[-21:-1].max())
+    prev20_lo = float(l.iloc[-21:-1].min())
+    donch20 = "high" if cur_c > prev20_hi else ("low" if cur_c < prev20_lo else "none")
+
+    triggers: list[str] = []
+    if atr10_60 < 0.75:
+        triggers.append("彈簧壓緊")
+    if adx_val < 25.0 and adx_chg5 > 3.0:
+        triggers.append("ADX低檔翻揚")
+    if atr5_20 > 1.25:
+        triggers.append("波動擴張點火")
+    if donch20 == "high":
+        triggers.append("創20日新高")
+    elif donch20 == "low":
+        triggers.append("破20日新低")
+
+    if atr5_20 > 1.25 or (adx_val < 25.0 and adx_chg5 > 3.0) or donch20 != "none":
+        phase, phase_code = "趨勢點火／突破", "ignite"
+    elif atr10_60 < 0.75:
+        phase, phase_code = "彈簧壓緊蓄力", "squeeze"
+    elif atr20_pct < 1.30:
+        phase, phase_code = "低波動溫和期", "low_vol"
+    elif adx_val >= 25.0 and atr20_pct >= 2.0:
+        phase, phase_code = "高波動強趨勢", "trend_high"
+    else:
+        phase, phase_code = "高波動整理蓄力", "coil_high"
+
+    return {
+        "date": dates[-1],
+        "close": round(cur_c, 2),
+        "atr20Pct": atr20_pct,
+        "atr5_20": atr5_20,
+        "atr10_60": atr10_60,
+        "adx14": adx_val,
+        "adxChg5": adx_chg5,
+        "donch20Brk": donch20,
+        "maGapPct": ma_gap_pct,
+        "cSwitchOn": c_switch_on,
+        "dMode": "D_v2" if atr20_pct < 1.30 else "D_v3",
+        "phase": phase,
+        "phaseCode": phase_code,
+        "triggers": triggers,
+        "source": source,
+    }
+
+
 def fetch_market_thermometer_macro(
     latest_market_date: str = "", prev_macro: dict | None = None, tx_info: dict | None = None
 ) -> dict:
@@ -1901,6 +2048,7 @@ def fetch_market_thermometer_macro(
     - 櫃買指數：直接走櫃買中心官方 OpenAPI tpex_index（含 tpexDate）
     - 台指期：比對期交所 MIS 當日收盤與 OpenAPI 日報，自動取最新交易日（含 txfDate）
     - 上市大盤總融資餘額與單日增減（億元）
+    - 期貨 A+D+C 趨勢溫度計（證交所 MI_5MINS_HIST 日線 OHLC：ATR20%、ATR5/20、ATR10/60、ADX14、C開關）
     """
     prev = dict(prev_macro or {})
     out = {
@@ -1924,6 +2072,7 @@ def fetch_market_thermometer_macro(
         "txfChg": prev.get("txfChg"),
         "txfChgPct": prev.get("txfChgPct"),
         "txfDate": prev.get("txfDate"),
+        "trendThermo": prev.get("trendThermo"),
     }
 
     s_vix = _yf_close_series("^VIX", period="2mo")
@@ -1978,6 +2127,25 @@ def fetch_market_thermometer_macro(
                 if ma60 > 0:
                     out["taiexBias60"] = round(((c0 / ma60) - 1.0) * 100.0, 2)
 
+    # 1B) 期貨 A+D+C 趨勢溫度計（官方 TWSE MI_5MINS_HIST 每日 OHLC，失敗則備援 ^TWII）
+    ohlc_hist = fetch_twse_taiex_ohlc_history(months=5)
+    thermo = compute_ad_trend_thermo(ohlc_hist, source="TWSE") if len(ohlc_hist) >= 65 else None
+    if thermo is None:
+        try:
+            yf_df = yf.download("^TWII", period="6mo", progress=False, auto_adjust=False)
+            if isinstance(yf_df.columns, pd.MultiIndex):
+                yf_df.columns = [c[0] for c in yf_df.columns]
+            yf_df = yf_df.dropna(subset=["Open", "High", "Low", "Close"])
+            yf_rows = [
+                (str(idx)[:10], float(r["Open"]), float(r["High"]), float(r["Low"]), float(r["Close"]))
+                for idx, r in yf_df.iterrows()
+            ]
+            thermo = compute_ad_trend_thermo(yf_rows, source="YF")
+        except Exception as e:
+            print(f"⚠️ ^TWII 趨勢溫度計備援失敗: {e}")
+    if thermo:
+        out["trendThermo"] = thermo
+
     # 2) 櫃買指數：官方 TPEx OpenAPI
     tpex_info = fetch_tpex_index_latest()
     if tpex_info:
@@ -1997,11 +2165,13 @@ def fetch_market_thermometer_macro(
     if ms:
         out.update(ms)
 
+    tt = out.get("trendThermo") or {}
     print(
         f"🌡️ 市場溫度計宏觀: VIX={out['vix']} | VIX3M={out['vix3m']} | 期限比={out['vixTermRatio']} | "
         f"加權={out['taiex']}({out['taiexChg']}/{out['taiexChgPct']}% @{out['taiexDate']}, 20MA乖離 {out['taiexBias20']}%) | "
         f"櫃買={out['tpex']}({out['tpexChg']}/{out['tpexChgPct']}% @{out['tpexDate']}) | "
-        f"台指期={out['txf']}({out['txfChg']}/{out['txfChgPct']}% @{out['txfDate']}) | 融資增減={out['twseMarginChgYi']}億"
+        f"台指期={out['txf']}({out['txfChg']}/{out['txfChgPct']}% @{out['txfDate']}) | 融資增減={out['twseMarginChgYi']}億 | "
+        f"A+D溫度計={tt.get('phase')} (ATR20%={tt.get('atr20Pct')}%, ATR5/20={tt.get('atr5_20')}, ADX={tt.get('adx14')})"
     )
     return out
 

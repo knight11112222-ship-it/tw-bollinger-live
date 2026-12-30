@@ -1916,6 +1916,138 @@
     font-family: ui-monospace, monospace;
   }
 
+  /* Futures A+D+C Trend Thermometer Card */
+  .ad-thermo-card {
+    container-type: inline-size;
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: 13px;
+    padding: 11px 12px 10px;
+    display: flex;
+    flex-direction: column;
+    gap: 9px;
+  }
+  .ad-thermo-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  .ad-thermo-title {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 13px;
+    font-weight: 800;
+    color: var(--text);
+  }
+  .ad-thermo-date {
+    font-size: 10.5px;
+    font-weight: 600;
+    color: var(--text-muted);
+    font-family: ui-monospace, monospace;
+  }
+  .ad-thermo-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 3px 9px;
+    border-radius: 999px;
+    font-size: 11px;
+    font-weight: 800;
+    border: 1px solid transparent;
+    white-space: nowrap;
+  }
+  .ad-thermo-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 7px;
+  }
+  @container (min-width: 480px) {
+    .ad-thermo-grid {
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+    }
+  }
+  .ad-kpi-box {
+    background: var(--bg-pill);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 7px 9px;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+  .ad-kpi-lbl {
+    font-size: 10.5px;
+    font-weight: 700;
+    color: var(--text-sub);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 4px;
+  }
+  .ad-kpi-val {
+    font-size: 15px;
+    font-weight: 800;
+    font-family: ui-monospace, SFMono-Regular, monospace;
+    color: var(--text);
+    line-height: 1.25;
+  }
+  .ad-kpi-val.c-cyan { color: var(--cyan); }
+  .ad-kpi-sub {
+    font-size: 10px;
+    font-weight: 700;
+    color: var(--text-sub);
+  }
+  .ad-thermo-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+  }
+  .ad-mode-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 4px 8px;
+    border-radius: 8px;
+    font-size: 11px;
+    font-weight: 700;
+    border: 1px solid var(--border);
+  }
+  .ad-thermo-trig {
+    font-size: 11px;
+    font-weight: 700;
+    padding: 5px 9px;
+    border-radius: 8px;
+    border: 1px solid transparent;
+  }
+  .ad-thermo-help {
+    border-top: 1px dashed var(--border);
+    padding-top: 6px;
+    font-size: 11px;
+    color: var(--text-sub);
+  }
+  .ad-thermo-help summary {
+    cursor: pointer;
+    font-weight: 700;
+    color: var(--text-muted);
+    list-style: none;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+  .ad-thermo-help summary::-webkit-details-marker { display: none; }
+  .ad-thermo-help[open] summary { color: var(--gold); margin-bottom: 5px; }
+  .ad-thermo-help-body {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    line-height: 1.45;
+    color: var(--text-sub);
+  }
+
   .ov-meter-card {
     background: var(--bg-card);
     border: 1px solid var(--border);
@@ -6984,6 +7116,98 @@
     const topLowBias = EVALUATED.filter(x => x.passMoney && x.dBias != null && x.dBias >= 0 && x.dBias <= 8.0 && (x.inst5dYi > 0 || x.momentum.daily >= 3.0))
       .sort((a, b) => ((b.inst5dYi > 0 ? 1 : 0) - (a.inst5dYi > 0 ? 1 : 0)) || (b.score - a.score)).slice(0, 3);
 
+    // 1A. Futures A+D+C Trend Thermometer Card
+    const adThermoHtml = (() => {
+      const tt = macro.trendThermo;
+      if (!tt || !Number.isFinite(Number(tt.atr20Pct))) return "";
+      const atr20 = Number(tt.atr20Pct);
+      const atr5_20 = Number(tt.atr5_20);
+      const atr10_60 = Number(tt.atr10_60);
+      const adx14 = Number(tt.adx14);
+      const adxChg5 = Number(tt.adxChg5);
+      const maGap = Number(tt.maGapPct);
+      const cOn = Boolean(tt.cSwitchOn);
+      const isLowVol = atr20 < 1.30;
+      const dtLbl = tt.date ? String(tt.date).slice(5).replace("-", "/") : "";
+      const triggers = Array.isArray(tt.triggers) ? tt.triggers : [];
+
+      const phaseMap = {
+        ignite:     { ico: "🔥", cls: "t-red" },
+        squeeze:    { ico: "🌀", cls: "t-cyan" },
+        trend_high: { ico: "🚀", cls: "t-orange" },
+        coil_high:  { ico: "⚡", cls: "t-gold" },
+        low_vol:    { ico: "🐟", cls: "t-green" },
+      };
+      const pm = phaseMap[tt.phaseCode] || { ico: "⚡", cls: "t-gold" };
+
+      const atr20Sub = atr20 >= 2.0 ? "🔥 高波動燃料" : (isLowVol ? "🐟 低波動 <1.3%" : "正常波動區間");
+      const atr20Cls = atr20 >= 2.0 ? "c-up" : (isLowVol ? "c-down" : "");
+      const a520Sub = atr5_20 > 1.25 ? "🔥 擴張點火 >1.25" : (atr5_20 < 0.85 ? "短線收斂降溫" : "平穩整理");
+      const a520Cls = atr5_20 > 1.25 ? "c-up" : "";
+      const a1060Sub = atr10_60 < 0.75 ? "🌀 彈簧壓緊 <0.75" : "正常展開";
+      const a1060Cls = atr10_60 < 0.75 ? "c-cyan" : "";
+      const adxTurn = adx14 < 25 && adxChg5 > 3;
+      const adxSub = adxTurn ? "🔥 低檔剛翻揚" : (adx14 >= 25 ? "強趨勢區 >25" : "盤整蓄力 <25");
+      const adxCls = adxTurn || adx14 >= 25 ? "c-up" : "";
+      const adxDeltaStr = Number.isFinite(adxChg5) ? `${adxChg5 >= 0 ? "+" : ""}${adxChg5.toFixed(1)}` : "";
+
+      const dModeCls = isLowVol ? "t-green" : "t-gold";
+      const dModeTxt = isLowVol ? "🔔 低波動→評估切 D_v2 (1分K)" : "✅ D 維持 D_v3 (3分K)";
+      const cModeCls = cOn ? "t-green" : "t-muted";
+      const cModeTxt = `${cOn ? "🟢 C_v3 開啟" : "🟡 C_v3 休眠"} (月季距 ${Number.isFinite(maGap) ? maGap.toFixed(2) + "%" : "-"})`;
+
+      return `
+        <article class="ad-thermo-card" aria-label="期貨 A+D+C 趨勢溫度計">
+          <div class="ad-thermo-head">
+            <div class="ad-thermo-title">
+              <span>🌡️ 期貨 A+D+C 趨勢溫度計</span>
+              ${dtLbl ? `<span class="ad-thermo-date">${dtLbl}</span>` : ""}
+            </div>
+            <span class="ad-thermo-pill ${pm.cls}">${pm.ico} ${tt.phase || "整理蓄力"}</span>
+          </div>
+
+          <div class="ad-thermo-grid">
+            <div class="ad-kpi-box">
+              <div class="ad-kpi-lbl"><span>ATR20%</span><span>波動燃料</span></div>
+              <div class="ad-kpi-val ${atr20Cls}">${atr20.toFixed(2)}%</div>
+              <div class="ad-kpi-sub">${atr20Sub}</div>
+            </div>
+            <div class="ad-kpi-box">
+              <div class="ad-kpi-lbl"><span>ATR5/20</span><span>短線擴張</span></div>
+              <div class="ad-kpi-val ${a520Cls}">${Number.isFinite(atr5_20) ? atr5_20.toFixed(2) : "-"}</div>
+              <div class="ad-kpi-sub">${a520Sub}</div>
+            </div>
+            <div class="ad-kpi-box">
+              <div class="ad-kpi-lbl"><span>ATR10/60</span><span>彈簧壓縮</span></div>
+              <div class="ad-kpi-val ${a1060Cls}">${Number.isFinite(atr10_60) ? atr10_60.toFixed(2) : "-"}</div>
+              <div class="ad-kpi-sub">${a1060Sub}</div>
+            </div>
+            <div class="ad-kpi-box">
+              <div class="ad-kpi-lbl"><span>ADX(14)</span><span>5日 ${adxDeltaStr}</span></div>
+              <div class="ad-kpi-val ${adxCls}">${Number.isFinite(adx14) ? adx14.toFixed(1) : "-"}</div>
+              <div class="ad-kpi-sub">${adxSub}</div>
+            </div>
+          </div>
+
+          ${triggers.length ? `<div class="ad-thermo-trig t-red">⚡ 今日觸發前兆：${triggers.join(" ＋ ")}</div>` : ""}
+
+          <div class="ad-thermo-actions">
+            <span class="ad-mode-chip ${dModeCls}">${dModeTxt}</span>
+            <span class="ad-mode-chip ${cModeCls}">${cModeTxt}</span>
+          </div>
+
+          <details class="ad-thermo-help">
+            <summary><span>📌 26 年回測判讀規則（點開看門檻）</span><span>▾</span></summary>
+            <div class="ad-thermo-help-body">
+              <div>• <b>彈簧壓緊</b>：<code>ATR10/60 &lt; 0.75</code> 代表波動縮到極致，常為大趨勢起噴前兆（後續 40 日賺錢率 67%）。</div>
+              <div>• <b>趨勢點火</b>：<code>ATR5/20 &gt; 1.25</code>、<code>ADX &lt; 25 且 5 日 +3</code> 或破 20 日高低點（後續 40 日賺錢率最高 70.5%）。</div>
+              <div>• <b>策略切換</b>：<code>ATR20% &lt; 1.30%</code> 亮燈提醒評估切回 <code>D_v2 (1分K)</code>；月季線距 <code>&lt; 3%</code> 且站上 22MA 時 <code>C_v3</code> 自動開啟。</div>
+            </div>
+          </details>
+        </article>
+      `;
+    })();
+
     return `
       <div class="ov-wrap">
         <!-- 0. 今日 3 秒作戰卡（主委 × 大叔風控 + 我的持倉即時水位） -->
@@ -7012,6 +7236,9 @@
             <div class="idx-sub ${idxTxf.cls}">${idxTxf.subStr}</div>
           </div>
         </div>
+
+        <!-- 1A. 期貨 A+D+C 趨勢溫度計（ATR20% / ATR5/20 / ATR10/60 / ADX14 / C開關 / D模式） -->
+        ${adThermoHtml}
 
         <!-- 1B. 加權指數貢獻排行 (正貢獻點數 vs 負貢獻點數 Top 1~5 / 1~10) -->
         <div class="ov-sec-head" style="margin-top:2px;">
