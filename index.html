@@ -6103,26 +6103,21 @@
     return list;
   }
 
+  const CORE_SCREENER_CHIPS = new Set(["sa_high", "full_res", "in_entry", "rr_good"]);
+
   function renderChips() {
     const wrap = document.getElementById("filterChips");
     if (cfg.nav !== "screener") { wrap.style.display = "none"; return; }
     wrap.style.display = "flex";
+    if (!CORE_SCREENER_CHIPS.has(cfg.chip) && !["pool", "both_buy", "mom_strong"].includes(cfg.chip)) {
+      cfg.chip = "sa_high";
+    }
     const pool = applyScreenerSubFilters(EVALUATED.filter(x => x.passMoney));
     const items = [
       { id: "sa_high", label: "S/A高分", cnt: pool.filter(x => x.grade === "S" || x.grade === "A").length },
       { id: "full_res", label: "漲潮共振", cnt: pool.filter(x => (x.sectorQuad === "rising" || x.sectorQuad === "rotating") && x.momScore >= 70 && x.chipScore >= 65).length },
       { id: "in_entry", label: "🎯已入進場區", cnt: pool.filter(x => x.tradePlan && x.tradePlan.status === "in_zone").length },
-      { id: "rr_good", label: "賺賠比≥2R", cnt: pool.filter(x => x.tradePlan && x.tradePlan.mode !== "avoid" && x.tradePlan.status !== "broken" && x.tradePlan.rr2 >= 2.0).length },
-      { id: "mom_strong", label: "強勢動能", cnt: pool.filter(x => x.momentum.daily >= cfg.momMin || x.momScore >= 75).length },
-      { id: "mom_new", label: "動能點火", cnt: pool.filter(x => x.buyD || x.momFresh).length },
-      { id: "buy_a", label: "開口點火", cnt: pool.filter(x => x.buyA).length },
-      { id: "buy_b", label: "順大回測", cnt: pool.filter(x => x.buyB).length },
-      { id: "buy_c", label: "區間低接", cnt: pool.filter(x => x.buyC).length },
-      { id: "warrant_hot", label: "權證大單", cnt: pool.filter(x => x.warrantHot).length },
-      { id: "futures_hot", label: "股期爆量", cnt: pool.filter(x => x.futuresHot).length },
-      { id: "margin_dec", label: "資減洗盤", cnt: pool.filter(x => x.marginClean).length },
-      { id: "both_buy", label: "土洋同買", cnt: pool.filter(x => x.bothBuy).length },
-      { id: "pool", label: "全部", cnt: pool.length }
+      { id: "rr_good", label: "賺賠比≥2R", cnt: pool.filter(x => x.tradePlan && x.tradePlan.mode !== "avoid" && x.tradePlan.status !== "broken" && x.tradePlan.rr2 >= 2.0).length }
     ];
     wrap.innerHTML = items.map(it =>
       `<button class="chip-pill ${cfg.chip === it.id ? "active" : ""}" data-chip="${it.id}">${it.label} <span class="chip-cnt">${it.cnt}</span></button>`
