@@ -410,13 +410,18 @@ def aggregate_warrants_from_rows(warrant_rows: list[dict], name_to_id: dict[str,
 
 def fetch_liquid_stocks_and_warrants(
     min_money: float, max_stocks: int, exclude_etf: bool = True
-) -> tuple[list[dict], dict, dict[str, dict], dict[str, float], dict[str, float]]:
+) -> tuple[list[dict], dict, dict[str, dict], dict[str, float], dict[str, float], list[list]]:
     headers = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)"}
     records = []
     market_dates = {"twse": "", "tpex": ""}
     name_to_id: dict[str, str] = {}
     all_vol_lots: dict[str, float] = {}
     all_val_k: dict[str, float] = {}
+    stock_index_map: dict[str, list] = {}
+    popular_etfs = {
+        "0050", "0056", "00878", "006208", "00919", "00929", "00713",
+        "00631L", "00675L", "00940", "00939", "0052", "00881", "00922", "00981A",
+    }
 
     def _register_stock_name(sid: str, name: str):
         clean_name = name.strip()
@@ -428,6 +433,15 @@ def fetch_liquid_stocks_and_warrants(
 
     def _clean_px(v: float, fallback: float) -> float:
         return round(v, 2) if (not np.isnan(v) and v > 0) else round(fallback, 2)
+
+    def _put_index_entry(sid: str, name: str, mkt_flag: int, close_px: float, chg_val: float, trade_val: float):
+        if not sid or not name or np.isnan(close_px) or close_px <= 0:
+            return
+        chg_f = 0.0 if np.isnan(chg_val) else float(chg_val)
+        prev_px = float(close_px) - chg_f
+        chg_pct = round((chg_f / prev_px) * 100.0, 2) if prev_px > 0 else 0.0
+        val_yi = 0.0 if np.isnan(trade_val) or trade_val < 0 else round(float(trade_val) / 1e8, 2)
+        stock_index_map[sid] = [sid, name, mkt_flag, round(float(close_px), 2), chg_pct, val_yi]
 
     # 1) TWSE 上市普通股（官方收盤價含 13:30 最後一盤撮合價）
     twse_rows = []
@@ -450,10 +464,14 @@ def fetch_liquid_stocks_and_warrants(
         trade_val = parse_number(get_any(row, ["TradeValue", "成交金額"]))
         close_px = parse_number(get_any(row, ["ClosingPrice", "收盤價"]))
         tv_sh = parse_number(get_any(row, ["TradeVolume", "成交股數"]))
+        chg_val = parse_number(get_any(row, ["Change", "漲跌價差"]))
         if sid and not np.isnan(tv_sh) and tv_sh > 0:
             all_vol_lots[sid] = tv_sh / 1000.0
         if sid and not np.isnan(trade_val) and trade_val > 0:
             all_val_k[sid] = trade_val / 1000.0
+
+        if ORDINARY_STOCK_RE.match(sid) or sid in popular_etfs:
+            _put_index_entry(sid, name, 0, close_px, chg_val, trade_val)
 
         if ORDINARY_STOCK_RE.match(sid):
             _register_stock_name(sid, name)
@@ -461,7 +479,6 @@ def fetch_liquid_stocks_and_warrants(
                 open_px = parse_number(get_any(row, ["OpeningPrice", "開盤價"]))
                 high_px = parse_number(get_any(row, ["HighestPrice", "最高價"]))
                 low_px = parse_number(get_any(row, ["LowestPrice", "最低價"]))
-                chg_val = parse_number(get_any(row, ["Change", "漲跌價差"]))
                 vol_shares = parse_number(get_any(row, ["TradeVolume", "成交股數"]))
                 records.append({
                     "id": sid,
@@ -498,10 +515,14 @@ def fetch_liquid_stocks_and_warrants(
         trade_val = parse_number(get_any(row, ["TransactionAmount", "成交金額(元)"]))
         close_px = parse_number(get_any(row, ["Close", "收盤"]))
         tv_sh = parse_number(get_any(row, ["TradingShares", "成交股數"]))
+        chg_val = parse_number(get_any(row, ["Change", "漲跌"]))
         if sid and not np.isnan(tv_sh) and tv_sh > 0:
             all_vol_lots[sid] = tv_sh / 1000.0
         if sid and not np.isnan(trade_val) and trade_val > 0:
             all_val_k[sid] = trade_val / 1000.0
+
+        if ORDINARY_STOCK_RE.match(sid) or sid in popular_etfs:
+            _put_index_entry(sid, name, 1, close_px, chg_val, trade_val)
 
         if ORDINARY_STOCK_RE.match(sid):
             _register_stock_name(sid, name)
@@ -509,7 +530,6 @@ def fetch_liquid_stocks_and_warrants(
                 open_px = parse_number(get_any(row, ["Open", "開盤"]))
                 high_px = parse_number(get_any(row, ["High", "最高"]))
                 low_px = parse_number(get_any(row, ["Low", "最低"]))
-                chg_val = parse_number(get_any(row, ["Change", "漲跌"]))
                 vol_shares = parse_number(get_any(row, ["TradingShares", "成交股數"]))
                 records.append({
                     "id": sid,
@@ -532,7 +552,8 @@ def fetch_liquid_stocks_and_warrants(
     warrant_map = aggregate_warrants_from_rows(warrant_rows, name_to_id)
 
     records.sort(key=lambda x: x["valYi"], reverse=True)
-    return records[:max_stocks], market_dates, warrant_map, all_vol_lots, all_val_k
+    all_stock_index = sorted(stock_index_map.values(), key=lambda x: x[5], reverse=True)
+    return records[:max_stocks], market_dates, warrant_map, all_vol_lots, all_val_k, all_stock_index
 
 
 # ==============================================================================
@@ -3530,7 +3551,7 @@ def main():
     print(f"🚀 開始更新台股布林 × 動能節奏 × 權證大單 × 板塊資金流 v5.3 ({now_tw.strftime('%Y-%m-%d %H:%M:%S CST')})")
     print("=" * 76)
 
-    liquid_stocks, market_dates, warrant_map, all_vol_lots, all_val_k = fetch_liquid_stocks_and_warrants(
+    liquid_stocks, market_dates, warrant_map, all_vol_lots, all_val_k, all_stock_index = fetch_liquid_stocks_and_warrants(
         min_money=CONFIG["FETCH_MIN_TRADING_MONEY"],
         max_stocks=CONFIG["MAX_STOCKS"],
         exclude_etf=CONFIG["EXCLUDE_ETF"],
@@ -3774,6 +3795,7 @@ def main():
             "warrantUnderlyingCount": len(warrant_map),
             "futuresUnderlyingCount": len(futures_map),
             "stfContractMap": {k: list(v) for k, v in stf_map.items()},
+            "stockIndex": all_stock_index if all_stock_index else (existing.get("meta", {}).get("stockIndex") or []),
             "marketWeather": market_weather,
             "marketMacro": market_macro,
             "sectorFlows": sector_flows,

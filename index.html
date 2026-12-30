@@ -2890,7 +2890,7 @@
     </div>
 
     <div class="search-bar-wrap" id="searchBarWrap">
-      <input type="text" class="search-input" id="searchInput" placeholder="輸入代號、股名或族群（支援任意 4 碼代號直開 TV 圖）..." />
+      <input type="text" class="search-input" id="searchInput" placeholder="輸入代號或股名（支援全市場 1,800+ 檔即時查線圖與評分）..." />
       <button class="btn" id="btnClearSearch">清除</button>
     </div>
     <div class="quick-tv-bar" id="quickTvLookupBar"></div>
@@ -4124,141 +4124,153 @@
     "2886":"EHF","2884":"FBF","2885":"FHF","1301":"CBF","1303":"CCF","2002":"CWF"
   };
 
+  const _onDemandStockCache = new Map();
+
+  function normalizeSingleStock(st) {
+    const instDaily = normInst(st.instDaily);
+    const lastInst = instDaily.length ? instDaily[instDaily.length - 1] : { foreign: 0, trust: 0, hedge: 0 };
+    const marginRaw = st.margin || {};
+    const warrantRaw = st.warrant || {};
+    const bars = {
+      M: normBars(st.bars && st.bars.M),
+      W: normBars(st.bars && st.bars.W),
+      D: normBars(st.bars && st.bars.D),
+      "60m": normBars(st.bars && st.bars["60m"]),
+      "30m": normBars(st.bars && st.bars["30m"])
+    };
+
+    const foreignDays = st.foreignDays != null ? Number(st.foreignDays) : calcSignedStreakJs(instDaily.map(x => x.foreign));
+    const trustDays = st.trustDays != null ? Number(st.trustDays) : calcSignedStreakJs(instDaily.map(x => x.trust));
+
+    // Compute JS momentum series so threshold sliders work live on BOTH v2 & v3 data.json
+    const dSeries = calcBarMomSeriesJs(bars.D);
+    const wSeries = calcBarMomSeriesJs(bars.W);
+    const rawMom = st.momentum || {};
+    const valYi = Number(st.valYi) || 0;
+    const inst5dYi = Number(st.inst5dYi) || 0;
+    const hedge1dLots = st.hedge1dLots != null ? Number(st.hedge1dLots) : lastInst.hedge;
+
+    const momDaily = dSeries.length ? +dSeries[dSeries.length - 1].toFixed(1) : (rawMom.daily != null ? Number(rawMom.daily) : 0);
+    const momDailyDelta = dSeries.length >= 2 ? +(dSeries[dSeries.length - 1] - dSeries[dSeries.length - 2]).toFixed(2) : (rawMom.dailyDelta != null ? Number(rawMom.dailyDelta) : 0);
+    const momWeekly = wSeries.length ? +wSeries[wSeries.length - 1].toFixed(1) : (rawMom.weekly != null ? Number(rawMom.weekly) : 0);
+    const momWeeklyDelta = wSeries.length >= 2 ? +(wSeries[wSeries.length - 1] - wSeries[wSeries.length - 2]).toFixed(2) : (rawMom.weeklyDelta != null ? Number(rawMom.weeklyDelta) : 0);
+
+    let momInst = rawMom.inst;
+    if (momInst == null) {
+      const ir = Math.max(-8, Math.min(8, (inst5dYi / Math.max(1, valYi)) * 10));
+      momInst = +(
+        Math.max(-5, Math.min(5, foreignDays * 1.1)) +
+        Math.max(-5, Math.min(6, trustDays * 1.4)) +
+        ir +
+        (hedge1dLots >= 50 ? 1.2 : (hedge1dLots <= -50 ? -1.2 : 0))
+      ).toFixed(1);
+    }
+
+    return {
+      id: String(st.id || ""),
+      name: String(st.name || ""),
+      market: String(st.market || "twse"),
+      sector: String(st.sector || ""),
+      theme: String(st.theme || resolveThemeJs(String(st.id || ""), String(st.sector || ""))),
+      _onDemand: !!st._onDemand,
+      valYi,
+      issuedSharesYi: Number(st.issuedSharesYi) || 0,
+      price: Number(st.price) || 0,
+      prevClose: Number(st.prevClose) || Number(st.price) || 0,
+      foreign1dLots: st.foreign1dLots != null ? Number(st.foreign1dLots) : lastInst.foreign,
+      trust1dLots: st.trust1dLots != null ? Number(st.trust1dLots) : lastInst.trust,
+      hedge1dLots,
+      foreign5dLots: Number(st.foreign5dLots) || 0,
+      trust5dLots: Number(st.trust5dLots) || 0,
+      dealerSelf5dLots: Number(st.dealerSelf5dLots) || 0,
+      hedge5dLots: Number(st.hedge5dLots) || 0,
+      dealer5dLots: Number(st.dealer5dLots) || 0,
+      foreignDays,
+      trustDays,
+      inst5dYi,
+      instDaily,
+      dMomSeries: dSeries,
+      momentum: {
+        daily: momDaily,
+        dailyDelta: momDailyDelta,
+        weekly: momWeekly,
+        weeklyDelta: momWeeklyDelta,
+        inst: Number(momInst) || 0
+      },
+      margin: {
+        bal: Number(marginRaw.bal) || 0,
+        chg: Number(marginRaw.chg) || 0,
+        chg5d: Number(marginRaw.chg5d) || 0,
+        decDays: Number(marginRaw.decDays) || 0,
+        limit: Number(marginRaw.limit) || 0,
+        usage: Number(marginRaw.usage) || 0,
+        shortBal: Number(marginRaw.shortBal) || 0,
+        shortRatio: Number(marginRaw.shortRatio) || 0
+      },
+      warrant: {
+        totalWan: Number(warrantRaw.totalWan) || 0,
+        callWan: Number(warrantRaw.callWan) || 0,
+        putWan: Number(warrantRaw.putWan) || 0,
+        callRatio: Number(warrantRaw.callRatio) || 0,
+        callCnt: Number(warrantRaw.callCnt) || 0,
+        putCnt: Number(warrantRaw.putCnt) || 0,
+        maxSingleWan: Number(warrantRaw.maxSingleWan) || 0,
+        topContracts: Array.isArray(warrantRaw.topContracts) ? warrantRaw.topContracts : [],
+        volRatio: Number(warrantRaw.volRatio) || 0,
+        toStockPct: Number(warrantRaw.toStockPct) || 0,
+        hotStreak: Number(warrantRaw.hotStreak) || 0,
+        _baseTotalWan: Number(warrantRaw.totalWan) || 0,
+        _avg5dWan: (Number(warrantRaw.totalWan) > 0 && Number(warrantRaw.volRatio) > 0)
+          ? +(Number(warrantRaw.totalWan) / Number(warrantRaw.volRatio)).toFixed(1)
+          : (Number(warrantRaw.totalWan) || 0)
+      },
+      futures: (() => {
+        const fRaw = st.futures || {};
+        const fallbackCode = BUILTIN_STF_BY_SID[String(st.id || "")] || "";
+        const fCode = String(fRaw.code || fallbackCode || "").trim();
+        const fMult = Number(fRaw.mult) || (fCode.startsWith("Q") && ["QDF","QLF","QEF","QVF","QWF","QRF","QTF","QUF","QSF","QPF"].includes(fCode) ? 100 : 2000);
+        const fVol = Number(fRaw.volContracts) || 0;
+        const fAvg = Number(fRaw.avg5dVol) || (fVol > 0 && Number(fRaw.volRatio) > 0 ? Math.round(fVol / Number(fRaw.volRatio)) : fVol);
+        return {
+          code: fCode,
+          mult: fMult,
+          nearMonth: String(fRaw.nearMonth || ""),
+          nearClose: Number(fRaw.nearClose) || 0,
+          nearChgPct: Number(fRaw.nearChgPct) || 0,
+          basis: Number(fRaw.basis) || 0,
+          basisPct: Number(fRaw.basisPct) || 0,
+          volContracts: fVol,
+          oiContracts: Number(fRaw.oiContracts) || 0,
+          oiChg: Number(fRaw.oiChg) || 0,
+          eqSpotLots: Number(fRaw.eqSpotLots) || 0,
+          toSpotPct: Number(fRaw.toSpotPct) || 0,
+          volRatio: Number(fRaw.volRatio) || 0,
+          avg5dVol: fAvg,
+          hist: Array.isArray(fRaw.hist) ? fRaw.hist : [],
+          isLive: false,
+          liveActualVol: 0
+        };
+      })(),
+      bars,
+      _basePrice: Number(st.price) || 0,
+      _basePrevClose: Number(st.prevClose) || Number(st.price) || 0,
+      _baseValYi: valYi,
+      _baseBarsD: bars.D.map(b => ({ ...b })),
+      _baseBarsW: bars.W.map(b => ({ ...b })),
+      _baseBarsM: bars.M.map(b => ({ ...b }))
+    };
+  }
+
   function ingestPayload(payload) {
     RAW_META = payload.meta || {};
-    ALL_STOCKS = (payload.stocks || []).map(st => {
-      const instDaily = normInst(st.instDaily);
-      const lastInst = instDaily.length ? instDaily[instDaily.length - 1] : { foreign: 0, trust: 0, hedge: 0 };
-      const marginRaw = st.margin || {};
-      const warrantRaw = st.warrant || {};
-      const bars = {
-        M: normBars(st.bars && st.bars.M),
-        W: normBars(st.bars && st.bars.W),
-        D: normBars(st.bars && st.bars.D),
-        "60m": normBars(st.bars && st.bars["60m"]),
-        "30m": normBars(st.bars && st.bars["30m"])
-      };
-
-      const foreignDays = st.foreignDays != null ? Number(st.foreignDays) : calcSignedStreakJs(instDaily.map(x => x.foreign));
-      const trustDays = st.trustDays != null ? Number(st.trustDays) : calcSignedStreakJs(instDaily.map(x => x.trust));
-
-      // Compute JS momentum series so threshold sliders work live on BOTH v2 & v3 data.json
-      const dSeries = calcBarMomSeriesJs(bars.D);
-      const wSeries = calcBarMomSeriesJs(bars.W);
-      const rawMom = st.momentum || {};
-      const valYi = Number(st.valYi) || 0;
-      const inst5dYi = Number(st.inst5dYi) || 0;
-      const hedge1dLots = st.hedge1dLots != null ? Number(st.hedge1dLots) : lastInst.hedge;
-
-      const momDaily = dSeries.length ? +dSeries[dSeries.length - 1].toFixed(1) : (rawMom.daily != null ? Number(rawMom.daily) : 0);
-      const momDailyDelta = dSeries.length >= 2 ? +(dSeries[dSeries.length - 1] - dSeries[dSeries.length - 2]).toFixed(2) : (rawMom.dailyDelta != null ? Number(rawMom.dailyDelta) : 0);
-      const momWeekly = wSeries.length ? +wSeries[wSeries.length - 1].toFixed(1) : (rawMom.weekly != null ? Number(rawMom.weekly) : 0);
-      const momWeeklyDelta = wSeries.length >= 2 ? +(wSeries[wSeries.length - 1] - wSeries[wSeries.length - 2]).toFixed(2) : (rawMom.weeklyDelta != null ? Number(rawMom.weeklyDelta) : 0);
-
-      let momInst = rawMom.inst;
-      if (momInst == null) {
-        const ir = Math.max(-8, Math.min(8, (inst5dYi / Math.max(1, valYi)) * 10));
-        momInst = +(
-          Math.max(-5, Math.min(5, foreignDays * 1.1)) +
-          Math.max(-5, Math.min(6, trustDays * 1.4)) +
-          ir +
-          (hedge1dLots >= 50 ? 1.2 : (hedge1dLots <= -50 ? -1.2 : 0))
-        ).toFixed(1);
-      }
-
-      return {
-        id: String(st.id || ""),
-        name: String(st.name || ""),
-        market: String(st.market || "twse"),
-        sector: String(st.sector || ""),
-        theme: String(st.theme || resolveThemeJs(String(st.id || ""), String(st.sector || ""))),
-        valYi,
-        issuedSharesYi: Number(st.issuedSharesYi) || 0,
-        price: Number(st.price) || 0,
-        prevClose: Number(st.prevClose) || Number(st.price) || 0,
-        foreign1dLots: st.foreign1dLots != null ? Number(st.foreign1dLots) : lastInst.foreign,
-        trust1dLots: st.trust1dLots != null ? Number(st.trust1dLots) : lastInst.trust,
-        hedge1dLots,
-        foreign5dLots: Number(st.foreign5dLots) || 0,
-        trust5dLots: Number(st.trust5dLots) || 0,
-        dealerSelf5dLots: Number(st.dealerSelf5dLots) || 0,
-        hedge5dLots: Number(st.hedge5dLots) || 0,
-        dealer5dLots: Number(st.dealer5dLots) || 0,
-        foreignDays,
-        trustDays,
-        inst5dYi,
-        instDaily,
-        dMomSeries: dSeries,
-        momentum: {
-          daily: momDaily,
-          dailyDelta: momDailyDelta,
-          weekly: momWeekly,
-          weeklyDelta: momWeeklyDelta,
-          inst: Number(momInst) || 0
-        },
-        margin: {
-          bal: Number(marginRaw.bal) || 0,
-          chg: Number(marginRaw.chg) || 0,
-          chg5d: Number(marginRaw.chg5d) || 0,
-          decDays: Number(marginRaw.decDays) || 0,
-          limit: Number(marginRaw.limit) || 0,
-          usage: Number(marginRaw.usage) || 0,
-          shortBal: Number(marginRaw.shortBal) || 0,
-          shortRatio: Number(marginRaw.shortRatio) || 0
-        },
-        warrant: {
-          totalWan: Number(warrantRaw.totalWan) || 0,
-          callWan: Number(warrantRaw.callWan) || 0,
-          putWan: Number(warrantRaw.putWan) || 0,
-          callRatio: Number(warrantRaw.callRatio) || 0,
-          callCnt: Number(warrantRaw.callCnt) || 0,
-          putCnt: Number(warrantRaw.putCnt) || 0,
-          maxSingleWan: Number(warrantRaw.maxSingleWan) || 0,
-          topContracts: Array.isArray(warrantRaw.topContracts) ? warrantRaw.topContracts : [],
-          volRatio: Number(warrantRaw.volRatio) || 0,
-          toStockPct: Number(warrantRaw.toStockPct) || 0,
-          hotStreak: Number(warrantRaw.hotStreak) || 0,
-          _baseTotalWan: Number(warrantRaw.totalWan) || 0,
-          _avg5dWan: (Number(warrantRaw.totalWan) > 0 && Number(warrantRaw.volRatio) > 0)
-            ? +(Number(warrantRaw.totalWan) / Number(warrantRaw.volRatio)).toFixed(1)
-            : (Number(warrantRaw.totalWan) || 0)
-        },
-        futures: (() => {
-          const fRaw = st.futures || {};
-          const fallbackCode = BUILTIN_STF_BY_SID[String(st.id || "")] || "";
-          const fCode = String(fRaw.code || fallbackCode || "").trim();
-          const fMult = Number(fRaw.mult) || (fCode.startsWith("Q") && ["QDF","QLF","QEF","QVF","QWF","QRF","QTF","QUF","QSF","QPF"].includes(fCode) ? 100 : 2000);
-          const fVol = Number(fRaw.volContracts) || 0;
-          const fAvg = Number(fRaw.avg5dVol) || (fVol > 0 && Number(fRaw.volRatio) > 0 ? Math.round(fVol / Number(fRaw.volRatio)) : fVol);
-          return {
-            code: fCode,
-            mult: fMult,
-            nearMonth: String(fRaw.nearMonth || ""),
-            nearClose: Number(fRaw.nearClose) || 0,
-            nearChgPct: Number(fRaw.nearChgPct) || 0,
-            basis: Number(fRaw.basis) || 0,
-            basisPct: Number(fRaw.basisPct) || 0,
-            volContracts: fVol,
-            oiContracts: Number(fRaw.oiContracts) || 0,
-            oiChg: Number(fRaw.oiChg) || 0,
-            eqSpotLots: Number(fRaw.eqSpotLots) || 0,
-            toSpotPct: Number(fRaw.toSpotPct) || 0,
-            volRatio: Number(fRaw.volRatio) || 0,
-            avg5dVol: fAvg,
-            hist: Array.isArray(fRaw.hist) ? fRaw.hist : [],
-            isLive: false,
-            liveActualVol: 0
-          };
-        })(),
-        bars,
-        _basePrice: Number(st.price) || 0,
-        _basePrevClose: Number(st.prevClose) || Number(st.price) || 0,
-        _baseValYi: valYi,
-        _baseBarsD: bars.D.map(b => ({ ...b })),
-        _baseBarsW: bars.W.map(b => ({ ...b })),
-        _baseBarsM: bars.M.map(b => ({ ...b }))
-      };
-    }).filter(s => s.id && s.price > 0);
+    ALL_STOCKS = (payload.stocks || []).map(normalizeSingleStock).filter(s => s.id && s.price > 0);
+    // 保留本次已即時查詢載入的非高量池個股
+    if (_onDemandStockCache.size) {
+      const poolIds = new Set(ALL_STOCKS.map(s => s.id));
+      _onDemandStockCache.forEach((stObj, sid) => {
+        if (!poolIds.has(sid)) ALL_STOCKS.push(stObj);
+      });
+    }
 
     KEY_BRANCHES = Array.isArray(payload.keyBranches) ? payload.keyBranches.filter(b => b && b.name) : [];
     if (!FAV_BRANCHES_INIT && KEY_BRANCHES.length) {
@@ -6026,31 +6038,37 @@
   }
 
   function getFilteredList() {
-    let list = EVALUATED.filter(st => st.passMoney || cfg.nav === "fav");
+    const q = cfg.search.trim().toLowerCase();
+    let list;
+    if (q && cfg.nav === "screener") {
+      // 使用者主動輸入關鍵字搜尋時，自動跨過目前分類標籤與門檻，搜尋全池個股
+      list = EVALUATED.slice();
+    } else {
+      list = EVALUATED.filter(st => st.passMoney || cfg.nav === "fav");
 
-    if (cfg.nav === "screener") {
-      if (cfg.chip === "sa_high") list = list.filter(x => x.grade === "S" || x.grade === "A");
-      else if (cfg.chip === "full_res") list = list.filter(x => (x.sectorQuad === "rising" || x.sectorQuad === "rotating") && x.momScore >= 70 && x.chipScore >= 65);
-      else if (cfg.chip === "rising_mom") list = list.filter(x => x.sectorQuad === "rising" && x.momScore >= 65);
-      else if (cfg.chip === "mom_chip") list = list.filter(x => x.momScore >= 70 && x.chipScore >= 70);
-      else if (cfg.chip === "mom_strong") list = list.filter(x => x.momentum.daily >= cfg.momMin || x.momScore >= 75);
-      else if (cfg.chip === "mom_new") list = list.filter(x => x.buyD || (x.passMoney && x.momFresh));
-      else if (cfg.chip === "buy_a") list = list.filter(x => x.buyA);
-      else if (cfg.chip === "buy_b") list = list.filter(x => x.buyB);
-      else if (cfg.chip === "buy_c") list = list.filter(x => x.buyC);
-      else if (cfg.chip === "warrant_hot") list = list.filter(x => x.warrantHot);
-      else if (cfg.chip === "futures_hot") list = list.filter(x => x.futuresHot);
-      else if (cfg.chip === "margin_dec") list = list.filter(x => x.marginClean);
-      else if (cfg.chip === "both_buy") list = list.filter(x => x.bothBuy);
-      else if (cfg.chip === "in_entry") list = list.filter(x => x.tradePlan && x.tradePlan.status === "in_zone");
-      else if (cfg.chip === "rr_good") list = list.filter(x => x.tradePlan && x.tradePlan.mode !== "avoid" && x.tradePlan.status !== "broken" && x.tradePlan.rr2 >= 2.0);
+      if (cfg.nav === "screener") {
+        if (cfg.chip === "sa_high") list = list.filter(x => x.grade === "S" || x.grade === "A");
+        else if (cfg.chip === "full_res") list = list.filter(x => (x.sectorQuad === "rising" || x.sectorQuad === "rotating") && x.momScore >= 70 && x.chipScore >= 65);
+        else if (cfg.chip === "rising_mom") list = list.filter(x => x.sectorQuad === "rising" && x.momScore >= 65);
+        else if (cfg.chip === "mom_chip") list = list.filter(x => x.momScore >= 70 && x.chipScore >= 70);
+        else if (cfg.chip === "mom_strong") list = list.filter(x => x.momentum.daily >= cfg.momMin || x.momScore >= 75);
+        else if (cfg.chip === "mom_new") list = list.filter(x => x.buyD || (x.passMoney && x.momFresh));
+        else if (cfg.chip === "buy_a") list = list.filter(x => x.buyA);
+        else if (cfg.chip === "buy_b") list = list.filter(x => x.buyB);
+        else if (cfg.chip === "buy_c") list = list.filter(x => x.buyC);
+        else if (cfg.chip === "warrant_hot") list = list.filter(x => x.warrantHot);
+        else if (cfg.chip === "futures_hot") list = list.filter(x => x.futuresHot);
+        else if (cfg.chip === "margin_dec") list = list.filter(x => x.marginClean);
+        else if (cfg.chip === "both_buy") list = list.filter(x => x.bothBuy);
+        else if (cfg.chip === "in_entry") list = list.filter(x => x.tradePlan && x.tradePlan.status === "in_zone");
+        else if (cfg.chip === "rr_good") list = list.filter(x => x.tradePlan && x.tradePlan.mode !== "avoid" && x.tradePlan.status !== "broken" && x.tradePlan.rr2 >= 2.0);
 
-      list = applyScreenerSubFilters(list);
-    } else if (cfg.nav === "fav") {
-      list = EVALUATED.filter(x => FAVORITES.has(x.id));
+        list = applyScreenerSubFilters(list);
+      } else if (cfg.nav === "fav") {
+        list = EVALUATED.filter(x => FAVORITES.has(x.id));
+      }
     }
 
-    const q = cfg.search.trim().toLowerCase();
     if (q) list = list.filter(x => `${x.id} ${x.name} ${x.sector} ${x.theme}`.toLowerCase().includes(q));
 
     const sortKey = (cfg.nav === "screener" && cfg.chip === "mom_strong" && cfg.sort === "score") ? "momScore" : cfg.sort;
@@ -7544,6 +7562,12 @@
       ["valYi", "成交值"]
     ];
 
+    const rawQ = (cfg.search || "").trim();
+    const outMatchesHtml = rawQ ? renderOutsidePoolMatchesHtml(rawQ) : "";
+    const crossHintHtml = (rawQ && (cfg.chip !== "pool" || activeFlt > 0))
+      ? `<div style="margin:0 14px 8px;padding:6px 10px;border-radius:8px;background:var(--gold-dim);border:1px solid var(--border);font-size:11.5px;color:var(--gold);">🔍 搜尋「<strong>${rawQ.replace(/</g, "&lt;")}</strong>」已自動跨分類搜尋全池（不受目前篩選標籤限制）</div>`
+      : "";
+
     return `
       <div class="scr-toolbar">
         <div style="display:flex;align-items:center;gap:6px;">
@@ -7563,8 +7587,10 @@
         </div>
       </div>
       ${renderScreenerFilterDrawer()}
+      ${crossHintHtml}
       <div style="padding:0 14px;">
-        ${renderCleanStockListHtml(list, { showRank: true })}
+        ${(list.length || !outMatchesHtml) ? renderCleanStockListHtml(list, { showRank: true }) : ""}
+        ${outMatchesHtml}
       </div>
     `;
   }
@@ -10784,10 +10810,11 @@ if condition_big and (condition_buyA or condition_buyC) then ret = 1;`;
     if (openKbEl) {
       const sid = openKbEl.dataset.openKb;
       const sname = openKbEl.dataset.openKbName || sid;
-      if (!findAnyStock(sid)) {
-        _tempPlaceholderStock = buildTwOfficialPlaceholder(sid, sname);
+      if (EVALUATED.some(x => x.id === sid)) {
+        openDetail(sid);
+      } else {
+        loadOnDemandStock(sid, sname);
       }
-      openDetail(sid);
       return;
     }
 
@@ -10819,7 +10846,17 @@ if condition_big and (condition_buyA or condition_buyC) then ret = 1;`;
       return;
     }
 
-    // Favorite / Open Detail
+    // Favorite / Open Detail / On-Demand All-Market Lookup
+    const loadOdBtn = e.target.closest("[data-load-ondemand]");
+    if (loadOdBtn) {
+      e.stopPropagation();
+      loadOnDemandStock(
+        loadOdBtn.dataset.loadOndemand,
+        loadOdBtn.dataset.odName || "",
+        loadOdBtn.dataset.odMkt || ""
+      );
+      return;
+    }
     const favBtn = e.target.closest("[data-fav]");
     if (favBtn) {
       e.stopPropagation();
@@ -10842,10 +10879,345 @@ if condition_big and (condition_buyA or condition_buyC) then ret = 1;`;
     }
   });
 
+  // ==========================================================================
+  // 8B. 全市場 1,800+ 檔台股任意搜尋與即時載入引擎 (FinMind 日K/法人 + Worker 即時價)
+  // ==========================================================================
+  let _remoteStockDir = null;
+  let _remoteDirLoading = false;
+  const _onDemandLoadingSet = new Set();
+
+  function getFullStockDirectory() {
+    if (RAW_META && Array.isArray(RAW_META.stockIndex) && RAW_META.stockIndex.length > 200) {
+      return RAW_META.stockIndex;
+    }
+    if (Array.isArray(_remoteStockDir) && _remoteStockDir.length) {
+      return _remoteStockDir;
+    }
+    try {
+      const cached = JSON.parse(localStorage.getItem("tw_bb_stock_dir_v86") || "null");
+      if (cached && Array.isArray(cached.items) && cached.items.length > 200 && (Date.now() - (cached.ts || 0) < 86400_000 * 3)) {
+        _remoteStockDir = cached.items;
+        return _remoteStockDir;
+      }
+    } catch (_) {}
+    return [];
+  }
+
+  async function ensureRemoteStockDirectory() {
+    if (getFullStockDirectory().length > 200 || _remoteDirLoading) return;
+    _remoteDirLoading = true;
+    try {
+      const resp = await fetch("https://api.finmindtrade.com/api/v4/data?dataset=TaiwanStockInfo", { cache: "default" });
+      if (!resp.ok) return;
+      const j = await resp.json();
+      const rows = Array.isArray(j?.data) ? j.data : [];
+      const seen = new Set();
+      const out = [];
+      const popEtfs = new Set(["0050","0056","00878","006208","00919","00929","00713","00631L","00675L","00940","00939","0052","00881","00922"]);
+      for (const r of rows) {
+        const sid = String(r.stock_id || "").trim();
+        const name = String(r.stock_name || "").trim();
+        if (!sid || !name || seen.has(sid)) continue;
+        if (!/^[1-9]\d{3}$/.test(sid) && !popEtfs.has(sid)) continue;
+        const tp = String(r.type || "").toLowerCase();
+        if (tp && tp !== "twse" && tp !== "tpex") continue;
+        seen.add(sid);
+        out.push([sid, name, tp === "tpex" ? 1 : 0, 0, 0, 0]);
+      }
+      if (out.length > 200) {
+        _remoteStockDir = out;
+        try { localStorage.setItem("tw_bb_stock_dir_v86", JSON.stringify({ ts: Date.now(), items: out })); } catch (_) {}
+        if ((cfg.search || "").trim()) {
+          updateQuickSearchTvHint();
+          if (cfg.nav === "screener") renderApp();
+        }
+      }
+    } catch (_) {
+    } finally {
+      _remoteDirLoading = false;
+    }
+  }
+
+  function searchOutsidePool(rawQuery, limit = 10) {
+    const q = String(rawQuery || "").trim().toLowerCase();
+    if (!q) return [];
+    const poolIds = new Set(EVALUATED.map(x => x.id));
+    const matches = [];
+    const seen = new Set();
+    const pushItem = (id, name, mkt, close, chgPct, valYi) => {
+      if (!id || poolIds.has(id) || seen.has(id)) return;
+      seen.add(id);
+      matches.push({ id, name: name || id, market: mkt === 1 || mkt === "tpex" ? "tpex" : "twse", close: Number(close) || 0, chgPct: Number(chgPct) || 0, valYi: Number(valYi) || 0 });
+    };
+
+    const dir = getFullStockDirectory();
+    if (dir.length) {
+      // 精準代號／名稱開頭優先，再收模糊包含
+      for (const row of dir) {
+        const sid = String(row[0] || "");
+        const sname = String(row[1] || "");
+        if (sid.toLowerCase() === q || sname.toLowerCase() === q || sid.toLowerCase().startsWith(q) || sname.toLowerCase().startsWith(q)) {
+          pushItem(sid, sname, row[2], row[3], row[4], row[5]);
+          if (matches.length >= limit) break;
+        }
+      }
+      if (matches.length < limit) {
+        for (const row of dir) {
+          const sid = String(row[0] || "");
+          const sname = String(row[1] || "");
+          if (`${sid} ${sname}`.toLowerCase().includes(q)) {
+            pushItem(sid, sname, row[2], row[3], row[4], row[5]);
+            if (matches.length >= limit) break;
+          }
+        }
+      }
+    } else {
+      ensureRemoteStockDirectory();
+      // 若全市場名錄尚在背景載入，先從 34 家分點明細補撈已知股名
+      (KEY_BRANCHES || []).forEach(b => {
+        const sn = (b.windows && b.windows["1"]) || {};
+        [...(sn.buys || []), ...(sn.sells || []), ...(sn.buysAmt || []), ...(sn.sellsAmt || [])].forEach(r => {
+          const sid = String(r[0] || "").trim();
+          const sname = String(r[1] || "").trim();
+          if (sid && sname && `${sid} ${sname}`.toLowerCase().includes(q)) {
+            pushItem(sid, sname, "twse", 0, 0, 0);
+          }
+        });
+      });
+    }
+
+    // 若使用者直接輸入 4 碼代號或常見 ETF 代號，即使不在名錄也能直接查詢
+    const upQ = rawQuery.trim().toUpperCase();
+    if ((/^[1-9]\d{3}$/.test(upQ) || /^00\d{2,4}[A-Z]?$/.test(upQ)) && !poolIds.has(upQ) && !seen.has(upQ)) {
+      pushItem(upQ, upQ, "twse", 0, 0, 0);
+    }
+    return matches.slice(0, limit);
+  }
+
+  function renderOutsidePoolMatchesHtml(rawQuery) {
+    const hits = searchOutsidePool(rawQuery, 12);
+    if (!hits.length) return "";
+    return `
+      <div class="info-card" style="margin-top:10px;padding:11px;">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;margin-bottom:8px;">
+          <strong style="font-size:12.5px;color:var(--gold);">🌐 全市場即時查股（不在前 160 高量池 · 共 ${hits.length} 檔）</strong>
+          <span style="font-size:10.5px;color:var(--text-muted);">點一下即載入 K線＋布林＋法人＋即時價</span>
+        </div>
+        <div style="display:flex;flex-direction:column;gap:6px;">
+          ${hits.map(it => {
+            const loading = _onDemandLoadingSet.has(it.id);
+            const pxHtml = it.close > 0
+              ? `<span style="font-family:ui-monospace,monospace;font-size:12px;"><strong class="${it.chgPct >= 0 ? "c-up" : "c-down"}">${it.close.toFixed(2)}</strong> <span class="${it.chgPct >= 0 ? "c-up" : "c-down"}" style="font-size:10.5px;">(${it.chgPct >= 0 ? "+" : ""}${it.chgPct.toFixed(2)}%)</span></span>`
+              : `<span style="font-size:11px;color:var(--text-muted);">${it.market === "tpex" ? "上櫃" : "上市"}</span>`;
+            return `
+              <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 10px;border-radius:10px;background:var(--bg-sub);border:1px solid var(--border);cursor:pointer;" data-load-ondemand="${it.id}" data-od-name="${it.name.replace(/"/g, "&quot;")}" data-od-mkt="${it.market}">
+                <div style="min-width:0;flex:1;">
+                  <div style="display:flex;align-items:center;gap:6px;">
+                    <strong style="font-size:13.5px;color:var(--text-strong);">${it.id} ${it.name}</strong>
+                    <span class="pill-tag t-cyan" style="font-size:9.5px;padding:1px 5px;">${it.market === "tpex" ? "上櫃" : "上市"}</span>
+                  </div>
+                  <div style="margin-top:2px;">${pxHtml}${it.valYi > 0 ? `<span style="font-size:10.5px;color:var(--text-muted);margin-left:8px;">成交值 ${it.valYi.toFixed(2)} 億</span>` : ""}</div>
+                </div>
+                <button class="btn btn-gold" style="padding:5px 10px;font-size:11.5px;flex-shrink:0;" ${loading ? "disabled" : ""}>${loading ? "⏳ 載入中..." : "⚡ 載入分析"}</button>
+              </div>
+            `;
+          }).join("")}
+        </div>
+      </div>
+    `;
+  }
+
+  function aggregateBarsFromDailyJs(dailyRows, mode) {
+    const map = new Map();
+    for (const r of dailyRows) {
+      const key = mode === "W" ? getIsoWeekKey(r.date) : r.date.slice(0, 7);
+      if (!map.has(key)) {
+        map.set(key, { ts: r.ts, open: r.open, high: r.high, low: r.low, close: r.close, volume: r.volume });
+      } else {
+        const g = map.get(key);
+        g.ts = r.ts;
+        g.high = Math.max(g.high, r.high);
+        g.low = Math.min(g.low, r.low);
+        g.close = r.close;
+        g.volume += r.volume;
+      }
+    }
+    return Array.from(map.values()).map(g => [g.ts, g.open, g.high, g.low, g.close, Math.round(g.volume)]);
+  }
+
+  async function loadOnDemandStock(rawId, rawName = "", marketHint = "") {
+    const sid = String(rawId || "").trim().toUpperCase();
+    if (!sid) return;
+    if (EVALUATED.some(x => x.id === sid)) {
+      openDetail(sid);
+      return;
+    }
+    if (_onDemandLoadingSet.has(sid)) return;
+
+    // 從全市場名錄補齊名稱與上市/上櫃資訊
+    const dir = getFullStockDirectory();
+    const dirRow = dir.find(r => String(r[0]) === sid);
+    const sname = (rawName && rawName !== sid) ? rawName : (dirRow ? String(dirRow[1]) : sid);
+    let market = marketHint || (dirRow ? (dirRow[2] === 1 ? "tpex" : "twse") : "twse");
+
+    _onDemandLoadingSet.add(sid);
+    showToast(`⏳ 正在即時載入 ${sid} ${sname} 的 K線、法人與報價...`);
+    if (cfg.nav === "screener") renderApp();
+    updateQuickSearchTvHint();
+
+    try {
+      const now = new Date();
+      const dStart = new Date(now.getTime() - 400 * 86400_000).toISOString().slice(0, 10);
+      const iStart = new Date(now.getTime() - 28 * 86400_000).toISOString().slice(0, 10);
+      const workerBase = (LIVE_CFG.workerUrl || "").trim().replace(/\/+$/, "");
+
+      const priceReq = fetch(`https://api.finmindtrade.com/api/v4/data?dataset=TaiwanStockPrice&data_id=${encodeURIComponent(sid)}&start_date=${dStart}`)
+        .then(r => r.ok ? r.json() : null).catch(() => null);
+      const instReq = fetch(`https://api.finmindtrade.com/api/v4/data?dataset=TaiwanStockInstitutionalInvestorsBuySell&data_id=${encodeURIComponent(sid)}&start_date=${iStart}`)
+        .then(r => r.ok ? r.json() : null).catch(() => null);
+      const symQuery = marketHint ? `${market === "tpex" ? "o" : "t"}${sid}` : `t${sid},o${sid}`;
+      const liveReq = workerBase
+        ? fetch(`${workerBase}/?symbols=${encodeURIComponent(symQuery)}&focus=${encodeURIComponent(sid)}`, { cache: "no-store" })
+            .then(r => r.ok ? r.json() : null).catch(() => null)
+        : Promise.resolve(null);
+
+      const [priceJson, instJson, liveJson] = await Promise.all([priceReq, instReq, liveReq]);
+
+      const rawPriceRows = Array.isArray(priceJson?.data) ? priceJson.data : [];
+      const dailyObjs = [];
+      for (const r of rawPriceRows) {
+        const c = Number(r.close);
+        if (!(c > 0)) continue;
+        const dt = String(r.date || "").slice(0, 10);
+        if (!dt) continue;
+        const ts = new Date(dt + "T13:30:00+08:00").getTime();
+        const o = Number(r.open) > 0 ? Number(r.open) : c;
+        const h = Number(r.max) > 0 ? Number(r.max) : Math.max(o, c);
+        const l = Number(r.min) > 0 ? Number(r.min) : Math.min(o, c);
+        const volLots = Math.max(0, Math.round((Number(r.Trading_Volume) || 0) / 1000));
+        const money = Number(r.Trading_money) || 0;
+        dailyObjs.push({ date: dt, ts, open: o, high: h, low: l, close: c, volume: volLots, money });
+      }
+
+      const liveQ = liveJson && liveJson.quotes ? liveJson.quotes[sid] : null;
+      if (liveQ && Number(liveQ.p) > 0) {
+        const liveDt = liveJson.date || getTwClockNow().dateStr;
+        const liveTs = new Date(liveDt + "T13:30:00+08:00").getTime();
+        const lp = Number(liveQ.p);
+        const lo = Number(liveQ.o) > 0 ? Number(liveQ.o) : lp;
+        const lh = Math.max(Number(liveQ.h) > 0 ? Number(liveQ.h) : lp, lp);
+        const ll = Math.min(Number(liveQ.l) > 0 ? Number(liveQ.l) : lp, lp);
+        const lv = Math.max(0, Math.round(Number(liveQ.v) || 0));
+        const liveRow = { date: liveDt, ts: liveTs, open: lo, high: lh, low: ll, close: lp, volume: lv, money: lv * 1000 * lp };
+        if (dailyObjs.length && dailyObjs[dailyObjs.length - 1].date === liveDt) {
+          dailyObjs[dailyObjs.length - 1] = liveRow;
+        } else if (!dailyObjs.length || liveDt > dailyObjs[dailyObjs.length - 1].date) {
+          dailyObjs.push(liveRow);
+        }
+      }
+
+      if (!dailyObjs.length) {
+        // FinMind 與 Worker 都沒拿到 K 線 -> 退回 TradingView 官方圖不卡死
+        _tempPlaceholderStock = buildTwOfficialPlaceholder(sid, sname);
+        if (dirRow && dirRow[3] > 0) {
+          _tempPlaceholderStock.price = Number(dirRow[3]);
+          _tempPlaceholderStock.chgPct = Number(dirRow[4]) || 0;
+          _tempPlaceholderStock.market = market;
+        }
+        openDetail(sid);
+        showToast(`⚠ ${sid} 歷史日K暫時受限，已改開 TradingView 官方圖`);
+        return;
+      }
+
+      // 彙總三大法人日明細
+      const instByDate = new Map();
+      const rawInstRows = Array.isArray(instJson?.data) ? instJson.data : [];
+      for (const r of rawInstRows) {
+        const dt = String(r.date || "").slice(0, 10);
+        if (!dt) continue;
+        if (!instByDate.has(dt)) instByDate.set(dt, { date: dt, foreign: 0, trust: 0, dealerSelf: 0, hedge: 0 });
+        const b = instByDate.get(dt);
+        const netLots = Math.round(((Number(r.buy) || 0) - (Number(r.sell) || 0)) / 1000);
+        const nm = String(r.name || "");
+        if (nm === "Foreign_Investor" || nm === "Foreign_Dealer_Self") b.foreign += netLots;
+        else if (nm === "Investment_Trust") b.trust += netLots;
+        else if (nm === "Dealer_self") b.dealerSelf += netLots;
+        else if (nm === "Dealer_Hedging") b.hedge += netLots;
+      }
+      const instSorted = Array.from(instByDate.values()).sort((a, b) => a.date.localeCompare(b.date));
+      const instDaily = instSorted.slice(-10).map(x => [x.date, x.foreign, x.trust, x.dealerSelf, x.hedge]);
+      const last5 = instSorted.slice(-5);
+      const foreign5dLots = last5.reduce((s, x) => s + x.foreign, 0);
+      const trust5dLots = last5.reduce((s, x) => s + x.trust, 0);
+      const dealerSelf5dLots = last5.reduce((s, x) => s + x.dealerSelf, 0);
+      const hedge5dLots = last5.reduce((s, x) => s + x.hedge, 0);
+      const last1 = instSorted.length ? instSorted[instSorted.length - 1] : { foreign: 0, trust: 0, hedge: 0 };
+
+      const lastBar = dailyObjs[dailyObjs.length - 1];
+      const prevBar = dailyObjs.length >= 2 ? dailyObjs[dailyObjs.length - 2] : lastBar;
+      const price = (liveQ && Number(liveQ.p) > 0) ? Number(liveQ.p) : lastBar.close;
+      const prevClose = (liveQ && Number(liveQ.y) > 0) ? Number(liveQ.y) : prevBar.close;
+      const valYi = lastBar.money > 0 ? +(lastBar.money / 1e8).toFixed(2) : (dirRow ? Number(dirRow[5]) || 0 : +((lastBar.volume * 1000 * price) / 1e8).toFixed(2));
+      const inst5dYi = +(((foreign5dLots + trust5dLots + dealerSelf5dLots + hedge5dLots) * 1000 * price) / 1e8).toFixed(2);
+
+      const barsD = dailyObjs.slice(-180).map(r => [r.ts, r.open, r.high, r.low, r.close, r.volume]);
+      const barsW = aggregateBarsFromDailyJs(dailyObjs, "W").slice(-60);
+      const barsM = aggregateBarsFromDailyJs(dailyObjs, "M").slice(-24);
+
+      const normStock = normalizeSingleStock({
+        id: sid,
+        name: sname,
+        market,
+        sector: market === "tpex" ? "上櫃即時查股" : "上市即時查股",
+        theme: resolveThemeJs(sid, ""),
+        _onDemand: true,
+        valYi,
+        price,
+        prevClose,
+        foreign1dLots: last1.foreign,
+        trust1dLots: last1.trust,
+        hedge1dLots: last1.hedge,
+        foreign5dLots,
+        trust5dLots,
+        dealerSelf5dLots,
+        hedge5dLots,
+        dealer5dLots: dealerSelf5dLots + hedge5dLots,
+        inst5dYi,
+        instDaily,
+        bars: { M: barsM, W: barsW, D: barsD, "60m": [], "30m": [] }
+      });
+
+      _onDemandStockCache.set(sid, normStock);
+      const existIdx = ALL_STOCKS.findIndex(x => x.id === sid);
+      if (existIdx >= 0) ALL_STOCKS[existIdx] = normStock;
+      else ALL_STOCKS.push(normStock);
+
+      evaluateAll();
+      if (normStock.bars.D.length >= 20 && tvState.engine === "official") {
+        tvState.engine = "custom";
+      }
+      renderApp();
+      updateQuickSearchTvHint();
+      openDetail(sid);
+      showToast(`✅ 已載入 ${sid} ${sname} 完整布林 K線、評分與法人籌碼！`);
+    } catch (err) {
+      _tempPlaceholderStock = buildTwOfficialPlaceholder(sid, sname);
+      openDetail(sid);
+      showToast(`⚠ ${sid} 即時載入失敗（${err?.message || "網路異常"}），已開 TradingView 圖`);
+    } finally {
+      _onDemandLoadingSet.delete(sid);
+      if (cfg.nav === "screener") renderApp();
+      updateQuickSearchTvHint();
+    }
+  }
+
   document.getElementById("btnToggleSearch").onclick = () => {
     const w = document.getElementById("searchBarWrap");
     w.classList.toggle("open");
-    if (w.classList.contains("open")) document.getElementById("searchInput").focus();
+    if (w.classList.contains("open")) {
+      document.getElementById("searchInput").focus();
+      ensureRemoteStockDirectory();
+    }
   };
   document.getElementById("searchInput").oninput = e => {
     cfg.search = e.target.value;
@@ -10856,22 +11228,55 @@ if condition_big and (condition_buyA or condition_buyC) then ret = 1;`;
     const bar = document.getElementById("quickTvLookupBar");
     if (!bar) return;
     const raw = (cfg.search || "").trim();
-    if (/^[1-9]\d{3}$/.test(raw) && !EVALUATED.some(x => x.id === raw)) {
-      bar.style.display = "flex";
-      bar.innerHTML = `<span style="font-size:12px;color:var(--text-sub);">代號 <strong>${raw}</strong> 不在高量池內</span><button class="btn btn-gold" id="btnOpenCustomTv" data-tv-code="${raw}" style="padding:4px 10px;font-size:11.5px;">📺 開啟 ${raw} TradingView K線</button>`;
-    } else {
+    if (!raw) {
       bar.style.display = "none";
+      return;
     }
+    const q = raw.toLowerCase();
+    const poolHits = EVALUATED.filter(x => `${x.id} ${x.name}`.toLowerCase().includes(q)).slice(0, 4);
+    const outHits = searchOutsidePool(raw, 4);
+
+    // 若使用者在「選股」頁且結果已列於下方，只在有池外個股或在其他分頁時顯示快速跳轉列
+    if (cfg.nav === "screener" && !outHits.length) {
+      bar.style.display = "none";
+      return;
+    }
+    if (!poolHits.length && !outHits.length) {
+      bar.style.display = "none";
+      return;
+    }
+    bar.style.display = "flex";
+    bar.style.flexWrap = "wrap";
+    bar.style.gap = "6px";
+    const pills = [];
+    if (cfg.nav !== "screener") {
+      poolHits.forEach(s => {
+        pills.push(`<button class="btn" data-quick-open="${s.id}" style="padding:4px 9px;font-size:11.5px;">📈 ${s.id} ${s.name} <strong class="${s.chgPct >= 0 ? "c-up" : "c-down"}">${s.price.toFixed(1)}</strong></button>`);
+      });
+    }
+    outHits.forEach(it => {
+      const loading = _onDemandLoadingSet.has(it.id);
+      pills.push(`<button class="btn btn-gold" data-load-ondemand="${it.id}" data-od-name="${it.name.replace(/"/g, "&quot;")}" data-od-mkt="${it.market}" style="padding:4px 9px;font-size:11.5px;" ${loading ? "disabled" : ""}>${loading ? "⏳" : "⚡"} ${it.id} ${it.name}${it.close > 0 ? ` (${it.close})` : ""}</button>`);
+    });
+    bar.innerHTML = `<span style="font-size:11px;color:var(--text-muted);width:100%;">全市場快速直達（點一下開啟完整線圖與評分）：</span>${pills.join("")}`;
   }
   document.addEventListener("click", e => {
+    const qOpen = e.target.closest("[data-quick-open]");
+    if (qOpen) {
+      openDetail(qOpen.dataset.quickOpen);
+      return;
+    }
+    const odBtn = e.target.closest("#quickTvLookupBar [data-load-ondemand]");
+    if (odBtn) {
+      loadOnDemandStock(odBtn.dataset.loadOndemand, odBtn.dataset.odName || "", odBtn.dataset.odMkt || "");
+      return;
+    }
     const btn = e.target.closest("#btnOpenCustomTv");
     if (btn) {
-      const code = btn.dataset.tvCode;
-      _tempPlaceholderStock = buildTwOfficialPlaceholder(code, code);
-      openDetail(code);
+      loadOnDemandStock(btn.dataset.tvCode, btn.dataset.tvCode);
     }
   });
-  document.getElementById("btnClearSearch").onclick = () => { cfg.search = ""; document.getElementById("searchInput").value = ""; renderApp(); };
+  document.getElementById("btnClearSearch").onclick = () => { cfg.search = ""; document.getElementById("searchInput").value = ""; updateQuickSearchTvHint(); renderApp(); };
   document.getElementById("sortSelect").onchange = e => { cfg.sort = e.target.value; cfg.sortReverse = false; saveStrategyCfg("auto"); renderApp(); };
   document.getElementById("btnQuickSort").onclick = () => { cfg.sortReverse = !cfg.sortReverse; saveStrategyCfg("auto"); renderApp(); showToast(cfg.sortReverse ? "已反轉排序" : "已恢復預設排序"); };
   document.getElementById("modeBadge").onclick = () => {
