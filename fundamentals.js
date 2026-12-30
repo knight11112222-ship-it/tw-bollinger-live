@@ -519,14 +519,15 @@
   }
 
   async function callDirectGemini(apiKey, promptText) {
-    const models = ["gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-2.0-flash"];
+    const models = ["gemini-3.8-flash", "gemini-3.7-flash", "gemini-2.5-flash", "gemini-2.5-flash-lite"];
     let lastErr = "Gemini 呼叫失敗";
-    for (const model of models) {
+
+    const tryModel = async (model) => {
       for (const useSearch of [true, false]) {
         try {
           const body = {
             contents: [{ role: "user", parts: [{ text: promptText }] }],
-            generationConfig: { temperature: 0.35, maxOutputTokens: 1100 }
+            generationConfig: { temperature: 0.35, maxOutputTokens: 1200 }
           };
           if (useSearch) body.tools = [{ google_search: {} }];
           const resp = await fetch(
@@ -543,6 +544,8 @@
           const j = await resp.json().catch(() => ({}));
           if (!resp.ok) {
             lastErr = (j && j.error && j.error.message) ? j.error.message : `HTTP ${resp.status}`;
+            // 404 / deprecated -> no need to retry without search on same model
+            if (resp.status === 404 || /no longer available|not found/i.test(lastErr)) break;
             continue;
           }
           const parts = (j && j.candidates && j.candidates[0] && j.candidates[0].content && j.candidates[0].content.parts) || [];
@@ -552,7 +555,33 @@
           lastErr = err && err.message ? err.message : "連線失敗";
         }
       }
+      return null;
+    };
+
+    for (const m of models) {
+      const hit = await tryModel(m);
+      if (hit) return hit;
     }
+
+    // Dynamic auto-discovery fallback so future model retirements never break the button
+    try {
+      const mr = await fetch("https://generativelanguage.googleapis.com/v1beta/models", {
+        headers: { "x-goog-api-key": apiKey }
+      });
+      if (mr.ok) {
+        const mj = await mr.json().catch(() => ({}));
+        const avail = (Array.isArray(mj && mj.models) ? mj.models : [])
+          .filter(x => Array.isArray(x.supportedGenerationMethods) && x.supportedGenerationMethods.includes("generateContent"))
+          .map(x => String(x.name || "").replace(/^models\//, ""))
+          .filter(n => /gemini.*flash/i.test(n) && !models.includes(n))
+          .reverse();
+        for (const m of avail.slice(0, 2)) {
+          const hit = await tryModel(m);
+          if (hit) return hit;
+        }
+      }
+    } catch (_) {}
+
     return { ok: false, error: lastErr };
   }
 

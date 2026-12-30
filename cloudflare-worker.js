@@ -1902,11 +1902,11 @@ async function fetchMarketSnapshot(tokens, wantFutures, env = {}, opts = {}) {
 }
 
 async function callGeminiFundamental(apiKey, promptText, enableSearch = true, env = {}) {
-  const prefModel = String(env?.GEMINI_MODEL || "gemini-2.5-flash").trim();
-  const models = Array.from(new Set([prefModel, "gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-2.0-flash"].filter(Boolean)));
+  const prefModel = String(env?.GEMINI_MODEL || "gemini-3.8-flash").trim();
+  const models = Array.from(new Set([prefModel, "gemini-3.8-flash", "gemini-3.7-flash", "gemini-2.5-flash", "gemini-2.5-flash-lite"].filter(Boolean)));
   let lastErr = "Gemini API 呼叫失敗";
 
-  for (const model of models) {
+  const tryModel = async (model) => {
     const attempts = enableSearch ? [true, false] : [false];
     for (const useSearch of attempts) {
       const ctrl = new AbortController();
@@ -1914,7 +1914,7 @@ async function callGeminiFundamental(apiKey, promptText, enableSearch = true, en
       try {
         const body = {
           contents: [{ role: "user", parts: [{ text: promptText }] }],
-          generationConfig: { temperature: 0.35, maxOutputTokens: 1100 },
+          generationConfig: { temperature: 0.35, maxOutputTokens: 1200 },
         };
         if (useSearch) body.tools = [{ google_search: {} }];
         const resp = await fetch(
@@ -1933,14 +1933,12 @@ async function callGeminiFundamental(apiKey, promptText, enableSearch = true, en
         if (!resp.ok) {
           const msg = data?.error?.message || `HTTP ${resp.status}`;
           lastErr = `${model}: ${msg}`;
-          // 若是 search tool 不支援，往下嘗試關閉 search；若是 404/不支援模型則換下一個模型
+          if (resp.status === 404 || /no longer available|not found/i.test(msg)) break;
           continue;
         }
         const parts = data?.candidates?.[0]?.content?.parts || [];
         const text = parts.map((p) => p?.text || "").join("").trim();
-        if (text) {
-          return { ok: true, model, grounded: useSearch, text };
-        }
+        if (text) return { ok: true, model, grounded: useSearch, text };
         lastErr = `${model}: 回傳內容為空`;
       } catch (err) {
         lastErr = err?.message || "Gemini 請求逾時";
@@ -1948,7 +1946,32 @@ async function callGeminiFundamental(apiKey, promptText, enableSearch = true, en
         clearTimeout(timer);
       }
     }
+    return null;
+  };
+
+  for (const model of models) {
+    const hit = await tryModel(model);
+    if (hit) return hit;
   }
+
+  try {
+    const mr = await fetch("https://generativelanguage.googleapis.com/v1beta/models", {
+      headers: { "x-goog-api-key": apiKey },
+    });
+    if (mr.ok) {
+      const mj = await mr.json().catch(() => ({}));
+      const avail = (Array.isArray(mj?.models) ? mj.models : [])
+        .filter((x) => Array.isArray(x.supportedGenerationMethods) && x.supportedGenerationMethods.includes("generateContent"))
+        .map((x) => String(x.name || "").replace(/^models\//, ""))
+        .filter((n) => /gemini.*flash/i.test(n) && !models.includes(n))
+        .reverse();
+      for (const m of avail.slice(0, 2)) {
+        const hit = await tryModel(m);
+        if (hit) return hit;
+      }
+    }
+  } catch (_) {}
+
   return { ok: false, error: lastErr };
 }
 
