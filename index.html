@@ -2,7 +2,7 @@
 <html lang="zh-Hant">
 <head>
 <meta charset="UTF-8" />
-<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
 <title>台股布林 × 主委大叔風控 × 極速即時 v9.0</title>
 <link rel="preconnect" href="https://fonts.googleapis.com" />
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -3365,6 +3365,20 @@
     .fund-kpi-val { font-size: 15px; }
   }
 
+  /* Disable Accidental Page Pinch-Zoom & iOS Safari Input Auto-Zoom */
+  html, body {
+    touch-action: pan-y;
+    -webkit-text-size-adjust: 100%;
+  }
+  .chips-scroll, .top-subtabs, .mkt-ticker, .tv-fav-bar, .mom-tbl-wrap, .ai-flash-tags, .smb-tabs, .tv-drawer-tabs {
+    touch-action: pan-x pan-y;
+  }
+  @media (pointer: coarse), (max-width: 768px) {
+    .search-input, .worker-input, .paste-area, .rc-form-row input, .rc-form-row textarea {
+      font-size: 16px !important;
+    }
+  }
+
 </style>
 </head>
 <body>
@@ -3864,6 +3878,18 @@
 
 (function() {
   "use strict";
+
+  // Lock page-level pinch-zoom on iOS/Android (double-tap zoom disabled natively via touch-action)
+  ["gesturestart", "gesturechange", "gestureend"].forEach(ev => {
+    document.addEventListener(ev, e => {
+      if (!(e.target && e.target.id === "detailCanvas")) e.preventDefault();
+    }, { passive: false });
+  });
+  document.addEventListener("touchmove", e => {
+    if (e.touches && e.touches.length > 1 && !(e.target && e.target.id === "detailCanvas")) {
+      e.preventDefault();
+    }
+  }, { passive: false });
 
   // ==========================================================================
   // 0. Eye-Care 4-Theme Engine (v4.5: UI + Candlestick + Bubble + TV Widget)
