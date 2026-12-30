@@ -3002,8 +3002,8 @@
       <span>自選</span>
     </button>
     <button class="nav-item" data-nav="risk">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3l7 4v5c0 5-3.5 8-7 9-3.5-1-7-4-7-9V7l7-4z"/><path d="M9 12l2 2 4-4"/></svg>
-      <span>風控</span>
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 19h16M7 16V9M12 16V5M17 16v-4"/></svg>
+      <span>基本面</span>
     </button>
   </div>
 </nav>
@@ -3026,6 +3026,7 @@
         <div style="font-size:11.5px;color:var(--text-sub);margin-top:2px;" id="dMeta">--</div>
       </div>
       <div style="display:flex;align-items:center;gap:6px;flex-shrink:0;">
+        <button class="btn" id="dFundBtn" title="查詢基本面＋啟動 Antigravity 深度研報" style="padding:5px 8px;font-size:11.5px;">📊 基本面</button>
         <button class="btn" id="dFavBtn">♡ 自選</button>
         <button class="btn" id="dCloseBtn">✕</button>
       </div>
@@ -3370,7 +3371,8 @@
 <div class="swipe-edge-pill right" id="swipeEdgePill"></div>
 
 
-<script src="./risk-coach.js?v=81"></script>
+<script src="./risk-coach.js?v=89"></script>
+<script src="./fundamentals.js?v=89"></script>
 <script>
 
 (function() {
@@ -9209,6 +9211,23 @@
   }
 
 
+  function getFundCtx() {
+    return {
+      getEvaluated: () => EVALUATED,
+      getDigest: () => getDigestSummary(),
+      getFullDirectory: () => getFullStockDirectory(),
+      getFavorites: () => Array.from(FAVORITES),
+      getHeldIds: () => (window.RiskCoach && window.RiskCoach.getHeldStockIds) ? window.RiskCoach.getHeldStockIds() : [],
+      switchNav: (navId) => switchMainNav(navId, false),
+      rerender: () => renderApp(),
+      toast: (msg) => showToast(msg),
+      openStockOrLoad: (id, nm) => {
+        if (EVALUATED.some(x => x.id === id)) openDetail(id);
+        else loadOnDemandStock(id, nm);
+      }
+    };
+  }
+
   function renderApp() {
     const titles = {
       overview: "市場總覽",
@@ -9216,7 +9235,7 @@
       chips: "籌碼追蹤",
       flow: "動能板塊",
       fav: "我的自選",
-      risk: "主委×大叔風控"
+      risk: "基本面 & AI深研"
     };
     document.getElementById("pageTitle").textContent = titles[cfg.nav] || "市場總覽";
     const signalCnt = EVALUATED.filter(x => x.passMoney && (x.buyA || x.buyB || x.buyC || x.buyD || x.grade === "S")).length;
@@ -9255,7 +9274,9 @@
         setTimeout(paintBubble, 90);
       }
     } else if (cfg.nav === "risk") {
-      main.innerHTML = window.RiskCoach ? window.RiskCoach.renderRiskTabView(EVALUATED, getDigestSummary()) : `<div class="empty-state">風控模組載入中...</div>`;
+      main.innerHTML = window.FundamentalsHub
+        ? window.FundamentalsHub.renderTabView(getFundCtx())
+        : (window.RiskCoach ? window.RiskCoach.renderRiskTabView(EVALUATED, getDigestSummary()) : `<div class="empty-state">基本面模組載入中...</div>`);
     } else {
       main.innerHTML = renderFavHubView();
     }
@@ -10522,7 +10543,7 @@ if condition_big and (condition_buyA or condition_buyC) then ret = 1;`;
   // 9. Event Bindings
   // ==========================================================================
   const NAV_ORDER = ["overview", "screener", "chips", "flow", "fav", "risk"];
-  const NAV_LABELS = { overview: "總覽", screener: "選股", chips: "籌碼", flow: "動能板塊", fav: "自選", risk: "風控" };
+  const NAV_LABELS = { overview: "總覽", screener: "選股", chips: "籌碼", flow: "動能板塊", fav: "自選", risk: "基本面" };
   const tabScrollPos = { overview: 0, screener: 0, chips: 0, flow: 0, fav: 0, risk: 0 };
 
   function getRcCtx() {
@@ -10735,7 +10756,18 @@ if condition_big and (condition_buyA or condition_buyC) then ret = 1;`;
     renderApp();
   });
 
+  document.getElementById("mainView").addEventListener("input", e => {
+    if (window.FundamentalsHub && window.FundamentalsHub.handleUiInput(e, getFundCtx())) return;
+  });
+  document.getElementById("mainView").addEventListener("keydown", e => {
+    if (e.key === "Enter" && e.target && e.target.id === "fundSearchInput") {
+      e.preventDefault();
+      const goBtn = document.getElementById("btnFundSearchGo");
+      if (goBtn) goBtn.click();
+    }
+  });
   document.getElementById("mainView").addEventListener("click", e => {
+    if (window.FundamentalsHub && window.FundamentalsHub.handleUiClick(e, getFundCtx())) return;
     if (window.RiskCoach && window.RiskCoach.handleUiClick(e, getRcCtx())) return;
     if (e.target.closest("#btnLoadMoreStocks")) {
       e.stopPropagation();
@@ -11498,6 +11530,15 @@ if condition_big and (condition_buyA or condition_buyC) then ret = 1;`;
     if (window._pendingBgRender) { window._pendingBgRender = false; renderApp(); }
   }
   document.getElementById("dCloseBtn").onclick = closeDetailSheetClean;
+  document.getElementById("dFundBtn").onclick = () => {
+    const st = findAnyStock(cfg.detailId);
+    const sid = st ? st.id : cfg.detailId;
+    const sname = st ? st.name : sid;
+    closeDetailSheetClean();
+    if (sid && window.FundamentalsHub) {
+      window.FundamentalsHub.openStockFundamentals(sid, sname, getFundCtx());
+    }
+  };
   document.getElementById("detailSheet").onclick = e => { if (e.target.id === "detailSheet") closeDetailSheetClean(); };
   document.getElementById("detailSheet").addEventListener("click", e => {
     if (window.RiskCoach && window.RiskCoach.handleUiClick(e, getRcCtx())) return;

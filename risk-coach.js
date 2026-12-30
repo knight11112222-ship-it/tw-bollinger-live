@@ -1466,6 +1466,7 @@
     if (goBtn) {
       e.stopPropagation();
       state.subTab = goBtn.dataset.rcGo;
+      if (window.FundamentalsHub) window.FundamentalsHub.setSubTab("risk");
       switchNav("risk");
       return true;
     }
