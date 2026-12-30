@@ -3353,6 +3353,105 @@
     padding: 7px 6px;
   }
 
+  /* v9.1 Fair Value River Band + 4-Light Health Radar + In-App AI Output */
+  .fund-fv-box {
+    margin-top: 10px;
+    padding: 10px 11px;
+    border-radius: 12px;
+    background: var(--bg-sub);
+    border: 1px solid var(--border);
+  }
+  .fund-fv-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    flex-wrap: wrap;
+    margin-bottom: 8px;
+  }
+  .fund-fv-title { font-size: 11.5px; font-weight: 800; color: var(--text-strong); }
+  .fund-fv-meta { font-size: 10.5px; color: var(--text-muted); font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+  .fund-fv-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 6px;
+    text-align: center;
+  }
+  .fund-fv-cell {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: 9px;
+    padding: 6px 5px;
+  }
+  .fund-fv-lbl { font-size: 10px; color: var(--text-muted); font-weight: 700; }
+  .fund-fv-px { font-size: 14.5px; font-weight: 800; font-family: var(--font-mono); font-variant-numeric: tabular-nums; margin-top: 1px; }
+  .fund-fv-mult { font-size: 9.5px; color: var(--text-sub); font-family: var(--font-mono); }
+  .fund-fv-track {
+    position: relative;
+    height: 6px;
+    border-radius: 99px;
+    margin-top: 9px;
+    background: linear-gradient(90deg, #38b891 0%, #e6ba58 50%, #ef6363 100%);
+  }
+  .fund-fv-dot {
+    position: absolute;
+    top: 50%;
+    transform: translate(-50%, -50%);
+    width: 12px;
+    height: 12px;
+    border-radius: 50%;
+    background: #ffffff;
+    border: 2.5px solid var(--bg-card);
+    box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.35), 0 2px 6px rgba(0, 0, 0, 0.45);
+  }
+  .fund-health-grid {
+    margin-top: 9px;
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 5px;
+  }
+  .fund-h-cell {
+    background: var(--bg-sub);
+    border: 1px solid var(--border);
+    border-radius: 9px;
+    padding: 6px 5px;
+    text-align: center;
+  }
+  .fund-h-lbl { font-size: 9.5px; color: var(--text-muted); font-weight: 700; white-space: nowrap; }
+  .fund-h-val { font-size: 12px; font-weight: 800; font-family: var(--font-mono); font-variant-numeric: tabular-nums; margin-top: 2px; }
+  .fund-h-tag { font-size: 9.5px; font-weight: 700; margin-top: 1px; white-space: nowrap; }
+  .fh-ok { color: var(--down-text); }
+  .fh-warn { color: var(--gold); }
+  .fh-bad { color: var(--up-text); }
+  .fund-ai-out {
+    margin-top: 10px;
+    padding: 11px 12px;
+    border-radius: 12px;
+    background: var(--bg-sub);
+    border: 1px solid var(--border);
+    font-size: 12.5px;
+    line-height: 1.65;
+    color: var(--text);
+  }
+  .fund-ai-out strong { color: var(--text-strong); }
+  .fund-ai-out .ai-h {
+    font-size: 12.5px;
+    font-weight: 800;
+    color: var(--gold);
+    margin: 7px 0 3px;
+  }
+  .fund-ai-out .ai-h:first-child { margin-top: 0; }
+  .fund-ai-setup {
+    margin-top: 9px;
+    padding: 10px 11px;
+    border-radius: 11px;
+    background: var(--bg-sub);
+    border: 1px dashed var(--border-strong);
+    font-size: 11.5px;
+    color: var(--text-sub);
+    line-height: 1.5;
+  }
+
   @media (max-width: 430px) {
     .idx-grid-3 { gap: 7px; }
     .idx-mini-card { padding: 10px 8px 9px; }
@@ -3873,7 +3972,7 @@
 
 
 <script src="./risk-coach.js?v=90"></script>
-<script src="./fundamentals.js?v=90"></script>
+<script src="./fundamentals.js?v=91"></script>
 <script>
 
 (function() {
@@ -9730,6 +9829,7 @@
       getDigest: () => getDigestSummary(),
       getFullDirectory: () => getFullStockDirectory(),
       ensureDirectory: () => ensureRemoteStockDirectory(),
+      getWorkerUrl: () => (LIVE_CFG.workerUrl || DEFAULT_WORKER_URL || "").trim().replace(/\/+$/, ""),
       getFavorites: () => Array.from(FAVORITES),
       getHeldIds: () => (window.RiskCoach && window.RiskCoach.getHeldStockIds) ? window.RiskCoach.getHeldStockIds() : [],
       switchNav: (navId) => switchMainNav(navId, false),

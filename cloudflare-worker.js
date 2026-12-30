@@ -2,7 +2,7 @@ export default {
   async fetch(request, env, ctx) {
     const corsHeaders = {
       "Access-Control-Allow-Origin": "*",
-      "Access-Control-Allow-Methods": "GET, OPTIONS",
+      "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
       "Access-Control-Allow-Headers": "Content-Type",
       "Content-Type": "application/json; charset=utf-8",
     };
@@ -12,6 +12,77 @@ export default {
     }
 
     const url = new URL(request.url);
+
+    // 0) 站內一鍵 AI 基本面深研代理（POST ?aifund=1）與連線測試（GET ?testgemini=1）
+    if (url.searchParams.get("testgemini") === "1") {
+      const gKey = String(env?.GEMINI_API_KEY || "").trim();
+      if (!gKey) {
+        return new Response(
+          JSON.stringify({ ok: false, error: "尚未設定 GEMINI_API_KEY（請至 Cloudflare Worker Settings -> Variables and Secrets 新增 Secret: GEMINI_API_KEY）" }),
+          { status: 400, headers: corsHeaders }
+        );
+      }
+      const res = await callGeminiFundamental(gKey, "請用繁體中文回覆 OK", false, env);
+      return new Response(JSON.stringify(res), { status: res.ok ? 200 : 502, headers: corsHeaders });
+    }
+
+    if (url.searchParams.get("aifund") === "1") {
+      const gKey = String(env?.GEMINI_API_KEY || "").trim();
+      if (!gKey) {
+        return new Response(
+          JSON.stringify({ ok: false, code: "NO_KEY", error: "Worker 尚未設定 GEMINI_API_KEY" }),
+          { status: 400, headers: corsHeaders }
+        );
+      }
+      let payload = {};
+      try {
+        if (request.method === "POST") payload = await request.json();
+      } catch (_) {}
+      const sid = String(payload.sid || url.searchParams.get("sid") || "").trim().toUpperCase();
+      const sname = String(payload.sname || url.searchParams.get("sname") || sid).trim();
+      const prompt = String(payload.prompt || "").trim();
+      const force = !!payload.force || url.searchParams.get("nocache") === "1";
+      if (!sid || !prompt) {
+        return new Response(JSON.stringify({ ok: false, error: "缺少 sid 或 prompt 參數" }), { status: 400, headers: corsHeaders });
+      }
+      const clk = getTwClockInfo();
+      const cacheKeyStr = `aifund_v91:${clk.dateStr}:${sid}`;
+      const cache = caches.default;
+      const cacheReq = new Request(`https://aifund-cache.local/${clk.dateStr}/${encodeURIComponent(sid)}`, { method: "GET" });
+      if (!force) {
+        if (env && env.ALERT_KV) {
+          try {
+            const kvHit = await env.ALERT_KV.get(cacheKeyStr);
+            if (kvHit) return new Response(kvHit, { status: 200, headers: corsHeaders });
+          } catch (_) {}
+        }
+        const cHit = await cache.match(cacheReq);
+        if (cHit) return cHit;
+      }
+      const aiRes = await callGeminiFundamental(gKey, prompt, true, env);
+      if (!aiRes.ok) {
+        return new Response(JSON.stringify(aiRes), { status: 502, headers: corsHeaders });
+      }
+      const outJson = JSON.stringify({
+        ok: true,
+        sid,
+        sname,
+        model: aiRes.model,
+        grounded: aiRes.grounded,
+        date: clk.dateStr,
+        time: clk.timeStr,
+        text: aiRes.text,
+      });
+      if (env && env.ALERT_KV) {
+        ctx.waitUntil(env.ALERT_KV.put(cacheKeyStr, outJson, { expirationTtl: 21600 }).catch(() => {}));
+      }
+      const outResp = new Response(outJson, {
+        status: 200,
+        headers: { ...corsHeaders, "Cache-Control": "public, max-age=21600" },
+      });
+      ctx.waitUntil(cache.put(cacheReq, outResp.clone()));
+      return outResp;
+    }
 
     // 1) 一鍵測試富果 Fugle 行情 API v1.0 連線（自動判斷：全市場快照 vs 單檔混合加速模式）
     if (url.searchParams.get("testfugle") === "1") {
@@ -184,11 +255,12 @@ export default {
         return new Response(
           JSON.stringify({
             ok: true,
-            workerVersion: "v8.3",
+            workerVersion: "v9.1",
             hasRun: false,
             hasAlertKv: !!(env && env.ALERT_KV),
             hasFugleKey: !!String(env?.FUGLE_API_KEY || "").trim(),
             hasBarkKey: !!resolveBarkEndpoint(env),
+            hasGeminiKey: !!String(env?.GEMINI_API_KEY || "").trim(),
             cooldownSec: Math.max(60, parseInt(env?.ALERT_COOLDOWN_SEC || "1800", 10) || 1800),
             dailyMaxAlerts: getDailyAlertMax(env),
             message: "尚未有盤中背景排程執行紀錄（平日 08:00 盤前簡報 · 09:02–13:33 盤中監控；單檔每日上限 2 次）",
@@ -1828,3 +1900,52 @@ async function fetchMarketSnapshot(tokens, wantFutures, env = {}, opts = {}) {
 
   return { quotes, futures, txf, source, fugleCount, futuresSource, misDiag, futuresDiag, txfDiag, openApiDiag, latestDate, latestTime };
 }
+
+async function callGeminiFundamental(apiKey, promptText, enableSearch = true, env = {}) {
+  const prefModel = String(env?.GEMINI_MODEL || "gemini-2.5-flash").trim();
+  const models = Array.from(new Set([prefModel, "gemini-2.5-flash", "gemini-2.0-flash"].filter(Boolean)));
+  let lastErr = "Gemini API 呼叫失敗";
+
+  for (const model of models) {
+    const attempts = enableSearch ? [true, false] : [false];
+    for (const useSearch of attempts) {
+      const ctrl = new AbortController();
+      const timer = setTimeout(() => ctrl.abort(), 22000);
+      try {
+        const body = {
+          contents: [{ role: "user", parts: [{ text: promptText }] }],
+          generationConfig: { temperature: 0.35, maxOutputTokens: 1100 },
+        };
+        if (useSearch) body.tools = [{ google_search: {} }];
+        const resp = await fetch(
+          `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`,
+          {
+            method: "POST",
+            signal: ctrl.signal,
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(body),
+          }
+        );
+        const data = await resp.json().catch(() => ({}));
+        if (!resp.ok) {
+          const msg = data?.error?.message || `HTTP ${resp.status}`;
+          lastErr = `${model}: ${msg}`;
+          // 若是 search tool 不支援，往下嘗試關閉 search；若是 404/不支援模型則換下一個模型
+          continue;
+        }
+        const parts = data?.candidates?.[0]?.content?.parts || [];
+        const text = parts.map((p) => p?.text || "").join("").trim();
+        if (text) {
+          return { ok: true, model, grounded: useSearch, text };
+        }
+        lastErr = `${model}: 回傳內容為空`;
+      } catch (err) {
+        lastErr = err?.message || "Gemini 請求逾時";
+      } finally {
+        clearTimeout(timer);
+      }
+    }
+  }
+  return { ok: false, error: lastErr };
+}
+
