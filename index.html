@@ -53,13 +53,26 @@
     min-height: 100vh;
   }
 
+  /* Mobile 60fps Touch & Tap Smoothness */
+  button, a, select, input, .st-row-item, .chip-pill, .nav-item, .kb-card, .w-card, .ov-qpill, .idx-mini-card, .sector-row-item {
+    touch-action: manipulation;
+    -webkit-tap-highlight-color: transparent;
+  }
+  .st-row-item, .kb-card, .w-card {
+    content-visibility: auto;
+    contain-intrinsic-size: auto 76px;
+  }
+  .st-row-item:active, .chip-pill:active, .nav-item:active, .btn:active, .rc-mini-btn:active {
+    transform: scale(0.985);
+    transition: transform 0.08s ease-out;
+  }
+
   /* Header */
   .top-header {
     position: sticky;
     top: 0;
     z-index: 40;
-    background: rgba(18, 18, 18, 0.96);
-    backdrop-filter: blur(12px);
+    background: rgba(18, 18, 22, 0.98);
     border-bottom: 1px solid #222228;
     padding: 11px 14px 10px;
   }
@@ -738,7 +751,7 @@
   /* Bottom Fixed Nav */
   .bottom-nav {
     position: fixed; left: 0; right: 0; bottom: 0; z-index: 50; height: var(--nav-h);
-    background: rgba(18, 18, 21, 0.97); backdrop-filter: blur(12px);
+    background: rgba(18, 18, 22, 0.98);
     border-top: 1px solid #26262f; display: flex; justify-content: center;
     padding-bottom: env(safe-area-inset-bottom, 0px);
   }
@@ -756,23 +769,31 @@
   .nav-item svg { width: 20px; height: 20px; }
 
   /* Sheets / Modals */
+  @keyframes sheetFadeIn { from { opacity: 0; } to { opacity: 1; } }
+  @keyframes sheetSlideUp { from { transform: translate3d(0, 28px, 0); opacity: 0.85; } to { transform: translate3d(0, 0, 0); opacity: 1; } }
   .sheet-backdrop {
     position: fixed; inset: 0; z-index: 100; background: rgba(0, 0, 0, 0.76);
     display: none; align-items: flex-end; justify-content: center;
+    overscroll-behavior: contain;
   }
-  .sheet-backdrop.open { display: flex; }
+  .sheet-backdrop.open { display: flex; animation: sheetFadeIn 0.14s ease-out; }
   @media (min-width: 760px) { .sheet-backdrop { align-items: center; padding: 18px; } }
   .sheet-box {
     width: 100%; max-width: 890px; max-height: 92vh; background: #16161b;
     border: 1px solid #2d2d37; border-radius: 18px 18px 0 0;
     display: flex; flex-direction: column; overflow: hidden;
+    will-change: transform;
   }
+  .sheet-backdrop.open .sheet-box { animation: sheetSlideUp 0.18s cubic-bezier(0.22, 1, 0.36, 1); }
   @media (min-width: 760px) { .sheet-box { border-radius: 16px; } }
   .sheet-head {
     padding: 12px 16px; border-bottom: 1px solid #26262f;
     display: flex; justify-content: space-between; align-items: center; gap: 10px;
   }
-  .sheet-body { padding: 14px 16px 22px; overflow-y: auto; flex: 1; }
+  .sheet-body {
+    padding: 14px 16px 22px; overflow-y: auto; flex: 1;
+    overscroll-behavior: contain; -webkit-overflow-scrolling: touch;
+  }
 
   .tf-row { display: flex; justify-content: space-between; align-items: center; gap: 6px; flex-wrap: wrap; margin-bottom: 10px; }
   .tf-group { display: flex; gap: 4px; flex-wrap: wrap; }
@@ -5007,12 +5028,14 @@
       liveState.lastSuccessMs = Date.now();
       liveState.lastError = "";
 
-      // Recompute live 4-quadrant sector flows (volume-price live + institutional anchored)
+      // Recompute live 4-quadrant sector flows only on full pass (skip on fast pass to avoid redundant CPU work)
       if (!RAW_META) RAW_META = {};
-      RAW_META.sectorFlows = {
-        sector: computeSectorFlowsJs(ALL_STOCKS, "sector"),
-        theme: computeSectorFlowsJs(ALL_STOCKS, "theme")
-      };
+      if (!isFastPass) {
+        RAW_META.sectorFlows = {
+          sector: computeSectorFlowsJs(ALL_STOCKS, "sector"),
+          theme: computeSectorFlowsJs(ALL_STOCKS, "theme")
+        };
+      }
 
       // First time receiving intraday live data -> auto-switch bubble flow to 📊 量價流
       if (proj.isIntraday && !liveState.firstAutoSwitched && cfg.secFlow === "inst") {
@@ -5024,13 +5047,39 @@
       evaluateAll();
       updateModeBadgeLive();
       syncLiveUiControls();
-      renderApp();
+      updateTopMarketTicker();
 
-      if (document.getElementById("detailSheet").classList.contains("open")) {
+      const detailOpen = document.getElementById("detailSheet").classList.contains("open");
+      if (detailOpen) {
+        window._pendingBgRender = true;
         renderDetailContent();
+      } else {
+        scheduleSafeBgRender();
       }
     }
     return updated;
+  }
+
+  let _lastUserScrollMs = 0;
+  let _safeBgRenderTimer = null;
+  window._pendingBgRender = false;
+  window.addEventListener("scroll", () => { _lastUserScrollMs = Date.now(); }, { passive: true });
+  function scheduleSafeBgRender() {
+    if (_safeBgRenderTimer) { clearTimeout(_safeBgRenderTimer); _safeBgRenderTimer = null; }
+    const sinceScroll = Date.now() - _lastUserScrollMs;
+    if (sinceScroll >= 520) {
+      window._pendingBgRender = false;
+      renderApp();
+    } else {
+      window._pendingBgRender = true;
+      _safeBgRenderTimer = setTimeout(() => {
+        _safeBgRenderTimer = null;
+        if (!document.getElementById("detailSheet").classList.contains("open") && window._pendingBgRender) {
+          window._pendingBgRender = false;
+          renderApp();
+        }
+      }, 560 - sinceScroll);
+    }
   }
 
   function getPriorityLiveSymbols() {
@@ -5634,7 +5683,10 @@
     return macro.taiexDipSignal || null;
   }
 
+  let _evalVersion = 0;
+
   function evaluateAll() {
+    _evalVersion++;
     const themeBubbleMap = getLatestThemeBubbleMap();
 
     EVALUATED = ALL_STOCKS.map(st => {
@@ -6030,6 +6082,8 @@
   // ==========================================================================
   // 4. Mini SVG Sparkline & Mini Candle
   // ==========================================================================
+  const _miniSvgCache = new Map();
+
   function buildMiniSvg(st) {
     const tf = st.primaryTf || "D";
     const bars = (st.bars[tf] && st.bars[tf].length >= 12) ? st.bars[tf] : st.bars.D;
@@ -6037,6 +6091,11 @@
     const sIdx = Math.max(0, bars.length - 26);
     const bSub = bars.slice(sIdx), bbSub = bb.slice(sIdx);
     if (bSub.length < 4) return "";
+
+    const themeKey = document.documentElement.getAttribute("data-theme") || "dark";
+    const cacheKey = `${st.id}|${tf}|${bars.length}|${bSub[bSub.length - 1].close}|${st.chgPct >= 0 ? 1 : 0}|${themeKey}`;
+    const cached = _miniSvgCache.get(cacheKey);
+    if (cached) return cached;
 
     let minV = Infinity, maxV = -Infinity;
     for (let i = 0; i < bSub.length; i++) {
@@ -6069,7 +6128,7 @@
     const lastY = yOf(bSub[bSub.length - 1].close).toFixed(1);
     const lineCol = st.chgPct >= 0 ? tp.up : tp.down;
 
-    return `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none">
+    const svgHtml = `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none">
       ${polyArea}
       ${upPts.length >= 2 ? `<polyline fill="none" stroke="${tp.bbUp}" stroke-opacity="0.6" stroke-width="1" points="${upPts.join(" ")}"/>` : ""}
       ${midPts.length >= 2 ? `<polyline fill="none" stroke="${tp.bbMid}" stroke-opacity="0.7" stroke-width="1" stroke-dasharray="2,2" points="${midPts.join(" ")}"/>` : ""}
@@ -6077,6 +6136,9 @@
       <polyline fill="none" stroke="${lineCol}" stroke-width="1.8" stroke-linejoin="round" points="${pxPts.join(" ")}"/>
       <circle cx="${lastX}" cy="${lastY}" r="2.6" fill="${tp.bbMid}"/>
     </svg>`;
+    if (_miniSvgCache.size > 400) _miniSvgCache.clear();
+    _miniSvgCache.set(cacheKey, svgHtml);
+    return svgHtml;
   }
 
   function buildMiniCandleSvg(st) {
@@ -6410,7 +6472,12 @@
     return { overheated: overheated.slice(0, 3), freshInflow: freshInflow.slice(0, 3) };
   }
 
+  let _digestCacheKey = "";
+  let _digestCacheVal = null;
+
   function getDigestSummary() {
+    const cacheKey = `${_evalVersion}|${cfg.momMin}|${cfg.minMoney}|${liveState.lastTime || ""}`;
+    if (_digestCacheVal && _digestCacheKey === cacheKey) return _digestCacheVal;
     const srv = RAW_META && RAW_META.dailyDigest;
     const th = computeMarketThermometer();
     const stance = computeDailyStance(th);
@@ -6478,7 +6545,7 @@
     if (liveHighBias.length) copyLines.push(`【高乖離防追】${liveHighBias.slice(0, 3).map(x => `${x.name}(乖+${x.bias}%)`).join("、")}`);
     if (branchCoBuy.length) copyLines.push(`【分點集火】${branchCoBuy.slice(0, 3).map(c => `${c.name}(${c.cnt}家)`).join("、")}`);
 
-    return {
+    const result = {
       isServer, dateLabel, foreignYi, trustYi,
       lineForeign, lineStreak, lineTheme, lineHeatBias,
       stance, th,
@@ -6490,6 +6557,9 @@
       branchCoBuy,
       barkText: copyLines.join("\n")
     };
+    _digestCacheKey = cacheKey;
+    _digestCacheVal = result;
+    return result;
   }
 
   // ==========================================================================
@@ -10545,12 +10615,13 @@ if condition_big and (condition_buyA or condition_buyC) then ret = 1;`;
     }, { passive: true });
 
     mainEl.addEventListener("touchend", e => {
-      mainEl.style.transition = "transform 0.18s cubic-bezier(0.22, 1, 0.36, 1)";
-      mainEl.style.transform = "translate3d(0, 0, 0)";
       if (edgePill) edgePill.classList.remove("show");
       if (blocked || lock !== "x" || !e.changedTouches || !e.changedTouches[0]) {
         lock = "none"; return;
       }
+      mainEl.style.transition = "transform 0.18s cubic-bezier(0.22, 1, 0.36, 1)";
+      mainEl.style.transform = "translate3d(0, 0, 0)";
+      setTimeout(() => { mainEl.style.transform = ""; mainEl.style.transition = ""; }, 190);
       const dx = e.changedTouches[0].clientX - sx;
       const curIdx = NAV_ORDER.indexOf(cfg.nav);
       if (dx <= -62 && curIdx < NAV_ORDER.length - 1) {
@@ -10626,6 +10697,7 @@ if condition_big and (condition_buyA or condition_buyC) then ret = 1;`;
             dSheet.classList.remove("open");
             dBox.style.transform = "";
             toggleTvFullscreen(true);
+            if (window._pendingBgRender) { window._pendingBgRender = false; renderApp(); }
           }, 160);
         } else {
           dBox.style.transform = "translate3d(0, 0, 0)";
@@ -11296,10 +11368,25 @@ if condition_big and (condition_buyA or condition_buyC) then ret = 1;`;
       ensureRemoteStockDirectory();
     }
   };
-  document.getElementById("searchInput").oninput = e => {
+  let _searchImeComposing = false;
+  let _searchDebounceTimer = null;
+  const _searchInpEl = document.getElementById("searchInput");
+  _searchInpEl.addEventListener("compositionstart", () => { _searchImeComposing = true; });
+  _searchInpEl.addEventListener("compositionend", e => {
+    _searchImeComposing = false;
     cfg.search = e.target.value;
     updateQuickSearchTvHint();
     renderApp();
+  });
+  _searchInpEl.oninput = e => {
+    if (_searchImeComposing) return;
+    cfg.search = e.target.value;
+    updateQuickSearchTvHint();
+    if (_searchDebounceTimer) clearTimeout(_searchDebounceTimer);
+    _searchDebounceTimer = setTimeout(() => {
+      _searchDebounceTimer = null;
+      renderApp();
+    }, 120);
   };
   function updateQuickSearchTvHint() {
     const bar = document.getElementById("quickTvLookupBar");
@@ -11406,8 +11493,12 @@ if condition_big and (condition_buyA or condition_buyC) then ret = 1;`;
   };
 
   // Detail Sheet
-  document.getElementById("dCloseBtn").onclick = () => document.getElementById("detailSheet").classList.remove("open");
-  document.getElementById("detailSheet").onclick = e => { if (e.target.id === "detailSheet") e.target.classList.remove("open"); };
+  function closeDetailSheetClean() {
+    document.getElementById("detailSheet").classList.remove("open");
+    if (window._pendingBgRender) { window._pendingBgRender = false; renderApp(); }
+  }
+  document.getElementById("dCloseBtn").onclick = closeDetailSheetClean;
+  document.getElementById("detailSheet").onclick = e => { if (e.target.id === "detailSheet") closeDetailSheetClean(); };
   document.getElementById("detailSheet").addEventListener("click", e => {
     if (window.RiskCoach && window.RiskCoach.handleUiClick(e, getRcCtx())) return;
     const kbDaysBtn = e.target.closest("[data-kb-days]");
@@ -11680,13 +11771,26 @@ if condition_big and (condition_buyA or condition_buyC) then ret = 1;`;
     }
   }
 
+  let _chartDrawRafId = 0;
+  let _chartDrawPendingSt = null;
+  function scheduleChartDraw(st) {
+    _chartDrawPendingSt = st;
+    if (_chartDrawRafId) return;
+    _chartDrawRafId = requestAnimationFrame(() => {
+      _chartDrawRafId = 0;
+      const target = _chartDrawPendingSt;
+      _chartDrawPendingSt = null;
+      if (target) drawDetailChart(target);
+    });
+  }
+
   function handleChartHover(clientX, clientY) {
     if (!chartCache) return;
     const pt = clientToChartPoint(clientX, clientY);
     if (!pt) return;
     const { bars, bb, instSlice, tf, padL, W, st, yP0, yP1, yOfP } = chartCache;
     if (pt.mx < padL || pt.mx > W - chartCache.padR) {
-      hoverIdx = -1; hoverY = -1; dTip.style.display = "none"; drawDetailChart(st); return;
+      hoverIdx = -1; hoverY = -1; dTip.style.display = "none"; scheduleChartDraw(st); return;
     }
     hoverIdx = pt.relIdx;
     hoverY = (tvState.tool !== "cursor" && tvState.magnet) ? yOfP(pt.price) : Math.max(yP0, Math.min(yP1, pt.my));
@@ -11694,7 +11798,7 @@ if condition_big and (condition_buyA or condition_buyC) then ret = 1;`;
     if (tvState.pending) {
       tvState.previewPt = { ts: pt.ts, price: pt.price, fullIdx: pt.fullIdx };
     }
-    drawDetailChart(st);
+    scheduleChartDraw(st);
 
     // Show compact inst/OHLC tooltip only in cursor mode when not dragging
     if (tvState.tool === "cursor" && !tvState.dragging && tf === "D") {
@@ -11718,7 +11822,7 @@ if condition_big and (condition_buyA or condition_buyC) then ret = 1;`;
     e.preventDefault();
     const factor = e.deltaY > 0 ? 1.16 : 0.86;
     tvState.viewBars = Math.max(16, Math.min(chartCache.fullBars.length, Math.round(tvState.viewBars * factor)));
-    drawDetailChart(chartCache.st);
+    scheduleChartDraw(chartCache.st);
   }, { passive: false });
 
   dCanvas.addEventListener("mousedown", e => {
@@ -11747,7 +11851,7 @@ if condition_big and (condition_buyA or condition_buyC) then ret = 1;`;
       const barShift = Math.round(dx / Math.max(4, chartCache.stepX));
       tvState.panOffset = tvState.dragStartPan + barShift;
       dTip.style.display = "none";
-      drawDetailChart(chartCache.st);
+      scheduleChartDraw(chartCache.st);
       return;
     }
     handleChartHover(e.clientX, e.clientY);
@@ -11755,7 +11859,7 @@ if condition_big and (condition_buyA or condition_buyC) then ret = 1;`;
 
   dCanvas.addEventListener("mouseleave", () => {
     hoverIdx = -1; hoverY = -1; dTip.style.display = "none";
-    if (chartCache) drawDetailChart(chartCache.st);
+    if (chartCache) scheduleChartDraw(chartCache.st);
   });
 
   // Mobile Touch interactions (Smart Direction Lock: Vertical Sheet Scroll vs Horizontal K-Line Pan + Inertia)
@@ -11809,7 +11913,7 @@ if condition_big and (condition_buyA or condition_buyC) then ret = 1;`;
       );
       const scale = tvState.pinchStartDist / Math.max(10, dist);
       tvState.viewBars = Math.max(16, Math.min(chartCache.fullBars.length, Math.round(tvState.pinchStartBars * scale)));
-      drawDetailChart(chartCache.st);
+      scheduleChartDraw(chartCache.st);
     } else if (e.touches.length === 1) {
       const t = e.touches[0];
       if (tvState.tool === "cursor" && tvState.dragging) {
@@ -11831,7 +11935,7 @@ if condition_big and (condition_buyA or condition_buyC) then ret = 1;`;
         canvasLastMoveX = t.clientX;
         canvasLastMoveT = now;
         tvState.panOffset = tvState.dragStartPan + Math.round(dx / Math.max(4, chartCache.stepX));
-        drawDetailChart(chartCache.st);
+        scheduleChartDraw(chartCache.st);
       } else if (tvState.tool !== "cursor") {
         e.preventDefault();
         handleChartHover(t.clientX, t.clientY);
