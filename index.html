@@ -3372,7 +3372,7 @@
 
 
 <script src="./risk-coach.js?v=89"></script>
-<script src="./fundamentals.js?v=89"></script>
+<script src="./fundamentals.js?v=891"></script>
 <script>
 
 (function() {
@@ -9216,6 +9216,7 @@
       getEvaluated: () => EVALUATED,
       getDigest: () => getDigestSummary(),
       getFullDirectory: () => getFullStockDirectory(),
+      ensureDirectory: () => ensureRemoteStockDirectory(),
       getFavorites: () => Array.from(FAVORITES),
       getHeldIds: () => (window.RiskCoach && window.RiskCoach.getHeldStockIds) ? window.RiskCoach.getHeldStockIds() : [],
       switchNav: (navId) => switchMainNav(navId, false),
