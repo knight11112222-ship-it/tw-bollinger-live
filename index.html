@@ -10145,7 +10145,7 @@
     const totAmt = buyYi + sellYi;
     const buyPctW = totAmt > 0 ? Math.max(28, Math.min(72, Math.round((buyYi / totAmt) * 100))) : 50;
     const sellPctW = 100 - buyPctW;
-    const tagCls = t => t.includes("準確率") ? "hr" : (t.includes("隔日沖") ? "dt" : (t.includes("高報酬") ? "hr" : (t.includes("外資") ? "fg" : "")));
+    const tagCls = t => (t.includes("準確率") || t.includes("2026") || t.includes("權證神")) ? "hr" : (t.includes("隔日沖") ? "dt" : (t.includes("高報酬") ? "hr" : (t.includes("外資") ? "fg" : "")));
     const acc = getBranchAcc20(b);
 
     const hasMore = rawBuys.length > 3 || rawSells.length > 3;
@@ -10226,7 +10226,7 @@
         <div class="panel-wrap">
           <div class="notice-box show" style="margin:0;">
             <strong>尚未載入關鍵分點資料</strong><br/>
-            請至 GitHub <strong>Actions → Update Real Taiwan Stock Bollinger Data → Run workflow</strong> 執行一次，即可載入 34 家純個股關鍵分點與近 20 日買超準確率排行。
+            請至 GitHub <strong>Actions → Update Real Taiwan Stock Bollinger Data → Run workflow</strong> 執行一次，即可載入 42 家純個股關鍵分點與近 20 日買超準確率排行。
           </div>
         </div>
       `;
@@ -10238,15 +10238,18 @@
       .filter(x => x.acc && x.acc.samples >= 2)
       .sort((a, c) => (c.acc.score - a.acc.score) || (c.acc.winRate - a.acc.winRate) || (c.acc.avgRet - a.acc.avgRet));
 
+    const top2026Count = KEY_BRANCHES.filter(b => (b.tags || []).some(t => t.includes("2026"))).length;
+
     let list = KEY_BRANCHES.slice();
     if (onlyFav) {
       list = list.filter(b => FAV_BRANCHES.has(b.name));
     } else {
       if (cfg.kbFilter === "acc20") {
         list = rankedByAcc.map(x => x.b);
-      } else if (cfg.kbFilter === "fav") list = list.filter(b => FAV_BRANCHES.has(b.name));
+      } else if (cfg.kbFilter === "top2026") list = list.filter(b => (b.tags || []).some(t => t.includes("2026")));
+      else if (cfg.kbFilter === "fav") list = list.filter(b => FAV_BRANCHES.has(b.name));
       else if (cfg.kbFilter === "daytrade") list = list.filter(b => (b.tags || []).some(t => t.includes("隔日沖")));
-      else if (cfg.kbFilter === "highret") list = list.filter(b => (b.tags || []).some(t => t.includes("高報酬") || t.includes("波段") || t.includes("地緣")));
+      else if (cfg.kbFilter === "highret") list = list.filter(b => (b.tags || []).some(t => t.includes("2026") || t.includes("權證神") || t.includes("高報酬") || t.includes("波段") || t.includes("地緣")));
       else if (cfg.kbFilter === "foreign") list = list.filter(b => (b.tags || []).some(t => t.includes("外資")));
     }
 
@@ -10265,6 +10268,7 @@
     const { coBuy, coSell } = computeKeyBranchConsensus(list.length ? list : KEY_BRANCHES, cfg.kbMetric, days);
     const kbChips = [
       { id: "acc20", label: `🎯 20日高準確率 (${rankedByAcc.length})` },
+      ...(top2026Count > 0 ? [{ id: "top2026", label: `👑 2026大戶王 (${top2026Count})` }] : []),
       { id: "all", label: `全部 (${KEY_BRANCHES.length})` },
       { id: "fav", label: `♥ 自選 (${KEY_BRANCHES.filter(b => FAV_BRANCHES.has(b.name)).length})` },
       { id: "highret", label: "🏆 波段/地緣" },
@@ -10285,7 +10289,7 @@
           ${KB_DAY_OPTIONS.map(d => `<button class="pill-sw-btn gold-active ${days === d ? "active" : ""}" data-kb-days="${d}">${d}日</button>`).join("")}
         </div>
       </div>
-      ${days > 1 && !hasMultiDayData ? `<div style="font-size:11.5px;color:var(--gold);background:var(--gold-dim);border:1px solid var(--border);border-radius:9px;padding:6px 10px;">💡 跑一次 GitHub Actions 即可更新 34 家純個股分點與近 20 日買超準確率資料。</div>` : ""}
+      ${days > 1 && !hasMultiDayData ? `<div style="font-size:11.5px;color:var(--gold);background:var(--gold-dim);border:1px solid var(--border);border-radius:9px;padding:6px 10px;">💡 跑一次 GitHub Actions 即可更新 42 家純個股分點與近 20 日買超準確率資料。</div>` : ""}
     `;
 
     // 頂部整理卡 1：近 20 日買超準確率 Top 5 分點榜（雙 KPI 卡片＋雙行排版，一眼秒懂勝率與平均漲幅）
