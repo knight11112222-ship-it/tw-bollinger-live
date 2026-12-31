@@ -2077,6 +2077,19 @@ def fetch_market_thermometer_macro(
         "vixChg": prev.get("vixChg"),
         "vix3m": prev.get("vix3m"),
         "vixTermRatio": prev.get("vixTermRatio"),
+        "hygPrice": prev.get("hygPrice"),
+        "hygRet5dPct": prev.get("hygRet5dPct"),
+        "hygBias60Pct": prev.get("hygBias60Pct"),
+        "hygIefRatioRet5dPct": prev.get("hygIefRatioRet5dPct"),
+        "usdTwd": prev.get("usdTwd"),
+        "usdTwdRet1dPct": prev.get("usdTwdRet1dPct"),
+        "usdTwdRet5dPct": prev.get("usdTwdRet5dPct"),
+        "usdTwdBias20Pct": prev.get("usdTwdBias20Pct"),
+        "sox": prev.get("sox"),
+        "soxRet5dPct": prev.get("soxRet5dPct"),
+        "soxBias20Pct": prev.get("soxBias20Pct"),
+        "soxBias60Pct": prev.get("soxBias60Pct"),
+        "taiexBelow20Streak": prev.get("taiexBelow20Streak", 0),
         "taiex": prev.get("taiex"),
         "taiexChg": prev.get("taiexChg"),
         "taiexChgPct": prev.get("taiexChgPct"),
@@ -2096,6 +2109,7 @@ def fetch_market_thermometer_macro(
         "trendThermo": prev.get("trendThermo"),
         "taiexCloses": prev.get("taiexCloses"),
         "taiexDipSignal": prev.get("taiexDipSignal"),
+        "crashRadar": prev.get("crashRadar"),
     }
 
     s_vix = _yf_close_series("^VIX", period="2mo")
@@ -2111,7 +2125,73 @@ def fetch_market_thermometer_macro(
     if out["vix"] and out["vix3m"] and out["vix3m"] > 0:
         out["vixTermRatio"] = round(out["vix"] / out["vix3m"], 3)
 
+    # 0B) 系統性崩盤跨市場預警（HYG/IEF 信用流動性、USD/TWD 匯率急貶、費半 ^SOX）
+    s_hyg = _yf_close_series("HYG", period="6mo")
+    s_ief = _yf_close_series("IEF", period="6mo")
+    if len(s_hyg) >= 6:
+        h0 = float(s_hyg.iloc[-1])
+        h5 = float(s_hyg.iloc[-6])
+        out["hygPrice"] = round(h0, 2)
+        if h5 > 0:
+            out["hygRet5dPct"] = round(((h0 / h5) - 1.0) * 100.0, 2)
+        if len(s_hyg) >= 60:
+            hma60 = float(s_hyg.tail(60).mean())
+            if hma60 > 0:
+                out["hygBias60Pct"] = round(((h0 / hma60) - 1.0) * 100.0, 2)
+        if len(s_ief) >= 6:
+            i0 = float(s_ief.iloc[-1])
+            i5 = float(s_ief.iloc[-6])
+            if i0 > 0 and i5 > 0 and h5 > 0:
+                r0 = h0 / i0
+                r5 = h5 / i5
+                out["hygIefRatioRet5dPct"] = round(((r0 / r5) - 1.0) * 100.0, 2)
+
+    s_twd = _yf_close_series("TWD=X", period="3mo")
+    if len(s_twd) >= 6:
+        t0 = float(s_twd.iloc[-1])
+        t1 = float(s_twd.iloc[-2])
+        t5 = float(s_twd.iloc[-6])
+        if 20.0 <= t0 <= 45.0:
+            out["usdTwd"] = round(t0, 3)
+            if t1 > 0:
+                out["usdTwdRet1dPct"] = round(((t0 / t1) - 1.0) * 100.0, 2)
+            if t5 > 0:
+                out["usdTwdRet5dPct"] = round(((t0 / t5) - 1.0) * 100.0, 2)
+            if len(s_twd) >= 20:
+                tma20 = float(s_twd.tail(20).mean())
+                if tma20 > 0:
+                    out["usdTwdBias20Pct"] = round(((t0 / tma20) - 1.0) * 100.0, 2)
+
+    s_sox = _yf_close_series("^SOX", period="6mo")
+    if len(s_sox) >= 6:
+        sx0 = float(s_sox.iloc[-1])
+        sx5 = float(s_sox.iloc[-6])
+        out["sox"] = round(sx0, 1)
+        if sx5 > 0:
+            out["soxRet5dPct"] = round(((sx0 / sx5) - 1.0) * 100.0, 2)
+        if len(s_sox) >= 20:
+            sma20 = float(s_sox.tail(20).mean())
+            if sma20 > 0:
+                out["soxBias20Pct"] = round(((sx0 / sma20) - 1.0) * 100.0, 2)
+        if len(s_sox) >= 60:
+            sma60 = float(s_sox.tail(60).mean())
+            if sma60 > 0:
+                out["soxBias60Pct"] = round(((sx0 / sma60) - 1.0) * 100.0, 2)
+
     # 1) 加權指數：優先用證交所官方 FMTQIK（絕對不會卡前幾天舊資料）
+    def _calc_below20_streak(closes: list[float]) -> int:
+        if len(closes) < 20:
+            return 0
+        streak = 0
+        for end_idx in range(len(closes), 19, -1):
+            win = closes[end_idx - 20 : end_idx]
+            ma = sum(win) / 20.0
+            if closes[end_idx - 1] < ma:
+                streak += 1
+            else:
+                break
+        return streak
+
     def _compute_spot_dip_signal(closes: list[float], dt_str: str = "") -> dict | None:
         if len(closes) < 30:
             return None
@@ -2169,6 +2249,7 @@ def fetch_market_thermometer_macro(
             ma20 = float(np.mean(closes_arr[-20:]))
             if ma20 > 0:
                 out["taiexBias20"] = round(((c0 / ma20) - 1.0) * 100.0, 2)
+            out["taiexBelow20Streak"] = _calc_below20_streak(closes_arr)
         if len(closes_arr) >= 60:
             ma60 = float(np.mean(closes_arr[-60:]))
             if ma60 > 0:
@@ -2191,15 +2272,16 @@ def fetch_market_thermometer_macro(
                 out["taiexDate"] = dt_fb
             except Exception:
                 pass
+            closes_fb = [float(x) for x in s_twii.tolist()]
             if len(s_twii) >= 20:
                 ma20 = float(s_twii.tail(20).mean())
                 if ma20 > 0:
                     out["taiexBias20"] = round(((c0 / ma20) - 1.0) * 100.0, 2)
+                out["taiexBelow20Streak"] = _calc_below20_streak(closes_fb)
             if len(s_twii) >= 60:
                 ma60 = float(s_twii.tail(60).mean())
                 if ma60 > 0:
                     out["taiexBias60"] = round(((c0 / ma60) - 1.0) * 100.0, 2)
-            closes_fb = [float(x) for x in s_twii.tolist()]
             out["taiexCloses"] = [round(x, 2) for x in closes_fb[-60:]]
             dip_sig = _compute_spot_dip_signal(closes_fb, dt_fb)
             if dip_sig:
@@ -2245,11 +2327,11 @@ def fetch_market_thermometer_macro(
 
     tt = out.get("trendThermo") or {}
     print(
-        f"🌡️ 市場溫度計宏觀: VIX={out['vix']} | VIX3M={out['vix3m']} | 期限比={out['vixTermRatio']} | "
+        f"🌡️ 市場溫度計宏觀: VIX={out['vix']} | 期限比={out['vixTermRatio']} | "
+        f"HYG={out['hygPrice']}(5日{out['hygRet5dPct']}%,60MA乖{out['hygBias60Pct']}%) | "
+        f"台幣={out['usdTwd']}(5日{out['usdTwdRet5dPct']}%) | 費半={out['sox']}(20MA乖{out['soxBias20Pct']}%) | "
         f"加權={out['taiex']}({out['taiexChg']}/{out['taiexChgPct']}% @{out['taiexDate']}, 20MA乖離 {out['taiexBias20']}%) | "
-        f"櫃買={out['tpex']}({out['tpexChg']}/{out['tpexChgPct']}% @{out['tpexDate']}) | "
-        f"台指期={out['txf']}({out['txfChg']}/{out['txfChgPct']}% @{out['txfDate']}) | 融資增減={out['twseMarginChgYi']}億 | "
-        f"A+D溫度計={tt.get('phase')} (ATR20%={tt.get('atr20Pct')}%, ATR5/20={tt.get('atr5_20')}, ADX={tt.get('adx14')})"
+        f"融資增減={out['twseMarginChgYi']}億 | A+D溫度計={tt.get('phase')}"
     )
     return out
 
@@ -3532,6 +3614,88 @@ def build_daily_digest(
     hot_th_short = "、".join(f"{t['name']}(均乖{t['avgBias']:+.0f}%)" for t in overheated_themes[:2])
     fresh_th_short = "、".join(f"{t['name']}({t['i1d']:+.0f}億)" for t in fresh_inflow_themes[:2])
 
+    # 5) 系統性崩盤減碼雷達（5 燈跨市場預警：VIX倒掛 / HYG信用 / 台幣×費半 / 20MA廣度 / 破月籌碼）
+    def _compute_crash_radar() -> dict:
+        mm = market_macro or {}
+        v_val = mm.get("vix")
+        v_rat = mm.get("vixTermRatio")
+        hyg_b60 = mm.get("hygBias60Pct")
+        hyg_r5 = mm.get("hygRet5dPct")
+        hi_r5 = mm.get("hygIefRatioRet5dPct")
+        twd = mm.get("usdTwd")
+        twd_r5 = mm.get("usdTwdRet5dPct")
+        twd_b20 = mm.get("usdTwdBias20Pct")
+        sox_b20 = mm.get("soxBias20Pct")
+        sox_b60 = mm.get("soxBias60Pct")
+        sox_r5 = mm.get("soxRet5dPct")
+        b20_streak = int(mm.get("taiexBelow20Streak") or 0)
+
+        l1_on = bool((v_rat is not None and v_rat >= 1.0) or (v_val is not None and v_val >= 25.0))
+        l1_val = f"VIX {v_val:.1f} / 比 {v_rat:.2f}" if (v_val is not None and v_rat is not None) else (f"VIX {v_val:.1f}" if v_val is not None else "待更新")
+
+        l2_has = hyg_b60 is not None or hyg_r5 is not None or hi_r5 is not None
+        l2_on = bool(
+            (hyg_b60 is not None and hyg_r5 is not None and hyg_b60 <= -0.5 and hyg_r5 <= -1.2)
+            or (hi_r5 is not None and hi_r5 <= -1.5 and (hyg_b60 is None or hyg_b60 < 0))
+        )
+        l2_val = f"HYG 季乖{hyg_b60:+.1f}% · 5日{hyg_r5:+.1f}%" if (hyg_b60 is not None and hyg_r5 is not None) else ("待下次排程更新" if not l2_has else f"信用5日{hi_r5:+.1f}%")
+
+        l3_has = twd is not None or sox_b20 is not None
+        l3_on = bool(
+            (twd_r5 is not None and twd_b20 is not None and sox_b20 is not None and twd_r5 >= 0.7 and twd_b20 > 0 and sox_b20 < 0)
+            or (sox_b60 is not None and sox_r5 is not None and sox_b60 <= -2.0 and sox_r5 <= -4.0)
+        )
+        l3_parts = []
+        if twd is not None and twd_r5 is not None:
+            l3_parts.append(f"台幣{twd:.2f}({twd_r5:+.1f}%)")
+        if sox_b20 is not None:
+            l3_parts.append(f"費半月乖{sox_b20:+.1f}%")
+        l3_val = " · ".join(l3_parts) if l3_parts else "待下次排程更新"
+
+        l4_on = bool(above20_pct < 38.0 or (above20_pct < 42.0 and above_w_pct < 40.0))
+        l4_val = f"站月 {above20_pct:.1f}% · 站週 {above_w_pct:.1f}%"
+
+        taiex_weak = bool(b20_streak >= 2 or (taiex_bias20 is not None and taiex_bias20 <= -1.5))
+        chip_weak = bool(f_yi <= -150.0 or f_st <= -3 or margin_chg_yi >= 10.0)
+        l5_on = bool(taiex_weak and chip_weak)
+        l5_val = f"月乖 {taiex_bias20:+.1f}% · 外資{f_yi:+.0f}億 · 融資{margin_chg_yi:+.0f}億" if taiex_bias20 is not None else f"外資{f_yi:+.0f}億 · 融資{margin_chg_yi:+.0f}億"
+
+        items = [
+            {"id": "vix", "name": "恐慌結構", "on": l1_on, "val": l1_val, "rule": "VIX/VIX3M ≥ 1.00 或 VIX ≥ 25"},
+            {"id": "credit", "name": "信用流動性", "on": l2_on, "val": l2_val, "rule": "HYG破季線且5日跌≥1.2%"},
+            {"id": "fx_sox", "name": "匯率×費半", "on": l3_on, "val": l3_val, "rule": "台幣急貶＋費半破線"},
+            {"id": "breadth", "name": "盤面廣度", "on": l4_on, "val": l4_val, "rule": "高量池站月線 < 38%"},
+            {"id": "taiex_chip", "name": "破月×籌碼", "on": l5_on, "val": l5_val, "rule": "加權破月線＋外資大賣/資增"},
+        ]
+        lights_on = sum(1 for it in items if it["on"])
+        triggered_names = [it["name"] for it in items if it["on"]]
+        if lights_on >= 4:
+            lvl, badge, short_lbl = "danger", f"🔴 {lights_on}/5 紅燈崩盤", "紅燈崩盤"
+            action = "系統性去槓桿！水位壓至 ≤20～30% 純核心現貨，嚴禁接刀，靜待 VIX 倒掛解除＋💎抄底亮燈。"
+        elif lights_on == 3:
+            lvl, badge, short_lbl = "high", "🟠 3/5 橘燈高危", "橘燈高危"
+            action = "停止開新多單！逢無量反彈分 2～3 天降水位至 30～40%（或搭配小台／反向避險）。"
+        elif lights_on == 2:
+            lvl, badge, short_lbl = "warn", "🟡 2/5 黃燈警戒", "黃燈清融資"
+            action = "立刻歸零融資槓桿、汰弱留強，總水位壓回 50～60%，不再追突破。"
+        else:
+            lvl, badge, short_lbl = "safe", f"🟢 {lights_on}/5 正常", "正常安全"
+            action = "系統性崩盤風險低，依個股 8MA 與停損紀律操作即可。"
+        return {
+            "lightsOn": lights_on,
+            "total": 5,
+            "level": lvl,
+            "badge": badge,
+            "short": short_lbl,
+            "action": action,
+            "triggered": triggered_names,
+            "items": items,
+        }
+
+    crash_radar = _compute_crash_radar()
+    if isinstance(market_macro, dict):
+        market_macro["crashRadar"] = crash_radar
+
     morning_lines = [
         f"🚦 {stance['badge']}｜建議水位 {stance['posRange']}",
         f"🌡️ {line_heat_bias}",
@@ -3541,6 +3705,9 @@ def build_daily_digest(
         f"📊 {line_theme}" + (f"\n🔥 新流入：{fresh_th_short}" if fresh_th_short else "") + (f"\n⚠️ 過熱防追：{hot_th_short}" if hot_th_short else ""),
         "",
     ]
+    if crash_radar["lightsOn"] >= 2:
+        trig_str = "、".join(crash_radar["triggered"])
+        morning_lines.insert(0, f"🚨 【崩盤減碼雷達 {crash_radar['badge']}】{crash_radar['action']}（亮燈：{trig_str}）")
     if lowb_str:
         morning_lines.append(f"🟢 低乖離留意：{lowb_str}")
     if mom_str:
@@ -3599,6 +3766,8 @@ def build_daily_digest(
         + morning_lines
     )
 
+    morning_title_prefix = f"🚨 崩盤雷達{crash_radar['lightsOn']}/5燈｜" if crash_radar["lightsOn"] >= 2 else "☀️ 08:00 台股盤前簡報｜"
+
     return {
         "marketDate": m_date,
         "dateLabel": dt_label,
@@ -3615,6 +3784,7 @@ def build_daily_digest(
         "lineTheme": line_theme,
         "lineHeatBias": line_heat_bias,
         "stance": stance,
+        "crashRadar": crash_radar,
         "topBuyThemes": top_buy_themes,
         "topSellThemes": top_sell_themes,
         "overheatedThemes": overheated_themes,
@@ -3638,7 +3808,7 @@ def build_daily_digest(
         "branchCoBuy": branch_co_buy,
         "branchCoSell": branch_co_sell,
         "instHist": market_inst_hist,
-        "barkTitleMorning": f"☀️ 08:00 台股盤前簡報｜{stance['short']} ({temp}°)",
+        "barkTitleMorning": f"{morning_title_prefix}{stance['short']} ({temp}°)",
         "barkBodyMorning": "\n".join(morning_lines),
         "barkTitleEvening": f"📊 {dt_label} 盤後｜{stance['short']} ({temp}°)",
         "barkBodyEvening": "\n".join(evening_lines),

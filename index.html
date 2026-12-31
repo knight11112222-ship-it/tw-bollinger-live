@@ -4388,7 +4388,7 @@
 <div class="swipe-edge-pill right" id="swipeEdgePill"></div>
 
 
-<script src="./risk-coach.js?v=95"></script>
+<script src="./risk-coach.js?v=99"></script>
 <script src="./fundamentals.js?v=912"></script>
 <script>
 
@@ -6947,6 +6947,86 @@
     return macro.taiexDipSignal || null;
   }
 
+  function computeLiveCrashRadar(dg) {
+    const mm = (RAW_META && RAW_META.marketMacro) || {};
+    const th = (dg && dg.th) || {};
+    const vVal = mm.vix != null ? Number(mm.vix) : (th.vix != null ? Number(th.vix) : null);
+    const vRat = mm.vixTermRatio != null ? Number(mm.vixTermRatio) : (th.vixTermRatio != null ? Number(th.vixTermRatio) : null);
+    const hygB60 = mm.hygBias60Pct != null ? Number(mm.hygBias60Pct) : null;
+    const hygR5 = mm.hygRet5dPct != null ? Number(mm.hygRet5dPct) : null;
+    const hiR5 = mm.hygIefRatioRet5dPct != null ? Number(mm.hygIefRatioRet5dPct) : null;
+    const twd = mm.usdTwd != null ? Number(mm.usdTwd) : null;
+    const twdR5 = mm.usdTwdRet5dPct != null ? Number(mm.usdTwdRet5dPct) : null;
+    const twdB20 = mm.usdTwdBias20Pct != null ? Number(mm.usdTwdBias20Pct) : null;
+    const soxB20 = mm.soxBias20Pct != null ? Number(mm.soxBias20Pct) : null;
+    const soxB60 = mm.soxBias60Pct != null ? Number(mm.soxBias60Pct) : null;
+    const soxR5 = mm.soxRet5dPct != null ? Number(mm.soxRet5dPct) : null;
+    const above20 = th.above20Pct != null ? Number(th.above20Pct) : 50;
+    const aboveW = th.aboveWPct != null ? Number(th.aboveWPct) : 50;
+    const tBias20 = th.taiexBias20 != null ? Number(th.taiexBias20) : (mm.taiexBias20 != null ? Number(mm.taiexBias20) : null);
+    const b20Streak = Number(mm.taiexBelow20Streak) || 0;
+    const fYi = dg && dg.foreignYi != null ? Number(dg.foreignYi) : 0;
+    const fSt = dg && dg.foreignStreak != null ? Number(dg.foreignStreak) : 0;
+    const mChg = th.marginChgYi != null ? Number(th.marginChgYi) : 0;
+
+    const l1On = Boolean((vRat != null && vRat >= 1.0) || (vVal != null && vVal >= 25.0));
+    const l1Val = (vVal != null && vRat != null)
+      ? `VIX ${vVal.toFixed(1)} / 比 ${vRat.toFixed(2)}`
+      : (vVal != null ? `VIX ${vVal.toFixed(1)}` : "待更新");
+
+    const l2Has = hygB60 != null || hygR5 != null || hiR5 != null;
+    const l2On = Boolean(
+      (hygB60 != null && hygR5 != null && hygB60 <= -0.5 && hygR5 <= -1.2) ||
+      (hiR5 != null && hiR5 <= -1.5 && (hygB60 == null || hygB60 < 0))
+    );
+    const l2Val = (hygB60 != null && hygR5 != null)
+      ? `HYG 季乖${hygB60 >= 0 ? "+" : ""}${hygB60.toFixed(1)}% · 5日${hygR5 >= 0 ? "+" : ""}${hygR5.toFixed(1)}%`
+      : (!l2Has ? "待下次排程自動補齊" : `信用5日${hiR5 >= 0 ? "+" : ""}${hiR5.toFixed(1)}%`);
+
+    const l3On = Boolean(
+      (twdR5 != null && twdB20 != null && soxB20 != null && twdR5 >= 0.7 && twdB20 > 0 && soxB20 < 0) ||
+      (soxB60 != null && soxR5 != null && soxB60 <= -2.0 && soxR5 <= -4.0)
+    );
+    const l3Parts = [];
+    if (twd != null && twdR5 != null) l3Parts.push(`台幣${twd.toFixed(2)}(${twdR5 >= 0 ? "+" : ""}${twdR5.toFixed(1)}%)`);
+    if (soxB20 != null) l3Parts.push(`費半月乖${soxB20 >= 0 ? "+" : ""}${soxB20.toFixed(1)}%`);
+    const l3Val = l3Parts.length ? l3Parts.join(" · ") : "待下次排程自動補齊";
+
+    const l4On = Boolean(above20 < 38.0 || (above20 < 42.0 && aboveW < 40.0));
+    const l4Val = `站月 ${above20.toFixed(1)}% · 站週 ${aboveW.toFixed(1)}%`;
+
+    const taiexWeak = Boolean(b20Streak >= 2 || (tBias20 != null && tBias20 <= -1.5));
+    const chipWeak = Boolean(fYi <= -150 || fSt <= -3 || mChg >= 10);
+    const l5On = Boolean(taiexWeak && chipWeak);
+    const l5Val = tBias20 != null
+      ? `月乖${tBias20 >= 0 ? "+" : ""}${tBias20.toFixed(1)}% · 外資${fYi >= 0 ? "+" : ""}${Math.round(fYi)}億 · 融資${mChg >= 0 ? "+" : ""}${mChg.toFixed(0)}億`
+      : `外資${fYi >= 0 ? "+" : ""}${Math.round(fYi)}億 · 融資${mChg >= 0 ? "+" : ""}${mChg.toFixed(0)}億`;
+
+    const items = [
+      { id: "vix", name: "恐慌結構", on: l1On, val: l1Val },
+      { id: "credit", name: "信用流動性", on: l2On, val: l2Val },
+      { id: "fx_sox", name: "匯率×費半", on: l3On, val: l3Val },
+      { id: "breadth", name: "盤面廣度", on: l4On, val: l4Val },
+      { id: "taiex_chip", name: "破月×籌碼", on: l5On, val: l5Val },
+    ];
+    const lightsOn = items.filter(x => x.on).length;
+    let level = "safe", badge = `🟢 ${lightsOn}/5 正常`, action = "系統性風險低，照個股 8MA 與停損紀律操作。";
+    if (lightsOn >= 4) {
+      level = "danger";
+      badge = `🔴 ${lightsOn}/5 紅燈崩盤`;
+      action = "系統性去槓桿！水位壓至 ≤20～30% 純核心現貨，嚴禁接刀，等 VIX 倒掛解除＋💎抄底亮燈。";
+    } else if (lightsOn === 3) {
+      level = "high";
+      badge = "🟠 3/5 橘燈高危";
+      action = "停止開新單！逢無量反彈分 2～3 天降水位至 30～40%（或小台／反向避險）。";
+    } else if (lightsOn === 2) {
+      level = "warn";
+      badge = "🟡 2/5 黃燈警戒";
+      action = "立刻歸零所有融資槓桿、汰弱留強，水位壓回 50～60%。";
+    }
+    return { lightsOn, total: 5, level, badge, action, items };
+  }
+
   let _evalVersion = 0;
 
   function evaluateAll() {
@@ -8744,8 +8824,8 @@
 
     return `
       <div class="ov-wrap">
-        <!-- 0. 今日 3 秒作戰卡（主委 × 大叔風控 + 我的持倉即時水位） -->
-        ${window.RiskCoach ? window.RiskCoach.renderOverviewActionCard(dg, EVALUATED, getLiveTaiexDipSignal()) : ""}
+        <!-- 0. 今日 3 秒作戰卡（主委 × 大叔風控 + 5燈崩盤減碼雷達 + 持倉水位） -->
+        ${window.RiskCoach ? window.RiskCoach.renderOverviewActionCard(dg, EVALUATED, getLiveTaiexDipSignal(), computeLiveCrashRadar(dg)) : ""}
 
         <!-- 1. 台灣指數三合一總覽 (加權指數 / 櫃買指數 / 台指期貨) -->
         <div class="ov-sec-head">

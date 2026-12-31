@@ -864,7 +864,7 @@
   // --------------------------------------------------------------------------
   // 5. UI Renderers (首頁 3 秒作戰卡 / 個股 3 秒結論卡 / 🛡️ 風控專屬分頁)
   // --------------------------------------------------------------------------
-  function renderOverviewActionCard(dg, evaluatedList, taiexDip) {
+  function renderOverviewActionCard(dg, evaluatedList, taiexDip, crashRadar) {
     const stc = dg.stance;
     const tw = getTwNow();
     const stats = getStats();
@@ -946,6 +946,47 @@
           </div>`
       : "";
 
+    // 系統性崩盤減碼雷達（5 燈：VIX結構 / HYG信用 / 匯率×費半 / 盤面廣度 / 破月籌碼）
+    let crashRadarHtml = "";
+    if (crashRadar && Array.isArray(crashRadar.items)) {
+      const cr = crashRadar;
+      const isAlert = cr.lightsOn >= 2;
+      const borderCol = cr.level === "danger"
+        ? "rgba(239,68,68,.55)"
+        : (cr.level === "high" ? "rgba(249,115,22,.50)" : (cr.level === "warn" ? "rgba(245,158,11,.45)" : ""));
+      const bgCol = cr.level === "danger"
+        ? "rgba(239,68,68,.11)"
+        : (cr.level === "high" ? "rgba(249,115,22,.10)" : (cr.level === "warn" ? "rgba(245,158,11,.09)" : ""));
+      const dots = cr.items.map(it =>
+        `<span title="${escHtml(it.name)}: ${escHtml(it.val)}" style="display:inline-block;width:7px;height:7px;border-radius:50%;background:${it.on ? "#ef4444" : "rgba(16,185,129,.55)"};"></span>`
+      ).join("");
+      const detailRows = cr.items.map(it => `
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:3px 0;border-bottom:1px dashed var(--border);font-size:11px;">
+          <span style="font-weight:700;color:${it.on ? "#f87171" : "var(--text-sub)"};white-space:nowrap;">${it.on ? "🔴" : "🟢"} ${escHtml(it.name)}</span>
+          <span style="font-family:var(--font-mono);color:var(--text);text-align:right;">${escHtml(it.val)}</span>
+        </div>
+      `).join("");
+      crashRadarHtml = `
+        <div class="rc-ac-row" ${isAlert ? `style="background:${bgCol};border:1px solid ${borderCol};border-radius:8px;padding:6px 8px;"` : ""}>
+          <span class="rc-ac-ic">${isAlert ? "🚨" : "🛡️"}</span>
+          <details style="width:100%;" ${isAlert ? "open" : ""}>
+            <summary style="cursor:pointer;list-style:none;display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap;">
+              <span>
+                <strong>崩盤雷達：</strong>
+                <strong style="color:${isAlert ? (cr.level === "danger" ? "#f87171" : "var(--gold)") : "var(--accent)"};">${escHtml(cr.badge)}</strong>
+                <span style="color:var(--text-sub);margin-left:4px;">${escHtml(cr.action)}</span>
+              </span>
+              <span style="display:inline-flex;align-items:center;gap:3px;font-size:10.5px;color:var(--text-muted);">${dots} <span style="margin-left:3px;">▾</span></span>
+            </summary>
+            <div style="margin-top:6px;padding-top:4px;border-top:1px solid var(--border);">
+              ${detailRows}
+              <div style="margin-top:4px;font-size:10.5px;color:var(--text-muted);">紀律：2燈清融資(50-60%) · 3燈停新單降倉(30-40%) · ≥4燈純核心現貨(≤25%)</div>
+            </div>
+          </details>
+        </div>
+      `;
+    }
+
     const stanceLevel = stc.key === "cold_defend"
       ? "red"
       : (stc.key === "bull_overheat" ? "orange" : (stc.key === "aggressive" || stc.key === "panic_buy" ? "green" : "yellow"));
@@ -965,6 +1006,7 @@
             <span class="rc-ac-ic">✅</span>
             <div><strong>今日原則：</strong>${escHtml(stc.summary || "守日K 8MA，只接低乖離 ≤6% 回測，不追開盤紅K。")}</div>
           </div>
+          ${crashRadarHtml}
           ${flowRowHtml}
           <div class="rc-ac-row ${tw.isMorningDanger ? "rc-danger-flash" : ""}">
             <span class="rc-ac-ic">🚫</span>
