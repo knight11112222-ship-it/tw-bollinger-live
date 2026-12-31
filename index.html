@@ -3773,6 +3773,8 @@
   }
   .muse-tag-mini.fut { background: rgba(230, 149, 90, 0.15); color: var(--orange); }
   .muse-tag-mini.dip { background: rgba(86, 182, 230, 0.15); color: var(--cyan); }
+  .muse-tag-mini.flow { background: var(--up-soft); color: var(--up-text); }
+  .muse-tag-mini.cold { background: var(--bg-pill); color: var(--text-muted); }
   .muse-line2 {
     font-size: 12px;
     color: var(--text-sub);
@@ -3949,6 +3951,7 @@
     <div class="subbar-right">
       <span id="countLabel">0 檔</span>
       <select class="sort-select" id="sortSelect">
+        <option value="flowMomScore">排序：🔥 金流×動能主流</option>
         <option value="score">排序：100分綜合評分</option>
         <option value="momScore">排序：動能評分 (0-100)</option>
         <option value="chipScore">排序：籌碼評分 (0-100)</option>
@@ -4375,7 +4378,7 @@
 <div class="swipe-edge-pill right" id="swipeEdgePill"></div>
 
 
-<script src="./risk-coach.js?v=93"></script>
+<script src="./risk-coach.js?v=95"></script>
 <script src="./fundamentals.js?v=912"></script>
 <script>
 
@@ -7062,6 +7065,60 @@
       const qMeta = quadMeta(sectorQuad);
       const noteSector = `${qMeta.dot} ${st.theme} (${qMeta.label} ${sectorFlowX >= 0 ? "+" : ""}${sectorFlowX.toFixed(1)}億)`;
 
+      // --- v9.5 盤中金流 × 動能主流共振引擎 (moneyFlowScore & flowMomScore, 0–100) ---
+      const vma5Ref = (d0 && d0.vma5 > 0) ? d0.vma5 : (bd0 && bd0.volume > 0 ? bd0.volume : 1);
+      const volSurgeRatio = (bd0 && bd0.volume > 0 && vma5Ref > 0)
+        ? +(bd0.volume / vma5Ref).toFixed(2)
+        : 1.0;
+
+      // 1) 族群板塊金流 (max 45)
+      const mfSectorPts = sectorScore * 0.45;
+
+      // 2) 盤中個股放量買盤金流 (max 35；下跌放量反扣防出貨陷阱)
+      let mfStockPts = 0;
+      if (st.valYi >= 40) mfStockPts += 12;
+      else if (st.valYi >= 15) mfStockPts += 9;
+      else if (st.valYi >= 5) mfStockPts += 6;
+      else if (st.valYi >= 2) mfStockPts += 3;
+
+      if (chgPct >= -0.3) {
+        if (volSurgeRatio >= 2.2) mfStockPts += 17;
+        else if (volSurgeRatio >= 1.6) mfStockPts += 14;
+        else if (volSurgeRatio >= 1.2) mfStockPts += 10;
+        else if (volSurgeRatio >= 0.9) mfStockPts += 5;
+        if (chgPct >= 2.5 && volSurgeRatio >= 1.1) mfStockPts += 4;
+      } else if (chgPct <= -1.5 && volSurgeRatio >= 1.3) {
+        mfStockPts -= 12; // 放量下殺＝資金出逃
+      }
+      if ((warrantHot || futuresHot) && chgPct >= -0.3) mfStockPts += 8;
+      mfStockPts = Math.max(0, Math.min(35, mfStockPts));
+
+      // 3) 法人 5 日金流底氣 (max 20)
+      let mfInstPts = 8;
+      if (st.inst5dYi >= 10) mfInstPts = 20;
+      else if (st.inst5dYi >= 3) mfInstPts = 17;
+      else if (st.inst5dYi > 0) mfInstPts = 14;
+      else if (st.inst5dYi <= -10) mfInstPts = 2;
+      else if (st.inst5dYi < -2) mfInstPts = 5;
+      if (bothBuy) mfInstPts = Math.min(20, mfInstPts + 4);
+
+      const moneyFlowScore = Math.max(0, Math.min(100, Math.round(mfSectorPts + mfStockPts + mfInstPts)));
+      let rawFlowMom = moneyFlowScore * 0.50 + momScore * 0.50;
+      if (retailKnife || warrantDump) rawFlowMom -= 15;
+      if (chgPct <= -3.0) rawFlowMom -= 12;
+      const flowMomScore = Math.max(0, Math.min(100, Math.round(rawFlowMom)));
+
+      const isSectorMainstream = (sectorQuad === "rising" || sectorQuad === "rotating") && momScore >= 58 && moneyFlowScore >= 56;
+      const isBreakoutLeader = volSurgeRatio >= 1.45 && chgPct >= 1.5 && momScore >= 68 && sectorQuad !== "ebbing";
+      const mainstreamFlow = !retailKnife && !warrantDump && (isSectorMainstream || isBreakoutLeader);
+      const flowBadge = (sectorQuad === "rising" && momScore >= 64 && moneyFlowScore >= 62)
+        ? "漲潮"
+        : (isBreakoutLeader
+          ? "爆流"
+          : (sectorQuad === "rotating" && momScore >= 60 && moneyFlowScore >= 58
+            ? "輪動"
+            : (sectorQuad === "ebbing" || (!mainstreamFlow && flowMomScore < 48) ? "非主流" : "")));
+
       // --- Final 100-Point Total Score (30% 布林 + 30% 動能 + 30% 籌碼 + 10% 板塊) ---
       let rawScore = techScore * 0.30 + momScore * 0.30 + chipScore * 0.30 + sectorScore * 0.10;
 
@@ -7158,6 +7215,7 @@
         primaryTf, primaryPb: primaryPb != null ? primaryPb : 9.9,
         // Unified 0-100 scores
         techScore, momScore, chipScore, sectorScore,
+        volSurgeRatio, moneyFlowScore, flowMomScore, mainstreamFlow, flowBadge,
         sectorQuad, sectorFlowX, sectorFlowY,
         score, grade, penalties,
         dim4: [
@@ -7206,6 +7264,7 @@
       actionHint: `此標的（${code} ${sname || ""}）目前不在前 160 檔高量池內，已自動開啟 TradingView 官方原版互動圖表供檢視與畫線。`,
       primaryTf: "D", primaryPb: 0.5,
       techScore: 50, momScore: 50, chipScore: 50, sectorScore: 50,
+      volSurgeRatio: 1, moneyFlowScore: 50, flowMomScore: 50, mainstreamFlow: false, flowBadge: "",
       sectorQuad: "watching", sectorFlowX: 0, sectorFlowY: 0,
       score: 50, grade: "B", penalties: [],
       tradePlan: null,
@@ -7328,8 +7387,9 @@
       list = EVALUATED.filter(st => st.passMoney || cfg.nav === "fav");
 
       if (cfg.nav === "screener") {
+        if (cfg.chip === "full_res") cfg.chip = "flow_mom";
         if (cfg.chip === "sa_high") list = list.filter(x => x.grade === "S" || x.grade === "A");
-        else if (cfg.chip === "full_res") list = list.filter(x => (x.sectorQuad === "rising" || x.sectorQuad === "rotating") && x.momScore >= 70 && x.chipScore >= 65);
+        else if (cfg.chip === "flow_mom") list = list.filter(x => x.mainstreamFlow && !x.retailKnife && !x.warrantDump);
         else if (cfg.chip === "rising_mom") list = list.filter(x => x.sectorQuad === "rising" && x.momScore >= 65);
         else if (cfg.chip === "mom_chip") list = list.filter(x => x.momScore >= 70 && x.chipScore >= 70);
         else if (cfg.chip === "mom_strong") list = list.filter(x => x.momentum.daily >= cfg.momMin || x.momScore >= 75);
@@ -7341,7 +7401,11 @@
         else if (cfg.chip === "futures_hot") list = list.filter(x => x.futuresHot);
         else if (cfg.chip === "margin_dec") list = list.filter(x => x.marginClean);
         else if (cfg.chip === "both_buy") list = list.filter(x => x.bothBuy);
-        else if (cfg.chip === "in_entry") list = list.filter(x => x.tradePlan && x.tradePlan.status === "in_zone");
+        else if (cfg.chip === "in_entry") {
+          const allInZone = list.filter(x => x.tradePlan && x.tradePlan.status === "in_zone");
+          const mainstreamInZone = allInZone.filter(x => x.mainstreamFlow && !x.retailKnife && !x.warrantDump);
+          list = mainstreamInZone.length > 0 ? mainstreamInZone : allInZone;
+        }
         else if (cfg.chip === "rr_good") list = list.filter(x => x.tradePlan && x.tradePlan.mode !== "avoid" && x.tradePlan.status !== "broken" && x.tradePlan.rr2 >= 2.0);
 
         list = applyScreenerSubFilters(list);
@@ -7352,10 +7416,13 @@
 
     if (q) list = list.filter(x => `${x.id} ${x.name} ${x.sector} ${x.theme}`.toLowerCase().includes(q));
 
-    const sortKey = (cfg.nav === "screener" && cfg.chip === "mom_strong" && cfg.sort === "score") ? "momScore" : cfg.sort;
+    const sortKey = (cfg.nav === "screener" && cfg.sort === "score")
+      ? ((cfg.chip === "flow_mom" || cfg.chip === "in_entry") ? "flowMomScore" : (cfg.chip === "mom_strong" ? "momScore" : cfg.sort))
+      : cfg.sort;
     list.sort((a, b) => {
       let va, vb, asc = false;
-      if (sortKey === "score") { va = a.score; vb = b.score; }
+      if (sortKey === "flowMomScore") { va = (a.flowMomScore || 0) * 100 + a.score; vb = (b.flowMomScore || 0) * 100 + b.score; }
+      else if (sortKey === "score") { va = a.score; vb = b.score; }
       else if (sortKey === "momScore") { va = a.momScore; vb = b.momScore; }
       else if (sortKey === "chipScore") { va = a.chipScore; vb = b.chipScore; }
       else if (sortKey === "techScore") { va = a.techScore; vb = b.techScore; }
@@ -7384,20 +7451,23 @@
     return list;
   }
 
-  const CORE_SCREENER_CHIPS = new Set(["sa_high", "full_res", "in_entry", "rr_good"]);
+  const CORE_SCREENER_CHIPS = new Set(["flow_mom", "in_entry", "sa_high", "rr_good"]);
 
   function renderChips() {
     const wrap = document.getElementById("filterChips");
     if (cfg.nav !== "screener") { wrap.style.display = "none"; return; }
     wrap.style.display = "flex";
+    if (cfg.chip === "full_res") cfg.chip = "flow_mom";
     if (!CORE_SCREENER_CHIPS.has(cfg.chip) && !["pool", "both_buy", "mom_strong"].includes(cfg.chip)) {
-      cfg.chip = "sa_high";
+      cfg.chip = "flow_mom";
     }
     const pool = applyScreenerSubFilters(EVALUATED.filter(x => x.passMoney));
+    const allInZone = pool.filter(x => x.tradePlan && x.tradePlan.status === "in_zone");
+    const mainInZone = allInZone.filter(x => x.mainstreamFlow && !x.retailKnife && !x.warrantDump);
     const items = [
+      { id: "flow_mom", label: "🔥金流×動能", cnt: pool.filter(x => x.mainstreamFlow && !x.retailKnife && !x.warrantDump).length },
+      { id: "in_entry", label: "🎯主流打擊區", cnt: mainInZone.length > 0 ? mainInZone.length : allInZone.length },
       { id: "sa_high", label: "S/A高分", cnt: pool.filter(x => x.grade === "S" || x.grade === "A").length },
-      { id: "full_res", label: "漲潮共振", cnt: pool.filter(x => (x.sectorQuad === "rising" || x.sectorQuad === "rotating") && x.momScore >= 70 && x.chipScore >= 65).length },
-      { id: "in_entry", label: "🎯已入進場區", cnt: pool.filter(x => x.tradePlan && x.tradePlan.status === "in_zone").length },
       { id: "rr_good", label: "賺賠比≥2R", cnt: pool.filter(x => x.tradePlan && x.tradePlan.mode !== "avoid" && x.tradePlan.status !== "broken" && x.tradePlan.rr2 >= 2.0).length }
     ];
     wrap.innerHTML = items.map(it =>
@@ -7991,6 +8061,11 @@
         ? "ok"
         : (rcV && rcV.level === "red" ? "hot" : ((st.grade === "S") ? "warn" : ""));
       const unifiedPill = `<span class="muse-pill ${pillTone}">${st.grade}${st.score}${statusTxt ? ` ${statusTxt}` : ""}</span>`;
+      const flowMini = (st.flowBadge === "漲潮" || st.flowBadge === "爆流")
+        ? `<span class="muse-tag-mini flow" title="金流×動能 ${st.flowMomScore} 分 · 量比 ${st.volSurgeRatio}x">${st.flowBadge}</span>`
+        : (st.flowBadge === "非主流" && cfg.chip === "in_entry"
+          ? `<span class="muse-tag-mini cold" title="族群金流偏冷／非近期主流">非主流</span>`
+          : "");
       const futMini = st.futuresHot ? `<span class="muse-tag-mini fut" title="個股期貨爆量 ${st.futures.code}">期爆</span>` : "";
       const dipMini = (st.spotDip && st.spotDip.triggered) ? `<span class="muse-tag-mini dip" title="現貨抄底 3/3 亮燈">抄底</span>` : "";
       const heldMini = rcV && rcV.held ? `<span class="muse-tag-mini" title="個人持倉">持倉</span>` : "";
@@ -8017,6 +8092,7 @@
               <div class="muse-line1">
                 <span class="muse-name">${st.name}</span>
                 ${unifiedPill}
+                ${flowMini}
                 ${futMini}
                 ${dipMini}
                 ${heldMini}
@@ -8432,13 +8508,27 @@
     const maxAbsSubPct = Math.max(1.5, ...subIndList.map(x => Math.abs(x.avgPct)));
     const visibleSubInd = cfg.subIndExpanded ? subIndList : subIndList.slice(0, 6);
 
-    // Top 3 curated lists for Overview
+    // Top 3 curated lists for Overview（v9.5：金流 × 動能主流為核心，不再推薦無金流的死魚打擊區）
+    const topFlowMom = EVALUATED
+      .filter(x => x.passMoney && x.mainstreamFlow && x.chgPct >= -0.5 && !x.retailKnife && !x.warrantDump && (x.dBias == null || x.dBias <= 20))
+      .sort((a, b) => ((b.flowMomScore || 0) - (a.flowMomScore || 0)) || (b.score - a.score))
+      .slice(0, 3);
+    const _mainEntryPool = EVALUATED.filter(x =>
+      x.passMoney && x.mainstreamFlow && !x.retailKnife && !x.warrantDump &&
+      ((x.tradePlan && x.tradePlan.status === "in_zone") || (x.dBias != null && x.dBias >= 0 && x.dBias <= 8.0))
+    );
+    const topMainstreamEntry = (_mainEntryPool.length
+      ? _mainEntryPool
+      : EVALUATED.filter(x => x.passMoney && x.dBias != null && x.dBias >= 0 && x.dBias <= 8.0 && (x.inst5dYi > 0 || x.momentum.daily >= 3.0))
+    )
+      .sort((a, b) => {
+        const aIn = (a.tradePlan && a.tradePlan.status === "in_zone") ? 1 : 0;
+        const bIn = (b.tradePlan && b.tradePlan.status === "in_zone") ? 1 : 0;
+        return (bIn - aIn) || ((b.flowMomScore || 0) - (a.flowMomScore || 0)) || (b.score - a.score);
+      })
+      .slice(0, 3);
     const topSA = EVALUATED.filter(x => x.passMoney && (x.grade === "S" || x.grade === "A"))
       .sort((a, b) => b.score - a.score).slice(0, 3);
-    const topMom = EVALUATED.filter(x => x.passMoney && (x.buyD || x.momentum.daily >= cfg.momMin) && x.chgPct > 0)
-      .sort((a, b) => b.momScore - a.momScore).slice(0, 3);
-    const topLowBias = EVALUATED.filter(x => x.passMoney && x.dBias != null && x.dBias >= 0 && x.dBias <= 8.0 && (x.inst5dYi > 0 || x.momentum.daily >= 3.0))
-      .sort((a, b) => ((b.inst5dYi > 0 ? 1 : 0) - (a.inst5dYi > 0 ? 1 : 0)) || (b.score - a.score)).slice(0, 3);
 
     // 1A. Futures A+D+C Trend Thermometer Card
     const adThermoHtml = (() => {
@@ -8758,7 +8848,25 @@
           `;
         })()}
 
-        <!-- 4. 精選榜單區塊 (Top 3 Clean List Rows per Strategy) -->
+        <!-- 4. 精選榜單區塊 (v9.5: 金流 × 動能主流優先) -->
+        <div class="ov-sec-head" style="margin-top:2px;">
+          <div>
+            <div class="ov-sec-title"><span>🔥 盤中金流 × 動能主流</span></div>
+            <div style="font-size:11px;color:var(--text-muted);">族群漲潮／輪動 ＋ 盤中放量買盤 ＋ 動能點火共振前 3 名</div>
+          </div>
+          <button class="ov-date-pill" data-go-chip="flow_mom">${dtShort} 全部 ›</button>
+        </div>
+        ${renderCleanStockListHtml(topFlowMom, { showRank: true, forceList: true, metaMode: "flow" })}
+
+        <div class="ov-sec-head" style="margin-top:2px;">
+          <div>
+            <div class="ov-sec-title"><span>🎯 主流回測打擊區</span></div>
+            <div style="font-size:11px;color:var(--text-muted);">限定「金流＋動能主流」回測進場區／低乖離，過濾冷門死魚</div>
+          </div>
+          <button class="ov-date-pill" data-go-chip="in_entry">${dtShort} 全部 ›</button>
+        </div>
+        ${renderCleanStockListHtml(topMainstreamEntry, { showRank: true, forceList: true, metaMode: "bias" })}
+
         <div class="ov-sec-head" style="margin-top:2px;">
           <div>
             <div class="ov-sec-title"><span>🏆 S/A 高分共振</span></div>
@@ -8767,24 +8875,6 @@
           <button class="ov-date-pill" data-go-chip="sa_high">${dtShort} 全部 ›</button>
         </div>
         ${renderCleanStockListHtml(topSA, { showRank: true, forceList: true, metaMode: "score" })}
-
-        <div class="ov-sec-head" style="margin-top:2px;">
-          <div>
-            <div class="ov-sec-title"><span>🚀 動能點火強攻</span></div>
-            <div style="font-size:11px;color:var(--text-muted);">日動能強勢轉強且收紅之領漲標的</div>
-          </div>
-          <button class="ov-date-pill" data-go-chip="mom_strong">${dtShort} 全部 ›</button>
-        </div>
-        ${renderCleanStockListHtml(topMom, { showRank: true, forceList: true, metaMode: "mom" })}
-
-        <div class="ov-sec-head" style="margin-top:2px;">
-          <div>
-            <div class="ov-sec-title"><span>🎯 低乖離蓄勢</span></div>
-            <div style="font-size:11px;color:var(--text-muted);">站上月線 0～8% 且法人買超，不追高首選</div>
-          </div>
-          <button class="ov-date-pill" data-go-chip="pool">${dtShort} 全部 ›</button>
-        </div>
-        ${renderCleanStockListHtml(topLowBias, { showRank: true, forceList: true, metaMode: "bias" })}
       </div>
     `;
   }
@@ -8846,6 +8936,7 @@
     const list = getFilteredList();
     const activeFlt = countActiveScreenerFilters();
     const sortOptions = [
+      ["flowMomScore", "🔥 金流×動能主流"],
       ["score", "綜合評分"],
       ["momScore", "動能評分"],
       ["chipScore", "籌碼評分"],

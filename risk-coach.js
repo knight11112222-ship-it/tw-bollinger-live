@@ -530,10 +530,19 @@
         headline = `現價高於進場區 +${p.distEntryPct}%，現在追的真實賺賠比僅 ${nowRr1}R；耐心等回測 ${pullTxt} 才有 ${p.rr1}R～${p.rr2}R。`;
       }
     } else if (inZone && !hasChipWarn && nowRr2 >= 1.5) {
-      level = "green";
-      badge = "🟢 已入進場區・可按劇本打";
-      shortTag = "可打";
-      headline = `現價在進場區 (${p.entryLow}～${p.entryHigh}) 內，防守 ${p.stopLoss}（風險 -${nowRiskPct}%），現價直看 T2 具 ${nowRr2}R 賺賠比。`;
+      const isWeakFlow = st.sectorQuad === "ebbing" || (st.mainstreamFlow === false && (Number(st.flowMomScore) || 0) < 55);
+      if (isWeakFlow) {
+        level = "orange";
+        badge = "🟠 打擊區但非主流";
+        shortTag = "非主流";
+        headline = `雖回到打擊區 (${p.entryLow}～${p.entryHigh})，但所屬「${st.theme || "族群"}」目前金流退潮／動能偏弱（金流×動能 ${st.flowMomScore ?? "-"} 分），容易變死魚盤，優先挑漲潮主流！`;
+      } else {
+        level = "green";
+        badge = st.mainstreamFlow ? "🟢 主流打擊區・可按劇本打" : "🟢 已入進場區・可按劇本打";
+        shortTag = "可打";
+        const flowTxt = st.flowMomScore != null ? `｜金流×動能 ${st.flowMomScore} 分` : "";
+        headline = `現價在進場區 (${p.entryLow}～${p.entryHigh}) 內${flowTxt}，防守 ${p.stopLoss}（風險 -${nowRiskPct}%），直看 T2 具 ${nowRr2}R 賺賠比。`;
+      }
     } else {
       level = "orange";
       badge = inZone ? "🟠 區間內但有雜音" : "🟡 接近區間・留意防守";
@@ -556,10 +565,12 @@
       gooayeLine = `主委碎念：你在這檔已經進出 ${hist.count} 筆（價差 ${hist.matchedGross >= 0 ? "+" : ""}${hist.matchedGross.toLocaleString()}），券商很愛你，但你真的有看懂這檔嗎？`;
     } else if (tw.isMorningDanger && state.rules.noMorningMargin) {
       gooayeLine = `主委開噴：現在是 09:00–09:30 早盤洗盤區！先去泡杯咖啡，不要剛開盤就開融資當市場流動性。`;
+    } else if (shortTag === "非主流") {
+      gooayeLine = `主委提醒：便宜不代表會漲！這檔目前沒金流沒動能，買進去只會看別人主流股噴出自己乾瞪眼。`;
     } else if (level === "yellow") {
       gooayeLine = `主委提醒：好股票不代表現在這根紅 K 能盲追，等回測支撐再接，追在阿呆山頂只會明天開盤 09:05 又砍地板。`;
     } else if (level === "green") {
-      gooayeLine = `主委認證：位置跟賺賠比過關！重點是「停損 ${p.stopLoss} 設好、別亂開槓桿」，破位就認錯不要演內心戲。`;
+      gooayeLine = `主委認證：主流金流＋位置＋賺賠比都過關！重點是「停損 ${p.stopLoss} 設好、別亂開槓桿」，破位就認錯不要演內心戲。`;
     } else {
       gooayeLine = `主委冷眼：位置不甜、結構不對，忍住不下單就是今天最好的交易。`;
     }
@@ -911,6 +922,30 @@
       stockDipHtml = ` · 個股 0 檔符合（待機中）`;
     }
 
+    // 盤中即時金流×動能主流（不追極端過熱 dBias <= 16%，優先族群漲潮/輪動＋盤中放量點火）
+    const flowMomLeaders = (evaluatedList || [])
+      .filter(s => s && s.passMoney && s.mainstreamFlow && !s.retailKnife && !s.warrantDump && (s.dBias == null || s.dBias <= 16) && (s.chgPct == null || s.chgPct >= -0.5))
+      .sort((a, b) => ((b.flowMomScore || 0) - (a.flowMomScore || 0)) || (b.score - a.score))
+      .slice(0, 3);
+
+    const flowRowHtml = flowMomLeaders.length > 0
+      ? `
+          <div class="rc-ac-row">
+            <span class="rc-ac-ic">🔥</span>
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap;width:100%;">
+              <div style="display:flex;align-items:center;gap:5px;flex-wrap:wrap;">
+                <strong>盤中主流：</strong>
+                ${flowMomLeaders.map(s => {
+                  const pctStr = s.chgPct >= 0 ? `+${s.chgPct.toFixed(1)}%` : `${s.chgPct.toFixed(1)}%`;
+                  const volTag = s.volSurgeRatio >= 1.4 ? ` 量${s.volSurgeRatio.toFixed(1)}x` : "";
+                  return `<button class="rc-mini-btn" data-open="${escHtml(s.id)}" style="border-color:rgba(248,113,113,.35);padding:2px 7px;">${escHtml(s.name)} <span class="${s.chgPct >= 0 ? "c-up" : "c-down"}" style="font-weight:800;">${pctStr}</span> <span style="opacity:.75;font-size:10px;">流${s.flowMomScore}${volTag}</span></button>`;
+                }).join("")}
+              </div>
+              <button class="rc-mini-btn gold" data-go-chip="flow_mom">全部 ›</button>
+            </div>
+          </div>`
+      : "";
+
     const stanceLevel = stc.key === "cold_defend"
       ? "red"
       : (stc.key === "bull_overheat" ? "orange" : (stc.key === "aggressive" || stc.key === "panic_buy" ? "green" : "yellow"));
@@ -930,6 +965,7 @@
             <span class="rc-ac-ic">✅</span>
             <div><strong>今日原則：</strong>${escHtml(stc.summary || "守日K 8MA，只接低乖離 ≤6% 回測，不追開盤紅K。")}</div>
           </div>
+          ${flowRowHtml}
           <div class="rc-ac-row ${tw.isMorningDanger ? "rc-danger-flash" : ""}">
             <span class="rc-ac-ic">🚫</span>
             <div><strong>主委紅線：</strong>${tw.isMorningDanger
