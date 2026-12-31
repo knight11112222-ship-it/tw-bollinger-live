@@ -660,7 +660,32 @@ def run_capital_com_loop(
                     )
             with store._lock:
                 store.subscribed_symbols = set(all_wanted[: 48 * PAGE_CAP])
-            log(f"[SKQuote] ✅ 已訂閱 {len(store.subscribed_symbols)} 檔（共 {len(pages)} 頁）")
+            # 立刻用 GetStockByNoLONG 暖機抓一次現價，不等冷門股下一次成交就能秒滿全池 160 檔＋全股期！
+            warmed = 0
+            for sym in all_wanted[: 48 * PAGE_CAP]:
+                try:
+                    p_stock = sk.SKSTOCKLONG()
+                    p_stock, rc = skQ.SKQuoteLib_GetStockByNoLONG(sym, p_stock)
+                    if rc == 0:
+                        store.update_from_skstock(
+                            stock_no=getattr(p_stock, "bstrStockNo", sym),
+                            stock_name=getattr(p_stock, "bstrStockName", ""),
+                            decimal_digits=getattr(p_stock, "sDecimal", 2),
+                            close_raw=getattr(p_stock, "nClose", 0),
+                            open_raw=getattr(p_stock, "nOpen", 0),
+                            high_raw=getattr(p_stock, "nHigh", 0),
+                            low_raw=getattr(p_stock, "nLow", 0),
+                            ref_raw=getattr(p_stock, "nRef", 0),
+                            up_raw=getattr(p_stock, "nUp", 0),
+                            down_raw=getattr(p_stock, "nDown", 0),
+                            bid_raw=getattr(p_stock, "nBid", 0),
+                            ask_raw=getattr(p_stock, "nAsk", 0),
+                            total_qty=getattr(p_stock, "nTQty", 0),
+                        )
+                        warmed += 1
+                except Exception:
+                    continue
+            log(f"[SKQuote] ✅ 已訂閱 {len(store.subscribed_symbols)} 檔（共 {len(pages)} 頁，即時暖機 {warmed} 檔）")
 
         def subscribe_extra_symbol(sym: str) -> None:
             if sym in all_wanted_set or len(all_wanted) >= 48 * PAGE_CAP:
