@@ -1,13 +1,18 @@
 # ==============================================================================
-# 群益 API 橋接：一鍵設定「開機背景無黑框自動啟動」＋ 立即切換背景執行
+# Capital API Bridge: Silent Windowless Auto-Start Installer (v9.7.2)
 # ==============================================================================
 $ErrorActionPreference = "Stop"
 $dir = Split-Path -Parent $MyInvocation.MyCommand.Path
 $vbs = Join-Path $dir "start_silent.vbs"
 $taskName = "CapitalQuoteBridge"
 
+# Refresh PATH from Windows registry so newly installed python/cloudflared are visible immediately
+$machinePath = [Environment]::GetEnvironmentVariable("Path", "Machine")
+$userPath = [Environment]::GetEnvironmentVariable("Path", "User")
+$env:Path = "$machinePath;$userPath"
+
 Write-Host "========================================================" -ForegroundColor Cyan
-Write-Host "  Capital API Silent Auto-Start Installer" -ForegroundColor Cyan
+Write-Host "  Capital API Silent Auto-Start Installer (v9.7.2)" -ForegroundColor Cyan
 Write-Host "========================================================" -ForegroundColor Cyan
 
 # 1. Stop any existing black-window bridge or old cloudflared tunnel on port 8765
@@ -17,7 +22,7 @@ Get-CimInstance Win32_Process -ErrorAction SilentlyContinue |
   ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
 Start-Sleep -Seconds 1
 
-# 2. Register logon auto-start in Windows Startup folder (works without UAC admin hassle AND runs in user desktop session for COM!)
+# 2. Register logon auto-start in Windows Startup folder (zero black window on logon)
 Write-Host "[2/3] Installing Windows Startup shortcut (zero black window on logon)..."
 $startupDir = [Environment]::GetFolderPath("Startup")
 $lnkPath = Join-Path $startupDir "$taskName.lnk"
@@ -29,23 +34,26 @@ $sc.WorkingDirectory = $dir
 $sc.Description = "Capital API Real-Time Quote Bridge (Silent Background)"
 $sc.Save()
 
-# Also remove any stale scheduled task with same name to avoid duplicates
 Unregister-ScheduledTask -TaskName $taskName -Confirm:$false -ErrorAction SilentlyContinue | Out-Null
 
-# 3. Launch silently right now and wait up to 15s to verify Tunnel URL auto-registration
+# 3. Launch silently right now and wait up to 20s to verify Tunnel URL + SKCOM 3003
+$logFile = Join-Path $dir "bridge.log"
+if (Test-Path $logFile) { Remove-Item $logFile -Force -ErrorAction SilentlyContinue }
+
 Write-Host "[3/3] Starting silent background service now..."
 Start-Process -FilePath "wscript.exe" -ArgumentList "`"$vbs`"" -WorkingDirectory $dir
 
-$logFile = Join-Path $dir "bridge.log"
 Write-Host "      Waiting for bridge + Cloudflare Tunnel to come online..." -ForegroundColor Yellow
 $foundUrl = $null
-for ($i = 0; $i -lt 20; $i++) {
+for ($i = 0; $i -lt 25; $i++) {
   Start-Sleep -Seconds 1
   if (Test-Path $logFile) {
-    $tail = Get-Content $logFile -Tail 40 -ErrorAction SilentlyContinue
+    $tail = Get-Content $logFile -Tail 50 -ErrorAction SilentlyContinue
     $m = $tail | Select-String -Pattern "https://[a-z0-9-]+\.trycloudflare\.com" | Select-Object -Last 1
     if ($m) {
       $foundUrl = $m.Matches[0].Value
+      # Wait 2 extra seconds for KV registration & 3003 warm-up log line
+      Start-Sleep -Seconds 2
       break
     }
   }
@@ -58,10 +66,10 @@ if ($foundUrl) {
   Write-Host "     Startup Shortcut   : $lnkPath" -ForegroundColor Gray
   Write-Host "     Log File           : $logFile" -ForegroundColor Gray
 } else {
-  Write-Host "[!] Service started in background. Check log for details: $logFile" -ForegroundColor Yellow
+  Write-Host "[!] Still starting or check bridge.log: $logFile" -ForegroundColor Yellow
 }
 if (Test-Path $logFile) {
   Write-Host ""
   Write-Host "--- Recent bridge.log ---" -ForegroundColor DarkGray
-  Get-Content $logFile -Tail 12
+  Get-Content $logFile -Tail 15
 }
