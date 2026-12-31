@@ -976,169 +976,331 @@
   }
 
   /* ==========================================================================
-     v4.5 Four Eye-Care Themes (護眼暖炭灰 / 白天暖紙 / 深夜低藍光 / 經典暗黑)
+     v9.3 Eight Curated Editorial Fintech Themes (6 Dark Matte + 2 Light Paper)
      ========================================================================== */
   :root {
     --font-sans: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "PingFang TC", "Noto Sans TC", "Microsoft JhengHei", sans-serif;
     --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-    --text-strong: #f4f7fb;
-    --bg-sub: #13161d;
-    --bg-header: rgba(15, 17, 21, 0.96);
-    --bg-nav: rgba(21, 24, 31, 0.98);
-    --bg-sheet: #151820;
-    --bg-chart: #11151d;
-    --border-chart: rgba(255, 255, 255, 0.08);
-    --up-text: #f87878;
-    --down-text: #46cca4;
-    --scroll-thumb: #2b3242;
-    --surface-shadow: 0 4px 18px rgba(0, 0, 0, 0.24), inset 0 1px 0 rgba(255, 255, 255, 0.045);
-    --surface-shadow-lg: 0 14px 36px rgba(0, 0, 0, 0.48), inset 0 1px 0 rgba(255, 255, 255, 0.07);
-    --card-grad: linear-gradient(180deg, rgba(255, 255, 255, 0.024) 0%, rgba(255, 255, 255, 0) 56%);
-    --border-strong: rgba(255, 255, 255, 0.14);
+    --accent: #2dd4a0;
+    --accent-dim: rgba(45, 212, 160, 0.14);
+    --text-strong: #f3f6fa;
+    --bg-sub: #0f131a;
+    --bg-header: rgba(12, 15, 20, 0.97);
+    --bg-nav: rgba(19, 23, 31, 0.98);
+    --bg-sheet: #13171f;
+    --bg-chart: #0e1218;
+    --border-chart: rgba(255, 255, 255, 0.07);
+    --up-text: #f26b6b;
+    --down-text: #2dd4a0;
+    --scroll-thumb: #27303f;
+    --surface-shadow: 0 2px 12px rgba(0, 0, 0, 0.22);
+    --surface-shadow-lg: 0 14px 36px rgba(0, 0, 0, 0.50), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+    --card-grad: none;
+    --border-strong: rgba(255, 255, 255, 0.12);
   }
 
-  /* 1) 護眼暖炭灰 (charcoal - Refined Obsidian Slate Dark) */
-  [data-theme="charcoal"] {
-    --bg: #0f1115;
-    --bg-elev: #15181f;
-    --bg-card: #181c24;
-    --bg-card-hover: #202531;
-    --bg-pill: #232936;
-    --bg-sub: #12151c;
-    --bg-header: rgba(15, 17, 21, 0.97);
-    --bg-nav: rgba(20, 23, 30, 0.98);
-    --bg-sheet: #161922;
-    --bg-chart: #12161f;
-    --border: rgba(255, 255, 255, 0.08);
-    --border-strong: rgba(255, 255, 255, 0.15);
-    --border-chart: rgba(255, 255, 255, 0.08);
-    --text: #dce2ec;
+  /* A) 深空石墨＋薄荷 (graphite - Muse A Default: Matte Graphite + Mint, Gold strictly for Entry Price) */
+  [data-theme="graphite"], [data-theme="charcoal"] {
+    --bg: #0c0f14;
+    --bg-elev: #11151c;
+    --bg-card: #141922;
+    --bg-card-hover: #1b222e;
+    --bg-pill: #1d2430;
+    --bg-sub: #0f131a;
+    --bg-header: rgba(12, 15, 20, 0.97);
+    --bg-nav: rgba(18, 23, 31, 0.98);
+    --bg-sheet: #131820;
+    --bg-chart: #0e1218;
+    --border: rgba(255, 255, 255, 0.07);
+    --border-strong: rgba(255, 255, 255, 0.13);
+    --border-chart: rgba(255, 255, 255, 0.07);
+    --text: #d7dee9;
     --text-strong: #f4f7fb;
-    --text-sub: #929eb4;
-    --text-muted: #657188;
-    --gold: #e6ba58;
-    --gold-dim: rgba(230, 186, 88, 0.14);
-    --up: #ef6363;
-    --up-text: #f87878;
-    --up-soft: rgba(239, 99, 99, 0.16);
-    --down: #38b891;
-    --down-text: #4ad1a7;
-    --down-soft: rgba(56, 184, 145, 0.15);
-    --cyan: #58b4e3;
-    --purple: #9e8fd8;
-    --orange: #e69458;
-    --scroll-thumb: #2e3646;
-    --surface-shadow: 0 4px 18px rgba(0, 0, 0, 0.24), inset 0 1px 0 rgba(255, 255, 255, 0.045);
-    --surface-shadow-lg: 0 14px 36px rgba(0, 0, 0, 0.50), inset 0 1px 0 rgba(255, 255, 255, 0.08);
-    --card-grad: linear-gradient(180deg, rgba(255, 255, 255, 0.025) 0%, rgba(255, 255, 255, 0) 58%);
+    --text-sub: #8895a8;
+    --text-muted: #5e6a7c;
+    --accent: #2dd4a0;
+    --accent-dim: rgba(45, 212, 160, 0.14);
+    --gold: #e8b954;
+    --gold-dim: rgba(232, 185, 84, 0.13);
+    --up: #f26666;
+    --up-text: #f57373;
+    --up-soft: rgba(242, 102, 102, 0.15);
+    --down: #2dd4a0;
+    --down-text: #34dca8;
+    --down-soft: rgba(45, 212, 160, 0.14);
+    --cyan: #56b6e6;
+    --purple: #9b8ed6;
+    --orange: #e6955a;
+    --scroll-thumb: #27303f;
+    --surface-shadow: 0 2px 12px rgba(0, 0, 0, 0.22);
+    --surface-shadow-lg: 0 14px 36px rgba(0, 0, 0, 0.50), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+    --card-grad: none;
   }
 
-  /* 2) 白天暖紙 (paper - Editorial Ivory Light Mode) */
-  [data-theme="paper"] {
-    --bg: #f4f1ea;
-    --bg-elev: #faf8f3;
+  /* B) 霧白＋墨綠 (fog - Muse B Light: Paper-Matte White + Deep Ink Green) */
+  [data-theme="fog"], [data-theme="paper"] {
+    --bg: #f3f5f7;
+    --bg-elev: #f8f9fb;
     --bg-card: #ffffff;
-    --bg-card-hover: #f8f5ee;
-    --bg-pill: #ede8dd;
-    --bg-sub: #f3efe6;
-    --bg-header: rgba(244, 241, 234, 0.97);
+    --bg-card-hover: #f5f7f9;
+    --bg-pill: #e9edf1;
+    --bg-sub: #f4f6f8;
+    --bg-header: rgba(243, 245, 247, 0.97);
     --bg-nav: rgba(255, 255, 255, 0.98);
-    --bg-sheet: #faf8f3;
+    --bg-sheet: #ffffff;
     --bg-chart: #ffffff;
-    --border: rgba(26, 31, 40, 0.09);
-    --border-strong: rgba(26, 31, 40, 0.17);
-    --border-chart: rgba(26, 31, 40, 0.10);
-    --text: #2a303b;
-    --text-strong: #141820;
-    --text-sub: #5b6372;
-    --text-muted: #7f8796;
-    --gold: #b07410;
-    --gold-dim: rgba(176, 116, 16, 0.12);
-    --up: #cc4444;
-    --up-text: #c23636;
-    --up-soft: rgba(204, 68, 68, 0.12);
-    --down: #188563;
-    --down-text: #147557;
-    --down-soft: rgba(24, 133, 99, 0.12);
-    --cyan: #1673a1;
+    --border: rgba(15, 23, 42, 0.08);
+    --border-strong: rgba(15, 23, 42, 0.15);
+    --border-chart: rgba(15, 23, 42, 0.09);
+    --text: #27303c;
+    --text-strong: #111827;
+    --text-sub: #5b6675;
+    --text-muted: #8490a0;
+    --accent: #15805d;
+    --accent-dim: rgba(21, 128, 93, 0.11);
+    --gold: #b07d16;
+    --gold-dim: rgba(176, 125, 22, 0.11);
+    --up: #dc4646;
+    --up-text: #d63b3b;
+    --up-soft: rgba(220, 70, 70, 0.11);
+    --down: #15805d;
+    --down-text: #127353;
+    --down-soft: rgba(21, 128, 93, 0.11);
+    --cyan: #1574a3;
     --purple: #6849ae;
     --orange: #c2601a;
-    --scroll-thumb: #cdc4b4;
-    --surface-shadow: 0 2px 12px rgba(28, 22, 14, 0.055), inset 0 1px 0 rgba(255, 255, 255, 0.9);
-    --surface-shadow-lg: 0 12px 32px rgba(28, 22, 14, 0.14), inset 0 1px 0 rgba(255, 255, 255, 0.95);
-    --card-grad: linear-gradient(180deg, rgba(255, 255, 255, 0.7) 0%, rgba(255, 255, 255, 0) 55%);
+    --scroll-thumb: #cbd2dc;
+    --surface-shadow: 0 2px 10px rgba(15, 23, 42, 0.04);
+    --surface-shadow-lg: 0 10px 28px rgba(15, 23, 42, 0.11);
+    --card-grad: none;
   }
 
-  /* 3) 深夜低藍光 (amber - Warm Espresso Night Mode) */
-  [data-theme="amber"] {
-    --bg: #13110f;
-    --bg-elev: #1a1714;
-    --bg-card: #201c18;
-    --bg-card-hover: #28231e;
-    --bg-pill: #2c2620;
-    --bg-sub: #171411;
-    --bg-header: rgba(19, 17, 15, 0.97);
-    --bg-nav: rgba(26, 23, 20, 0.98);
-    --bg-sheet: #1b1815;
-    --bg-chart: #171411;
-    --border: rgba(245, 224, 190, 0.09);
-    --border-strong: rgba(245, 224, 190, 0.16);
-    --border-chart: rgba(245, 224, 190, 0.09);
-    --text: #ddd7cb;
-    --text-strong: #f0eadc;
-    --text-sub: #a69d8e;
-    --text-muted: #787063;
-    --gold: #dca852;
-    --gold-dim: rgba(220, 168, 82, 0.15);
-    --up: #df6c5c;
-    --up-text: #e88172;
-    --up-soft: rgba(223, 108, 92, 0.16);
-    --down: #54a88b;
-    --down-text: #69bc9f;
-    --down-soft: rgba(84, 168, 139, 0.15);
-    --cyan: #6ca8bc;
+  /* C) 暖灰＋香檳金 (champagne - Muse C Dark: Brushed Warm Charcoal + Champagne Gold) */
+  [data-theme="champagne"] {
+    --bg: #141311;
+    --bg-elev: #1a1815;
+    --bg-card: #1d1b18;
+    --bg-card-hover: #25221e;
+    --bg-pill: #2a2621;
+    --bg-sub: #161412;
+    --bg-header: rgba(20, 19, 17, 0.97);
+    --bg-nav: rgba(27, 25, 21, 0.98);
+    --bg-sheet: #1b1916;
+    --bg-chart: #161412;
+    --border: rgba(235, 214, 174, 0.09);
+    --border-strong: rgba(235, 214, 174, 0.17);
+    --border-chart: rgba(235, 214, 174, 0.09);
+    --text: #ddd7cc;
+    --text-strong: #f2ece0;
+    --text-sub: #9e9688;
+    --text-muted: #70695d;
+    --accent: #d8b56c;
+    --accent-dim: rgba(216, 181, 108, 0.15);
+    --gold: #dfc078;
+    --gold-dim: rgba(223, 192, 120, 0.15);
+    --up: #df7260;
+    --up-text: #e88473;
+    --up-soft: rgba(223, 114, 96, 0.15);
+    --down: #5ab08e;
+    --down-text: #6ec4a2;
+    --down-soft: rgba(90, 176, 142, 0.14);
+    --cyan: #72a9bc;
     --purple: #a893c4;
-    --orange: #df8e50;
-    --scroll-thumb: #3f3830;
-    --surface-shadow: 0 4px 18px rgba(0, 0, 0, 0.28), inset 0 1px 0 rgba(255, 235, 205, 0.045);
-    --surface-shadow-lg: 0 14px 36px rgba(0, 0, 0, 0.54), inset 0 1px 0 rgba(255, 235, 205, 0.075);
-    --card-grad: linear-gradient(180deg, rgba(255, 236, 205, 0.024) 0%, rgba(255, 236, 205, 0) 56%);
+    --orange: #dc9256;
+    --scroll-thumb: #3b352c;
+    --surface-shadow: 0 3px 16px rgba(0, 0, 0, 0.28), inset 0 1px 0 rgba(255, 238, 200, 0.04);
+    --surface-shadow-lg: 0 14px 36px rgba(0, 0, 0, 0.54), inset 0 1px 0 rgba(255, 238, 200, 0.07);
+    --card-grad: linear-gradient(180deg, rgba(255, 238, 200, 0.025) 0%, rgba(255, 238, 200, 0) 50%);
   }
 
-  /* 4) 經典暗黑 (classic - Deep Terminal Black) */
-  [data-theme="classic"] {
-    --bg: #090a0d;
-    --bg-elev: #101218;
-    --bg-card: #151820;
-    --bg-card-hover: #1c202b;
-    --bg-pill: #202532;
-    --bg-sub: #0f1116;
-    --bg-header: rgba(9, 10, 13, 0.97);
-    --bg-nav: rgba(16, 18, 24, 0.98);
-    --bg-sheet: #12141b;
-    --bg-chart: #0e1118;
-    --border: rgba(255, 255, 255, 0.085);
+  /* D) 北歐冰藍 (nordic - Swiss Private Bank Midnight Navy + Glacier Blue) */
+  [data-theme="nordic"] {
+    --bg: #0b111e;
+    --bg-elev: #101829;
+    --bg-card: #131d31;
+    --bg-card-hover: #1a2640;
+    --bg-pill: #1e2c48;
+    --bg-sub: #0e1524;
+    --bg-header: rgba(11, 17, 30, 0.97);
+    --bg-nav: rgba(17, 25, 42, 0.98);
+    --bg-sheet: #121b2d;
+    --bg-chart: #0d1423;
+    --border: rgba(148, 190, 255, 0.09);
+    --border-strong: rgba(148, 190, 255, 0.17);
+    --border-chart: rgba(148, 190, 255, 0.09);
+    --text: #d8e3f2;
+    --text-strong: #f2f7ff;
+    --text-sub: #8ca0be;
+    --text-muted: #5d708e;
+    --accent: #60b4f8;
+    --accent-dim: rgba(96, 180, 248, 0.15);
+    --gold: #e8be5e;
+    --gold-dim: rgba(232, 190, 94, 0.14);
+    --up: #f26868;
+    --up-text: #f77c7c;
+    --up-soft: rgba(242, 104, 104, 0.16);
+    --down: #34c79a;
+    --down-text: #47d8ab;
+    --down-soft: rgba(52, 199, 154, 0.15);
+    --cyan: #60b4f8;
+    --purple: #9ea0e6;
+    --orange: #eb9658;
+    --scroll-thumb: #263656;
+    --surface-shadow: 0 3px 16px rgba(2, 6, 18, 0.32), inset 0 1px 0 rgba(180, 210, 255, 0.045);
+    --surface-shadow-lg: 0 14px 36px rgba(2, 6, 18, 0.58), inset 0 1px 0 rgba(180, 210, 255, 0.08);
+    --card-grad: linear-gradient(180deg, rgba(160, 200, 255, 0.024) 0%, transparent 55%);
+  }
+
+  /* E) 森林墨松 (forest - Quiet Emerald Study Matte Green) */
+  [data-theme="forest"] {
+    --bg: #0c1411;
+    --bg-elev: #111c18;
+    --bg-card: #15221d;
+    --bg-card-hover: #1c2d26;
+    --bg-pill: #20342c;
+    --bg-sub: #0f1915;
+    --bg-header: rgba(12, 20, 17, 0.97);
+    --bg-nav: rgba(18, 29, 25, 0.98);
+    --bg-sheet: #131f1b;
+    --bg-chart: #0e1714;
+    --border: rgba(160, 225, 195, 0.085);
+    --border-strong: rgba(160, 225, 195, 0.16);
+    --border-chart: rgba(160, 225, 195, 0.085);
+    --text: #d6e4dd;
+    --text-strong: #f0f8f4;
+    --text-sub: #8ca398;
+    --text-muted: #5d7469;
+    --accent: #38c996;
+    --accent-dim: rgba(56, 201, 150, 0.15);
+    --gold: #e2b657;
+    --gold-dim: rgba(226, 182, 87, 0.14);
+    --up: #eb6a63;
+    --up-text: #f27e77;
+    --up-soft: rgba(235, 106, 99, 0.16);
+    --down: #38c996;
+    --down-text: #4cd9a8;
+    --down-soft: rgba(56, 201, 150, 0.15);
+    --cyan: #5cb8cf;
+    --purple: #9e93cf;
+    --orange: #e39558;
+    --scroll-thumb: #253d34;
+    --surface-shadow: 0 3px 16px rgba(0, 10, 6, 0.30);
+    --surface-shadow-lg: 0 14px 36px rgba(0, 10, 6, 0.56), inset 0 1px 0 rgba(180, 240, 210, 0.07);
+    --card-grad: none;
+  }
+
+  /* F) 極簡純黑＋銀白 (obsidian - OLED Pure Black + Crisp Silver) */
+  [data-theme="obsidian"], [data-theme="classic"] {
+    --bg: #050608;
+    --bg-elev: #0c0e12;
+    --bg-card: #111318;
+    --bg-card-hover: #181c24;
+    --bg-pill: #1c2029;
+    --bg-sub: #0a0c10;
+    --bg-header: rgba(5, 6, 8, 0.98);
+    --bg-nav: rgba(14, 16, 21, 0.98);
+    --bg-sheet: #0e1015;
+    --bg-chart: #090b0f;
+    --border: rgba(255, 255, 255, 0.08);
     --border-strong: rgba(255, 255, 255, 0.16);
-    --border-chart: rgba(255, 255, 255, 0.085);
-    --text: #eef1f6;
+    --border-chart: rgba(255, 255, 255, 0.08);
+    --text: #e6eaf0;
     --text-strong: #ffffff;
-    --text-sub: #98a2b3;
-    --text-muted: #667085;
-    --gold: #f5bc38;
-    --gold-dim: rgba(245, 188, 56, 0.15);
-    --up: #ef4444;
-    --up-text: #f87171;
-    --up-soft: rgba(239, 68, 68, 0.18);
-    --down: #10b981;
-    --down-text: #34d399;
-    --down-soft: rgba(16, 185, 129, 0.16);
-    --cyan: #38bdf8;
+    --text-sub: #9099a8;
+    --text-muted: #5f6775;
+    --accent: #e5e9f2;
+    --accent-dim: rgba(229, 233, 242, 0.12);
+    --gold: #f0be4a;
+    --gold-dim: rgba(240, 190, 74, 0.14);
+    --up: #f25555;
+    --up-text: #ff6b6b;
+    --up-soft: rgba(242, 85, 85, 0.18);
+    --down: #1ec98f;
+    --down-text: #34dca3;
+    --down-soft: rgba(30, 201, 143, 0.16);
+    --cyan: #4cc2ff;
     --purple: #a78bfa;
     --orange: #fb923c;
-    --scroll-thumb: #2b303e;
-    --surface-shadow: 0 4px 20px rgba(0, 0, 0, 0.34), inset 0 1px 0 rgba(255, 255, 255, 0.05);
-    --surface-shadow-lg: 0 16px 40px rgba(0, 0, 0, 0.62), inset 0 1px 0 rgba(255, 255, 255, 0.08);
-    --card-grad: linear-gradient(180deg, rgba(255, 255, 255, 0.028) 0%, rgba(255, 255, 255, 0) 56%);
+    --scroll-thumb: #262b36;
+    --surface-shadow: 0 3px 18px rgba(0, 0, 0, 0.45);
+    --surface-shadow-lg: 0 16px 40px rgba(0, 0, 0, 0.72), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+    --card-grad: none;
+  }
+
+  /* G) 燕麥暖紙 (sand - Editorial Kinfolk Warm Cream Paper Light) */
+  [data-theme="sand"] {
+    --bg: #f2ede4;
+    --bg-elev: #f8f4ec;
+    --bg-card: #fdfbf7;
+    --bg-card-hover: #f5efe4;
+    --bg-pill: #eae2d5;
+    --bg-sub: #f3ede2;
+    --bg-header: rgba(242, 237, 228, 0.97);
+    --bg-nav: rgba(253, 251, 247, 0.98);
+    --bg-sheet: #faf6ee;
+    --bg-chart: #fdfbf7;
+    --border: rgba(48, 38, 24, 0.09);
+    --border-strong: rgba(48, 38, 24, 0.17);
+    --border-chart: rgba(48, 38, 24, 0.10);
+    --text: #322c24;
+    --text-strong: #1a1610;
+    --text-sub: #665d51;
+    --text-muted: #8c8274;
+    --accent: #a66c14;
+    --accent-dim: rgba(166, 108, 20, 0.11);
+    --gold: #a66c14;
+    --gold-dim: rgba(166, 108, 20, 0.12);
+    --up: #c8443e;
+    --up-text: #bf3933;
+    --up-soft: rgba(200, 68, 62, 0.12);
+    --down: #1f8262;
+    --down-text: #197355;
+    --down-soft: rgba(31, 130, 98, 0.12);
+    --cyan: #1e7094;
+    --purple: #6b4ea8;
+    --orange: #bf6120;
+    --scroll-thumb: #cdc2b0;
+    --surface-shadow: 0 2px 10px rgba(48, 36, 20, 0.05);
+    --surface-shadow-lg: 0 10px 28px rgba(48, 36, 20, 0.13);
+    --card-grad: none;
+  }
+
+  /* H) 深夜咖啡 (espresso - Warm Low-Blue-Light Night Review) */
+  [data-theme="espresso"], [data-theme="amber"] {
+    --bg: #15110e;
+    --bg-elev: #1c1713;
+    --bg-card: #221c17;
+    --bg-card-hover: #2b231d;
+    --bg-pill: #302821;
+    --bg-sub: #181410;
+    --bg-header: rgba(21, 17, 14, 0.97);
+    --bg-nav: rgba(29, 24, 20, 0.98);
+    --bg-sheet: #1d1814;
+    --bg-chart: #181410;
+    --border: rgba(242, 210, 172, 0.09);
+    --border-strong: rgba(242, 210, 172, 0.16);
+    --border-chart: rgba(242, 210, 172, 0.09);
+    --text: #dfd6c8;
+    --text-strong: #f2eadc;
+    --text-sub: #a89c8b;
+    --text-muted: #786d5f;
+    --accent: #dfa54d;
+    --accent-dim: rgba(223, 165, 77, 0.15);
+    --gold: #dfa54d;
+    --gold-dim: rgba(223, 165, 77, 0.15);
+    --up: #de6e5b;
+    --up-text: #e88270;
+    --up-soft: rgba(222, 110, 91, 0.16);
+    --down: #54a889;
+    --down-text: #69bc9d;
+    --down-soft: rgba(84, 168, 137, 0.15);
+    --cyan: #6da5b8;
+    --purple: #a893c4;
+    --orange: #df8e50;
+    --scroll-thumb: #40362d;
+    --surface-shadow: 0 3px 16px rgba(0, 0, 0, 0.30);
+    --surface-shadow-lg: 0 14px 36px rgba(0, 0, 0, 0.56), inset 0 1px 0 rgba(255, 226, 185, 0.07);
+    --card-grad: none;
   }
 
   /* Unified Variable Overrides Across All Components */
@@ -1218,46 +1380,46 @@
   .sb-track { background: var(--bg-pill); }
 
   /* Extra Contrast Polish for Warm Paper Light Mode */
-  [data-theme="paper"] .notice-box { background: rgba(180, 120, 18, 0.10); border-color: rgba(180, 120, 18, 0.35); color: #7c5106; }
-  [data-theme="paper"] .sc-S { color: #fff; background: linear-gradient(135deg, #c98614, #a86c0c); }
-  [data-theme="paper"] .sc-A { background: rgba(31, 138, 104, 0.14); color: #166c50; border-color: rgba(31, 138, 104, 0.38); }
-  [data-theme="paper"] .sc-B { background: rgba(24, 117, 163, 0.13); color: #135e84; border-color: rgba(24, 117, 163, 0.35); }
-  [data-theme="paper"] .sc-C { background: #e6dfd3; color: #5c6370; }
-  [data-theme="paper"] .t-green { background: rgba(31, 138, 104, 0.14); color: #166c50; }
-  [data-theme="paper"] .t-cyan { background: rgba(24, 117, 163, 0.13); color: #135e84; }
-  [data-theme="paper"] .t-red { background: rgba(201, 74, 74, 0.14); color: #a82e2e; }
-  [data-theme="paper"] .t-gold { background: rgba(180, 120, 18, 0.15); color: #8c5a08; }
-  [data-theme="paper"] .t-orange { background: rgba(196, 100, 30, 0.14); color: #9c4a10; }
-  [data-theme="paper"] .t-purple { background: rgba(109, 79, 179, 0.14); color: #543794; }
-  [data-theme="paper"] .t-warn { background: rgba(201, 74, 74, 0.18); color: #9e2222; border-color: rgba(201, 74, 74, 0.42); }
-  [data-theme="paper"] .t-muted { background: #e8e2d7; color: #58606d; }
-  [data-theme="paper"] .cs-hi { color: #9a6209; }
-  [data-theme="paper"] .cs-mid { color: #187a5b; }
-  [data-theme="paper"] .cs-low { color: #6b7280; }
-  [data-theme="paper"] .cs-bad { color: #c43c3c; }
-  [data-theme="paper"] .mom-box { background: rgba(201, 74, 74, 0.14); border-color: rgba(201, 74, 74, 0.35); }
-  [data-theme="paper"] .mom-box .mv { color: #9e2222; }
-  [data-theme="paper"] .mom-box .md { color: #b83a3a; }
-  [data-theme="paper"] .mom-box.neg { background: rgba(31, 138, 104, 0.14); border-color: rgba(31, 138, 104, 0.35); }
-  [data-theme="paper"] .mom-box.neg .mv { color: #146349; }
-  [data-theme="paper"] .mom-box.neg .md { color: #1f8a68; }
-  [data-theme="paper"] .px-box.up-soft { background: rgba(201, 74, 74, 0.13); color: #a82e2e; }
-  [data-theme="paper"] .px-box.dn-soft { background: rgba(31, 138, 104, 0.13); color: #166c50; }
-  [data-theme="paper"] .px-box.flat { background: #e8e2d7; color: #2b303a; }
-  [data-theme="paper"] .q-rising { color: #c94a4a; }
-  [data-theme="paper"] .q-rotating { color: #b47812; }
-  [data-theme="paper"] .q-watching { color: #58606d; }
-  [data-theme="paper"] .q-ebbing { color: #1f8a68; }
-  [data-theme="paper"] .mode-badge.live { background: rgba(31, 138, 104, 0.13); color: #166c50; border-color: rgba(31, 138, 104, 0.35); }
-  [data-theme="paper"] .mode-badge.realtime { background: rgba(201, 74, 74, 0.14); color: #a82e2e; border-color: rgba(201, 74, 74, 0.42); }
-  [data-theme="paper"] .btn-live-on { background: rgba(31, 138, 104, 0.14); border-color: #1f8a68; color: #146349; }
-  [data-theme="paper"] .tv-draw-hint { background: rgba(41, 98, 255, 0.10); color: #1d4ed8; }
-  [data-theme="paper"] .tv-full-exit { background: rgba(250, 248, 244, 0.94); color: #1a1f28; border-color: #c9c0b0; }
-  [data-theme="paper"] .sheet-backdrop { background: rgba(26, 31, 40, 0.48); }
-  [data-theme="paper"] .skel-card { background: #faf8f4; border-color: #e4ddd0; }
-  [data-theme="paper"] .skel-line { background: linear-gradient(90deg, #ede8de 25%, #e2dbd0 50%, #ede8de 75%); background-size: 200% 100%; }
-  [data-theme="paper"] .btn-gold, [data-theme="paper"] .tf-btn.active, [data-theme="paper"] .mom-mode-btn.active, [data-theme="paper"] .pill-sw-btn.gold-active.active { color: #ffffff; }
-  [data-theme="paper"] .badge-new { color: #ffffff; }
+  [data-mode="light"] .notice-box { background: rgba(180, 120, 18, 0.10); border-color: rgba(180, 120, 18, 0.35); color: #7c5106; }
+  [data-mode="light"] .sc-S { color: #fff; background: linear-gradient(135deg, #c98614, #a86c0c); }
+  [data-mode="light"] .sc-A { background: rgba(31, 138, 104, 0.14); color: #166c50; border-color: rgba(31, 138, 104, 0.38); }
+  [data-mode="light"] .sc-B { background: rgba(24, 117, 163, 0.13); color: #135e84; border-color: rgba(24, 117, 163, 0.35); }
+  [data-mode="light"] .sc-C { background: #e6dfd3; color: #5c6370; }
+  [data-mode="light"] .t-green { background: rgba(31, 138, 104, 0.14); color: #166c50; }
+  [data-mode="light"] .t-cyan { background: rgba(24, 117, 163, 0.13); color: #135e84; }
+  [data-mode="light"] .t-red { background: rgba(201, 74, 74, 0.14); color: #a82e2e; }
+  [data-mode="light"] .t-gold { background: rgba(180, 120, 18, 0.15); color: #8c5a08; }
+  [data-mode="light"] .t-orange { background: rgba(196, 100, 30, 0.14); color: #9c4a10; }
+  [data-mode="light"] .t-purple { background: rgba(109, 79, 179, 0.14); color: #543794; }
+  [data-mode="light"] .t-warn { background: rgba(201, 74, 74, 0.18); color: #9e2222; border-color: rgba(201, 74, 74, 0.42); }
+  [data-mode="light"] .t-muted { background: #e8e2d7; color: #58606d; }
+  [data-mode="light"] .cs-hi { color: #9a6209; }
+  [data-mode="light"] .cs-mid { color: #187a5b; }
+  [data-mode="light"] .cs-low { color: #6b7280; }
+  [data-mode="light"] .cs-bad { color: #c43c3c; }
+  [data-mode="light"] .mom-box { background: rgba(201, 74, 74, 0.14); border-color: rgba(201, 74, 74, 0.35); }
+  [data-mode="light"] .mom-box .mv { color: #9e2222; }
+  [data-mode="light"] .mom-box .md { color: #b83a3a; }
+  [data-mode="light"] .mom-box.neg { background: rgba(31, 138, 104, 0.14); border-color: rgba(31, 138, 104, 0.35); }
+  [data-mode="light"] .mom-box.neg .mv { color: #146349; }
+  [data-mode="light"] .mom-box.neg .md { color: #1f8a68; }
+  [data-mode="light"] .px-box.up-soft { background: rgba(201, 74, 74, 0.13); color: #a82e2e; }
+  [data-mode="light"] .px-box.dn-soft { background: rgba(31, 138, 104, 0.13); color: #166c50; }
+  [data-mode="light"] .px-box.flat { background: #e8e2d7; color: #2b303a; }
+  [data-mode="light"] .q-rising { color: #c94a4a; }
+  [data-mode="light"] .q-rotating { color: #b47812; }
+  [data-mode="light"] .q-watching { color: #58606d; }
+  [data-mode="light"] .q-ebbing { color: #1f8a68; }
+  [data-mode="light"] .mode-badge.live { background: rgba(31, 138, 104, 0.13); color: #166c50; border-color: rgba(31, 138, 104, 0.35); }
+  [data-mode="light"] .mode-badge.realtime { background: rgba(201, 74, 74, 0.14); color: #a82e2e; border-color: rgba(201, 74, 74, 0.42); }
+  [data-mode="light"] .btn-live-on { background: rgba(31, 138, 104, 0.14); border-color: #1f8a68; color: #146349; }
+  [data-mode="light"] .tv-draw-hint { background: rgba(41, 98, 255, 0.10); color: #1d4ed8; }
+  [data-mode="light"] .tv-full-exit { background: rgba(250, 248, 244, 0.94); color: #1a1f28; border-color: #c9c0b0; }
+  [data-mode="light"] .sheet-backdrop { background: rgba(26, 31, 40, 0.48); }
+  [data-mode="light"] .skel-card { background: #faf8f4; border-color: #e4ddd0; }
+  [data-mode="light"] .skel-line { background: linear-gradient(90deg, #ede8de 25%, #e2dbd0 50%, #ede8de 75%); background-size: 200% 100%; }
+  [data-mode="light"] .btn-gold, [data-mode="light"] .tf-btn.active, [data-mode="light"] .mom-mode-btn.active, [data-mode="light"] .pill-sw-btn.gold-active.active { color: #ffffff; }
+  [data-mode="light"] .badge-new { color: #ffffff; }
 
 
   /* ==========================================================================
@@ -2483,8 +2645,8 @@
     padding: 6px 4px;
     letter-spacing: 0.5px;
   }
-  [data-theme="paper"] .contrib-hdr-pos { background: #c94a4a; }
-  [data-theme="paper"] .contrib-hdr-neg { background: #1f8a68; }
+  [data-mode="light"] .contrib-hdr-pos { background: #c94a4a; }
+  [data-mode="light"] .contrib-hdr-neg { background: #1f8a68; }
 
   .contrib-row {
     display: grid;
@@ -2896,9 +3058,9 @@
   .st-plan-pill.wait_pull { background: rgba(56, 189, 248, 0.14); color: var(--cyan); border: 1px solid rgba(56, 189, 248, 0.35); }
   .st-plan-pill.below_zone { background: rgba(251, 146, 60, 0.18); color: var(--orange); border: 1px solid rgba(251, 146, 60, 0.4); }
   .st-plan-pill.broken, .st-plan-pill.watch { background: var(--bg-pill); color: var(--text-muted); border: 1px solid var(--border); }
-  [data-theme="paper"] .st-plan-pill.in_zone { color: #8c5a08; }
-  [data-theme="paper"] .st-plan-pill.wait_pull { color: #135e84; }
-  [data-theme="paper"] .st-plan-pill.below_zone { color: #9c4a10; }
+  [data-mode="light"] .st-plan-pill.in_zone { color: #8c5a08; }
+  [data-mode="light"] .st-plan-pill.wait_pull { color: #135e84; }
+  [data-mode="light"] .st-plan-pill.below_zone { color: #9c4a10; }
   html[data-font="large"] .plan-v, html:not([data-font]) .plan-v { font-size: 16px; }
   html[data-font="xlarge"] .plan-v { font-size: 17.5px; }
   html[data-font="large"] .st-row-plan, html:not([data-font]) .st-row-plan { font-size: 11px; }
@@ -3079,7 +3241,7 @@
     color: var(--gold);
     box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06);
   }
-  [data-theme="paper"] .chip-pill.active {
+  [data-mode="light"] .chip-pill.active {
     background: rgba(176, 116, 16, 0.12);
     border-color: rgba(176, 116, 16, 0.42);
     color: #8f5c09;
@@ -3148,7 +3310,7 @@
     border-color: var(--gold);
     color: #12141a;
   }
-  [data-theme="paper"] .btn-gold {
+  [data-mode="light"] .btn-gold {
     background: linear-gradient(135deg, #c68618, #a66c0b);
     border-color: #a66c0b;
     color: #ffffff;
@@ -3207,7 +3369,7 @@
     color: var(--gold);
     box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06);
   }
-  [data-theme="paper"] .nav-item.active {
+  [data-mode="light"] .nav-item.active {
     background: rgba(176, 116, 16, 0.12);
     color: #96620a;
   }
@@ -3478,6 +3640,194 @@
     }
   }
 
+  /* ==========================================================================
+     v9.3 Muse Minimalist 2-Line Rows + Accent Discipline + 8-Theme Popover
+     ========================================================================== */
+  .theme-popover {
+    width: 266px;
+    max-height: 76vh;
+    overflow-y: auto;
+    padding: 9px;
+    border-radius: 16px;
+    border: 1px solid var(--border-strong);
+    box-shadow: var(--surface-shadow-lg);
+    overscroll-behavior: contain;
+  }
+  .theme-pop-sec {
+    font-size: 10.5px;
+    font-weight: 800;
+    color: var(--text-muted);
+    letter-spacing: 0.04em;
+    padding: 3px 6px 5px;
+  }
+  .theme-pop-item {
+    padding: 7.5px 9px;
+    border-radius: 11px;
+    gap: 10px;
+    margin-bottom: 2px;
+  }
+  .theme-pop-item.active {
+    background: var(--accent-dim);
+    border-color: var(--accent);
+  }
+  .tp-name { font-weight: 700; font-size: 12.5px; color: var(--text-strong); line-height: 1.25; }
+  .tp-sub { font-size: 10.5px; color: var(--text-sub); margin-top: 1px; line-height: 1.25; }
+  .theme-card-btn.active {
+    background: var(--accent-dim);
+    border-color: var(--accent);
+    color: var(--text-strong);
+  }
+
+  /* Accent Discipline: Nav / Tabs / Filter Chips use theme --accent (Mint/Ink-Green/Blue/Champagne)
+     so Gold (--gold) stays laser-focused on Entry Price in stock rows! */
+  .nav-item.active {
+    background: var(--accent-dim);
+    color: var(--accent);
+  }
+  .top-subtab.active::after {
+    background: var(--accent);
+  }
+  .chip-pill.active {
+    background: var(--accent-dim);
+    border-color: var(--accent);
+    color: var(--accent);
+  }
+  [data-mode="light"] .nav-item.active,
+  [data-mode="light"] .chip-pill.active {
+    background: var(--accent-dim);
+    color: var(--accent);
+  }
+
+  /* Muse Minimalist 2-Line Stock List Row */
+  .st-row-item.muse-row {
+    padding: 13px 14px;
+    gap: 12px;
+    align-items: center;
+  }
+  .muse-left {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-width: 0;
+    flex: 1;
+  }
+  .muse-info {
+    min-width: 0;
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+  .muse-line1 {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    min-width: 0;
+    flex-wrap: nowrap;
+  }
+  .muse-name {
+    font-size: 15.5px;
+    font-weight: 800;
+    color: var(--text-strong);
+    letter-spacing: -0.01em;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .muse-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 2px 8px;
+    border-radius: 999px;
+    font-size: 11px;
+    font-weight: 700;
+    font-family: var(--font-mono);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+    flex-shrink: 0;
+    background: var(--bg-pill);
+    color: var(--text-sub);
+  }
+  .muse-pill.ok {
+    background: var(--accent-dim);
+    color: var(--accent);
+  }
+  .muse-pill.hot {
+    background: var(--up-soft);
+    color: var(--up-text);
+  }
+  .muse-pill.warn {
+    background: var(--gold-dim);
+    color: var(--gold);
+  }
+  .muse-tag-mini {
+    font-size: 10px;
+    font-weight: 700;
+    padding: 1.5px 6px;
+    border-radius: 999px;
+    white-space: nowrap;
+    flex-shrink: 0;
+    background: var(--bg-pill);
+    color: var(--text-sub);
+  }
+  .muse-tag-mini.fut { background: rgba(230, 149, 90, 0.15); color: var(--orange); }
+  .muse-tag-mini.dip { background: rgba(86, 182, 230, 0.15); color: var(--cyan); }
+  .muse-line2 {
+    font-size: 12px;
+    color: var(--text-sub);
+    font-family: var(--font-mono);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    line-height: 1.35;
+  }
+  .muse-entry {
+    color: var(--gold);
+    font-weight: 700;
+  }
+  .muse-stop {
+    color: var(--text-sub);
+    font-weight: 600;
+  }
+  .muse-spark {
+    display: none;
+    width: 64px;
+    height: 28px;
+    flex-shrink: 0;
+    opacity: 0.78;
+  }
+  @media (min-width: 680px) {
+    .muse-spark { display: block; }
+  }
+  .muse-right {
+    text-align: right;
+    flex-shrink: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 2px;
+  }
+  .muse-px {
+    font-size: 17.5px;
+    font-weight: 800;
+    font-family: var(--font-mono);
+    font-variant-numeric: tabular-nums;
+    letter-spacing: -0.02em;
+    line-height: 1.15;
+  }
+  .muse-chg {
+    font-size: 12px;
+    font-weight: 700;
+    font-family: var(--font-mono);
+    font-variant-numeric: tabular-nums;
+    line-height: 1.2;
+  }
+  html[data-font="xlarge"] .muse-name { font-size: 17px; }
+  html[data-font="xlarge"] .muse-px { font-size: 19px; }
+  html[data-font="xlarge"] .muse-line2 { font-size: 13px; }
+
 </style>
 </head>
 <body>
@@ -3523,21 +3873,39 @@
   <div class="live-alert-banner" id="liveAlertBanner"></div>
 
   <div class="theme-popover" id="themePopover">
-    <button class="theme-pop-item" data-set-theme="charcoal">
-      <span class="theme-swatch" style="background:linear-gradient(135deg,#1b1d21 50%,#e06666 50%);"></span>
-      <div><div style="font-weight:700;font-size:12.5px;color:var(--text-strong);">護眼暖炭灰</div><div style="font-size:10.5px;color:var(--text-sub);">降彩度不死黑・全天候首推</div></div>
+    <div class="theme-pop-sec">深色霧面（6 套）</div>
+    <button class="theme-pop-item" data-set-theme="graphite">
+      <span class="theme-swatch" style="background:linear-gradient(135deg,#0c0f14 50%,#2dd4a0 50%);"></span>
+      <div><div class="tp-name">深空石墨＋薄荷</div><div class="tp-sub">霧面啞光・1px邊框・黃只給進場價</div></div>
     </button>
-    <button class="theme-pop-item" data-set-theme="paper">
-      <span class="theme-swatch" style="background:linear-gradient(135deg,#f2efe9 50%,#c94a4a 50%);"></span>
-      <div><div style="font-weight:700;font-size:12.5px;color:var(--text-strong);">白天暖紙模式</div><div style="font-size:10.5px;color:var(--text-sub);">暖米紙底・白天無反光</div></div>
+    <button class="theme-pop-item" data-set-theme="champagne">
+      <span class="theme-swatch" style="background:linear-gradient(135deg,#141311 50%,#d8b56c 50%);"></span>
+      <div><div class="tp-name">暖灰＋香檳金</div><div class="tp-sub">低調金屬拉絲・沉穩奢華質感</div></div>
     </button>
-    <button class="theme-pop-item" data-set-theme="amber">
-      <span class="theme-swatch" style="background:linear-gradient(135deg,#191816 50%,#d4a24c 50%);"></span>
-      <div><div style="font-weight:700;font-size:12.5px;color:var(--text-strong);">深夜低藍光</div><div style="font-size:10.5px;color:var(--text-sub);">暖褐琥珀・晚上復盤護眼</div></div>
+    <button class="theme-pop-item" data-set-theme="nordic">
+      <span class="theme-swatch" style="background:linear-gradient(135deg,#0b111e 50%,#60b4f8 50%);"></span>
+      <div><div class="tp-name">北歐午夜藍</div><div class="tp-sub">瑞銀私銀深海藍・冰川銀點綴</div></div>
     </button>
-    <button class="theme-pop-item" data-set-theme="classic">
-      <span class="theme-swatch" style="background:linear-gradient(135deg,#121212 50%,#ef4444 50%);"></span>
-      <div><div style="font-weight:700;font-size:12.5px;color:var(--text-strong);">經典暗黑</div><div style="font-size:10.5px;color:var(--text-sub);">原版高對比鮮明配色</div></div>
+    <button class="theme-pop-item" data-set-theme="forest">
+      <span class="theme-swatch" style="background:linear-gradient(135deg,#0c1411 50%,#38c996 50%);"></span>
+      <div><div class="tp-name">森林墨松綠</div><div class="tp-sub">靜謐翡翠書房・久看極致護眼</div></div>
+    </button>
+    <button class="theme-pop-item" data-set-theme="obsidian">
+      <span class="theme-swatch" style="background:linear-gradient(135deg,#050608 50%,#e5e9f2 50%);"></span>
+      <div><div class="tp-name">極簡純黑銀白</div><div class="tp-sub">OLED 純粹霧黑・漲跌對比最高</div></div>
+    </button>
+    <button class="theme-pop-item" data-set-theme="espresso">
+      <span class="theme-swatch" style="background:linear-gradient(135deg,#15110e 50%,#dfa54d 50%);"></span>
+      <div><div class="tp-name">深夜咖啡低藍光</div><div class="tp-sub">暖褐琥珀色溫・睡前復盤不刺眼</div></div>
+    </button>
+    <div class="theme-pop-sec" style="margin-top:6px;">白天紙感（2 套）</div>
+    <button class="theme-pop-item" data-set-theme="fog">
+      <span class="theme-swatch" style="background:linear-gradient(135deg,#f3f5f7 50%,#15805d 50%);"></span>
+      <div><div class="tp-name">霧白＋墨綠</div><div class="tp-sub">紙感霧面・白天舒服・陰影極淡</div></div>
+    </button>
+    <button class="theme-pop-item" data-set-theme="sand">
+      <span class="theme-swatch" style="background:linear-gradient(135deg,#f2ede4 50%,#a66c14 50%);"></span>
+      <div><div class="tp-name">燕麥暖紙</div><div class="tp-sub">日系雜誌米白・強光下零反光</div></div>
     </button>
   </div>
 
@@ -3768,12 +4136,16 @@
         <button class="btn" id="btnShowXScript">📜 XScript</button>
       </div>
 
-      <div style="font-size:12px;font-weight:700;color:var(--gold);margin-bottom:6px;">🎨 護眼介面與圖表配色</div>
+      <div style="font-size:12px;font-weight:700;color:var(--accent);margin-bottom:6px;">🎨 質感介面與圖表配色（8 套精選）</div>
       <div class="theme-grid-4" id="settingsThemeGrid">
-        <button class="theme-card-btn" data-set-theme="charcoal"><span class="theme-swatch" style="width:16px;height:16px;background:linear-gradient(135deg,#1b1d21 50%,#e06666 50%);"></span>護眼暖炭灰</button>
-        <button class="theme-card-btn" data-set-theme="paper"><span class="theme-swatch" style="width:16px;height:16px;background:linear-gradient(135deg,#f2efe9 50%,#c94a4a 50%);"></span>白天暖紙</button>
-        <button class="theme-card-btn" data-set-theme="amber"><span class="theme-swatch" style="width:16px;height:16px;background:linear-gradient(135deg,#191816 50%,#d4a24c 50%);"></span>深夜低藍光</button>
-        <button class="theme-card-btn" data-set-theme="classic"><span class="theme-swatch" style="width:16px;height:16px;background:linear-gradient(135deg,#121212 50%,#ef4444 50%);"></span>經典暗黑</button>
+        <button class="theme-card-btn" data-set-theme="graphite"><span class="theme-swatch" style="width:16px;height:16px;background:linear-gradient(135deg,#0c0f14 50%,#2dd4a0 50%);"></span>深空石墨＋薄荷</button>
+        <button class="theme-card-btn" data-set-theme="fog"><span class="theme-swatch" style="width:16px;height:16px;background:linear-gradient(135deg,#f3f5f7 50%,#15805d 50%);"></span>霧白＋墨綠</button>
+        <button class="theme-card-btn" data-set-theme="champagne"><span class="theme-swatch" style="width:16px;height:16px;background:linear-gradient(135deg,#141311 50%,#d8b56c 50%);"></span>暖灰＋香檳金</button>
+        <button class="theme-card-btn" data-set-theme="nordic"><span class="theme-swatch" style="width:16px;height:16px;background:linear-gradient(135deg,#0b111e 50%,#60b4f8 50%);"></span>北歐午夜藍</button>
+        <button class="theme-card-btn" data-set-theme="forest"><span class="theme-swatch" style="width:16px;height:16px;background:linear-gradient(135deg,#0c1411 50%,#38c996 50%);"></span>森林墨松綠</button>
+        <button class="theme-card-btn" data-set-theme="obsidian"><span class="theme-swatch" style="width:16px;height:16px;background:linear-gradient(135deg,#050608 50%,#e5e9f2 50%);"></span>極簡純黑銀白</button>
+        <button class="theme-card-btn" data-set-theme="sand"><span class="theme-swatch" style="width:16px;height:16px;background:linear-gradient(135deg,#f2ede4 50%,#a66c14 50%);"></span>燕麥暖紙</button>
+        <button class="theme-card-btn" data-set-theme="espresso"><span class="theme-swatch" style="width:16px;height:16px;background:linear-gradient(135deg,#15110e 50%,#dfa54d 50%);"></span>深夜咖啡</button>
       </div>
 
       <div class="worker-box">
@@ -3971,7 +4343,7 @@
 <div class="swipe-edge-pill right" id="swipeEdgePill"></div>
 
 
-<script src="./risk-coach.js?v=92"></script>
+<script src="./risk-coach.js?v=93"></script>
 <script src="./fundamentals.js?v=912"></script>
 <script>
 
@@ -3991,76 +4363,135 @@
   }, { passive: false });
 
   // ==========================================================================
-  // 0. Eye-Care 4-Theme Engine (v4.5: UI + Candlestick + Bubble + TV Widget)
+  // 0. Curated 8-Theme Engine (v9.3: UI + Candlestick + Bubble + TV Widget)
   // ==========================================================================
   const THEME_PALETTES = {
-    charcoal: {
-      name: "護眼暖炭灰", icon: "🌘", isLight: false, tvTheme: "dark",
-      chartBg: "#12161f", grid: "#1d2330", axisLine: "#2b3344", axisText: "#8a96ad",
-      up: "#ef6363", down: "#38b891", upSoft: "rgba(239,99,99,0.44)", downSoft: "rgba(56,184,145,0.44)",
-      bbUp: "rgba(88,180,227,0.72)", bbMid: "rgba(230,186,88,0.82)", bbDn: "rgba(56,184,145,0.72)", bbFill: "rgba(88,180,227,0.06)",
-      ma8: "rgba(176,152,226,0.78)", refMa: "rgba(230,186,88,0.72)", pbLine: "#9e8fd8", pbZone: "rgba(56,184,145,0.16)",
-      cross: "rgba(184,194,210,0.42)", pillBg: "#2a3140", pillTxt: "#f4f7fb", anchorFill: "#12161f",
-      qTintR: "rgba(239,99,99,0.05)", qTintY: "rgba(230,186,88,0.04)", qTintW: "rgba(146,158,180,0.035)", qTintG: "rgba(56,184,145,0.05)",
-      qLblR: "#f87878", qLblY: "#e6ba58", qLblW: "#929eb4", qLblG: "#4ad1a7",
-      bFillR: "rgba(226,96,90,0.78)", bStrokeR: "#f08580", bTxtR: "#ffffff",
-      bFillY: "rgba(224,178,76,0.76)", bStrokeY: "#ecc874", bTxtY: "#111317",
-      bFillW: "rgba(142,156,178,0.62)", bStrokeW: "#b6c2d4", bTxtW: "#111317",
-      bFillG: "rgba(56,176,140,0.74)", bStrokeG: "#62cca9", bTxtG: "#0a1f18"
+    graphite: {
+      name: "深空石墨＋薄荷", icon: "💎", isLight: false, tvTheme: "dark",
+      chartBg: "#0e1218", grid: "#1a202c", axisLine: "#283142", axisText: "#8895a8",
+      up: "#f26666", down: "#2dd4a0", upSoft: "rgba(242,102,102,0.44)", downSoft: "rgba(45,212,160,0.44)",
+      bbUp: "rgba(86,182,230,0.72)", bbMid: "rgba(232,185,84,0.82)", bbDn: "rgba(45,212,160,0.72)", bbFill: "rgba(45,212,160,0.055)",
+      ma8: "rgba(155,142,214,0.78)", refMa: "rgba(232,185,84,0.72)", pbLine: "#9b8ed6", pbZone: "rgba(45,212,160,0.16)",
+      cross: "rgba(184,196,214,0.40)", pillBg: "#252e3d", pillTxt: "#f4f7fb", anchorFill: "#0e1218",
+      qTintR: "rgba(242,102,102,0.05)", qTintY: "rgba(232,185,84,0.04)", qTintW: "rgba(136,149,168,0.035)", qTintG: "rgba(45,212,160,0.05)",
+      qLblR: "#f57373", qLblY: "#e8b954", qLblW: "#8895a8", qLblG: "#34dca8",
+      bFillR: "rgba(232,96,96,0.78)", bStrokeR: "#f58585", bTxtR: "#ffffff",
+      bFillY: "rgba(226,180,76,0.76)", bStrokeY: "#efd07d", bTxtY: "#0c0f14",
+      bFillW: "rgba(136,149,168,0.60)", bStrokeW: "#b4c0d2", bTxtW: "#0c0f14",
+      bFillG: "rgba(42,196,148,0.74)", bStrokeG: "#5ae6ba", bTxtG: "#071d16"
     },
-    paper: {
-      name: "白天暖紙模式", icon: "☀️", isLight: true, tvTheme: "light",
-      chartBg: "#ffffff", grid: "#efebe2", axisLine: "#d8d1c3", axisText: "#5b6372",
-      up: "#cc4444", down: "#188563", upSoft: "rgba(204,68,68,0.42)", downSoft: "rgba(24,133,99,0.42)",
-      bbUp: "rgba(22,115,161,0.62)", bbMid: "rgba(176,116,16,0.74)", bbDn: "rgba(24,133,99,0.62)", bbFill: "rgba(22,115,161,0.055)",
-      ma8: "rgba(104,73,174,0.74)", refMa: "rgba(176,116,16,0.70)", pbLine: "#6849ae", pbZone: "rgba(24,133,99,0.12)",
-      cross: "rgba(75,85,99,0.45)", pillBg: "#1e2430", pillTxt: "#ffffff", anchorFill: "#ffffff",
-      qTintR: "rgba(204,68,68,0.05)", qTintY: "rgba(176,116,16,0.05)", qTintW: "rgba(100,116,139,0.04)", qTintG: "rgba(24,133,99,0.05)",
-      qLblR: "#b83636", qLblY: "#9a650c", qLblW: "#5b6372", qLblG: "#147557",
-      bFillR: "rgba(206,76,72,0.82)", bStrokeR: "#a82e2a", bTxtR: "#ffffff",
-      bFillY: "rgba(218,162,42,0.80)", bStrokeY: "#a6740e", bTxtY: "#1a1f28",
-      bFillW: "rgba(130,142,158,0.72)", bStrokeW: "#647082", bTxtW: "#ffffff",
-      bFillG: "rgba(32,146,110,0.80)", bStrokeG: "#156c50", bTxtG: "#ffffff"
+    fog: {
+      name: "霧白＋墨綠", icon: "🍃", isLight: true, tvTheme: "light",
+      chartBg: "#ffffff", grid: "#eef1f4", axisLine: "#d4dce4", axisText: "#5b6675",
+      up: "#dc4646", down: "#15805d", upSoft: "rgba(220,70,70,0.42)", downSoft: "rgba(21,128,93,0.42)",
+      bbUp: "rgba(21,116,163,0.62)", bbMid: "rgba(176,125,22,0.74)", bbDn: "rgba(21,128,93,0.62)", bbFill: "rgba(21,128,93,0.05)",
+      ma8: "rgba(104,73,174,0.72)", refMa: "rgba(176,125,22,0.70)", pbLine: "#6849ae", pbZone: "rgba(21,128,93,0.12)",
+      cross: "rgba(71,85,105,0.42)", pillBg: "#17202b", pillTxt: "#ffffff", anchorFill: "#ffffff",
+      qTintR: "rgba(220,70,70,0.045)", qTintY: "rgba(176,125,22,0.045)", qTintW: "rgba(100,116,139,0.04)", qTintG: "rgba(21,128,93,0.045)",
+      qLblR: "#c73434", qLblY: "#96670d", qLblW: "#5b6675", qLblG: "#127353",
+      bFillR: "rgba(214,68,68,0.82)", bStrokeR: "#a82a2a", bTxtR: "#ffffff",
+      bFillY: "rgba(210,156,36,0.80)", bStrokeY: "#9a6c0b", bTxtY: "#111827",
+      bFillW: "rgba(128,140,156,0.72)", bStrokeW: "#647082", bTxtW: "#ffffff",
+      bFillG: "rgba(24,138,100,0.82)", bStrokeG: "#116649", bTxtG: "#ffffff"
     },
-    amber: {
-      name: "深夜低藍光", icon: "🕯️", isLight: false, tvTheme: "dark",
-      chartBg: "#171411", grid: "#24201b", axisLine: "#363028", axisText: "#968d7f",
-      up: "#df6c5c", down: "#54a88b", upSoft: "rgba(223,108,92,0.44)", downSoft: "rgba(84,168,139,0.44)",
-      bbUp: "rgba(108,168,188,0.62)", bbMid: "rgba(220,168,82,0.76)", bbDn: "rgba(84,168,139,0.62)", bbFill: "rgba(220,168,82,0.055)",
-      ma8: "rgba(168,147,196,0.72)", refMa: "rgba(220,168,82,0.70)", pbLine: "#a893c4", pbZone: "rgba(84,168,139,0.15)",
-      cross: "rgba(196,186,168,0.40)", pillBg: "#352f27", pillTxt: "#f0eadc", anchorFill: "#171411",
-      qTintR: "rgba(223,108,92,0.05)", qTintY: "rgba(220,168,82,0.045)", qTintW: "rgba(166,157,142,0.035)", qTintG: "rgba(84,168,139,0.05)",
-      qLblR: "#e88172", qLblY: "#dca852", qLblW: "#a69d8e", qLblG: "#69bc9f",
-      bFillR: "rgba(212,104,88,0.78)", bStrokeR: "#e28a7c", bTxtR: "#faf6ef",
-      bFillY: "rgba(212,162,74,0.74)", bStrokeY: "#e0bc72", bTxtY: "#13110f",
-      bFillW: "rgba(148,140,128,0.62)", bStrokeW: "#bab0a0", bTxtW: "#13110f",
-      bFillG: "rgba(80,162,134,0.74)", bStrokeG: "#79ba9f", bTxtG: "#0f1e18"
+    champagne: {
+      name: "暖灰＋香檳金", icon: "🥂", isLight: false, tvTheme: "dark",
+      chartBg: "#161412", grid: "#24201b", axisLine: "#363027", axisText: "#9e9688",
+      up: "#df7260", down: "#5ab08e", upSoft: "rgba(223,114,96,0.44)", downSoft: "rgba(90,176,142,0.44)",
+      bbUp: "rgba(114,169,188,0.65)", bbMid: "rgba(223,192,120,0.80)", bbDn: "rgba(90,176,142,0.65)", bbFill: "rgba(223,192,120,0.055)",
+      ma8: "rgba(168,147,196,0.72)", refMa: "rgba(223,192,120,0.72)", pbLine: "#a893c4", pbZone: "rgba(90,176,142,0.15)",
+      cross: "rgba(202,192,174,0.40)", pillBg: "#332e26", pillTxt: "#f2ece0", anchorFill: "#161412",
+      qTintR: "rgba(223,114,96,0.05)", qTintY: "rgba(223,192,120,0.045)", qTintW: "rgba(158,150,136,0.035)", qTintG: "rgba(90,176,142,0.05)",
+      qLblR: "#e88473", qLblY: "#dfc078", qLblW: "#9e9688", qLblG: "#6ec4a2",
+      bFillR: "rgba(216,108,90,0.78)", bStrokeR: "#e68e7e", bTxtR: "#faf6ef",
+      bFillY: "rgba(214,178,96,0.76)", bStrokeY: "#ebd08e", bTxtY: "#141311",
+      bFillW: "rgba(148,140,128,0.62)", bStrokeW: "#bab0a0", bTxtW: "#141311",
+      bFillG: "rgba(84,168,136,0.74)", bStrokeG: "#79c4a6", bTxtG: "#0e1f18"
     },
-    classic: {
-      name: "經典暗黑", icon: "🌑", isLight: false, tvTheme: "dark",
-      chartBg: "#0e1118", grid: "#1a1f2b", axisLine: "#283042", axisText: "#80899c",
-      up: "#ef4444", down: "#26a69a", upSoft: "rgba(239,68,68,0.48)", downSoft: "rgba(38,166,154,0.48)",
-      bbUp: "#38bdf8", bbMid: "#f5bc38", bbDn: "#10b981", bbFill: "rgba(41,98,255,0.08)",
-      ma8: "#c084fc", refMa: "rgba(253,224,71,0.75)", pbLine: "#a78bfa", pbZone: "rgba(38,166,154,0.18)",
-      cross: "rgba(180,188,204,0.45)", pillBg: "#2e3444", pillTxt: "#ffffff", anchorFill: "#0e1118",
-      qTintR: "rgba(239,108,77,0.05)", qTintY: "rgba(234,179,8,0.04)", qTintW: "rgba(148,163,184,0.035)", qTintG: "rgba(16,185,129,0.05)",
-      qLblR: "#f87171", qLblY: "#facc15", qLblW: "#94a3b8", qLblG: "#34d399",
-      bFillR: "rgba(239,108,77,0.78)", bStrokeR: "#fb923c", bTxtR: "#ffffff",
-      bFillY: "rgba(234,179,8,0.72)", bStrokeY: "#fde047", bTxtY: "#090a0d",
-      bFillW: "rgba(148,163,184,0.64)", bStrokeW: "#cbd5e1", bTxtW: "#0f172a",
-      bFillG: "rgba(16,185,129,0.74)", bStrokeG: "#34d399", bTxtG: "#062016"
+    nordic: {
+      name: "北歐午夜藍", icon: "❄️", isLight: false, tvTheme: "dark",
+      chartBg: "#0d1423", grid: "#18233a", axisLine: "#263656", axisText: "#8ca0be",
+      up: "#f26868", down: "#34c79a", upSoft: "rgba(242,104,104,0.45)", downSoft: "rgba(52,199,154,0.45)",
+      bbUp: "rgba(96,180,248,0.75)", bbMid: "rgba(232,190,94,0.80)", bbDn: "rgba(52,199,154,0.72)", bbFill: "rgba(96,180,248,0.065)",
+      ma8: "rgba(158,160,230,0.78)", refMa: "rgba(232,190,94,0.72)", pbLine: "#60b4f8", pbZone: "rgba(52,199,154,0.16)",
+      cross: "rgba(168,194,232,0.42)", pillBg: "#223150", pillTxt: "#f2f7ff", anchorFill: "#0d1423",
+      qTintR: "rgba(242,104,104,0.05)", qTintY: "rgba(232,190,94,0.04)", qTintW: "rgba(140,160,190,0.035)", qTintG: "rgba(52,199,154,0.05)",
+      qLblR: "#f77c7c", qLblY: "#e8be5e", qLblW: "#8ca0be", qLblG: "#47d8ab",
+      bFillR: "rgba(232,96,96,0.78)", bStrokeR: "#f78888", bTxtR: "#ffffff",
+      bFillY: "rgba(226,180,80,0.76)", bStrokeY: "#f0d080", bTxtY: "#0b111e",
+      bFillW: "rgba(130,152,188,0.62)", bStrokeW: "#acc2e4", bTxtW: "#0b111e",
+      bFillG: "rgba(46,188,144,0.75)", bStrokeG: "#62deb6", bTxtG: "#071d18"
+    },
+    forest: {
+      name: "森林墨松綠", icon: "🌲", isLight: false, tvTheme: "dark",
+      chartBg: "#0e1714", grid: "#192923", axisLine: "#253d34", axisText: "#8ca398",
+      up: "#eb6a63", down: "#38c996", upSoft: "rgba(235,106,99,0.44)", downSoft: "rgba(56,201,150,0.44)",
+      bbUp: "rgba(92,184,207,0.70)", bbMid: "rgba(226,182,87,0.80)", bbDn: "rgba(56,201,150,0.72)", bbFill: "rgba(56,201,150,0.055)",
+      ma8: "rgba(158,147,207,0.74)", refMa: "rgba(226,182,87,0.72)", pbLine: "#38c996", pbZone: "rgba(56,201,150,0.16)",
+      cross: "rgba(170,204,188,0.40)", pillBg: "#223830", pillTxt: "#f0f8f4", anchorFill: "#0e1714",
+      qTintR: "rgba(235,106,99,0.05)", qTintY: "rgba(226,182,87,0.04)", qTintW: "rgba(140,163,152,0.035)", qTintG: "rgba(56,201,150,0.05)",
+      qLblR: "#f27e77", qLblY: "#e2b657", qLblW: "#8ca398", qLblG: "#4cd9a8",
+      bFillR: "rgba(224,100,92,0.78)", bStrokeR: "#f28880", bTxtR: "#ffffff",
+      bFillY: "rgba(220,174,78,0.76)", bStrokeY: "#ecd082", bTxtY: "#0c1411",
+      bFillW: "rgba(132,156,144,0.62)", bStrokeW: "#a8c2b5", bTxtW: "#0c1411",
+      bFillG: "rgba(50,192,142,0.75)", bStrokeG: "#6be0b6", bTxtG: "#071a13"
+    },
+    obsidian: {
+      name: "極簡純黑銀白", icon: "🌑", isLight: false, tvTheme: "dark",
+      chartBg: "#090b0f", grid: "#161a22", axisLine: "#252b38", axisText: "#838d9e",
+      up: "#f25555", down: "#1ec98f", upSoft: "rgba(242,85,85,0.48)", downSoft: "rgba(30,201,143,0.48)",
+      bbUp: "#4cc2ff", bbMid: "#f0be4a", bbDn: "#1ec98f", bbFill: "rgba(76,194,255,0.065)",
+      ma8: "#c084fc", refMa: "rgba(240,190,74,0.75)", pbLine: "#a78bfa", pbZone: "rgba(30,201,143,0.18)",
+      cross: "rgba(190,198,214,0.45)", pillBg: "#242934", pillTxt: "#ffffff", anchorFill: "#090b0f",
+      qTintR: "rgba(242,85,85,0.05)", qTintY: "rgba(240,190,74,0.04)", qTintW: "rgba(144,153,168,0.035)", qTintG: "rgba(30,201,143,0.05)",
+      qLblR: "#ff6b6b", qLblY: "#f0be4a", qLblW: "#9099a8", qLblG: "#34dca3",
+      bFillR: "rgba(236,84,84,0.80)", bStrokeR: "#ff7d7d", bTxtR: "#ffffff",
+      bFillY: "rgba(234,180,58,0.76)", bStrokeY: "#fbd470", bTxtY: "#050608",
+      bFillW: "rgba(144,153,168,0.64)", bStrokeW: "#c4ccd8", bTxtW: "#050608",
+      bFillG: "rgba(28,192,136,0.76)", bStrokeG: "#4ce2ae", bTxtG: "#041a12"
+    },
+    sand: {
+      name: "燕麥暖紙", icon: "☀️", isLight: true, tvTheme: "light",
+      chartBg: "#fdfbf7", grid: "#efe9de", axisLine: "#d7cebe", axisText: "#665d51",
+      up: "#c8443e", down: "#1f8262", upSoft: "rgba(200,68,62,0.42)", downSoft: "rgba(31,130,98,0.42)",
+      bbUp: "rgba(30,112,148,0.62)", bbMid: "rgba(166,108,20,0.74)", bbDn: "rgba(31,130,98,0.62)", bbFill: "rgba(166,108,20,0.05)",
+      ma8: "rgba(107,78,168,0.72)", refMa: "rgba(166,108,20,0.70)", pbLine: "#6b4ea8", pbZone: "rgba(31,130,98,0.12)",
+      cross: "rgba(88,78,64,0.44)", pillBg: "#26211a", pillTxt: "#fdfbf7", anchorFill: "#fdfbf7",
+      qTintR: "rgba(200,68,62,0.05)", qTintY: "rgba(166,108,20,0.05)", qTintW: "rgba(102,93,81,0.04)", qTintG: "rgba(31,130,98,0.05)",
+      qLblR: "#b83630", qLblY: "#945f0e", qLblW: "#665d51", qLblG: "#197355",
+      bFillR: "rgba(202,72,66,0.82)", bStrokeR: "#9e2d28", bTxtR: "#ffffff",
+      bFillY: "rgba(206,150,42,0.80)", bStrokeY: "#96640d", bTxtY: "#1a1610",
+      bFillW: "rgba(134,124,110,0.72)", bStrokeW: "#6e6456", bTxtW: "#ffffff",
+      bFillG: "rgba(32,142,106,0.80)", bStrokeG: "#16694d", bTxtG: "#ffffff"
+    },
+    espresso: {
+      name: "深夜咖啡低藍光", icon: "🕯️", isLight: false, tvTheme: "dark",
+      chartBg: "#181410", grid: "#26201a", axisLine: "#3a3027", axisText: "#9e9180",
+      up: "#de6e5b", down: "#54a889", upSoft: "rgba(222,110,91,0.44)", downSoft: "rgba(84,168,137,0.44)",
+      bbUp: "rgba(109,165,184,0.64)", bbMid: "rgba(223,165,77,0.78)", bbDn: "rgba(84,168,137,0.64)", bbFill: "rgba(223,165,77,0.055)",
+      ma8: "rgba(168,147,196,0.72)", refMa: "rgba(223,165,77,0.70)", pbLine: "#a893c4", pbZone: "rgba(84,168,137,0.15)",
+      cross: "rgba(200,188,170,0.40)", pillBg: "#362d24", pillTxt: "#f2eadc", anchorFill: "#181410",
+      qTintR: "rgba(222,110,91,0.05)", qTintY: "rgba(223,165,77,0.045)", qTintW: "rgba(168,156,139,0.035)", qTintG: "rgba(84,168,137,0.05)",
+      qLblR: "#e88270", qLblY: "#dfa54d", qLblW: "#a89c8b", qLblG: "#69bc9d",
+      bFillR: "rgba(214,104,88,0.78)", bStrokeR: "#e48a7a", bTxtR: "#faf6ef",
+      bFillY: "rgba(212,158,70,0.75)", bStrokeY: "#e2ba70", bTxtY: "#15110e",
+      bFillW: "rgba(148,138,124,0.62)", bStrokeW: "#bab0a0", bTxtW: "#15110e",
+      bFillG: "rgba(80,162,132,0.74)", bStrokeG: "#79ba9f", bTxtG: "#0f1e18"
     }
   };
+  const LEGACY_THEME_MAP = { charcoal: "graphite", paper: "fog", amber: "espresso", classic: "obsidian" };
 
-  let CURRENT_THEME = "charcoal";
+  let CURRENT_THEME = "graphite";
   try {
     const savedTheme = localStorage.getItem("tw_bb_theme_v45");
-    if (savedTheme && THEME_PALETTES[savedTheme]) CURRENT_THEME = savedTheme;
+    const mapped = LEGACY_THEME_MAP[savedTheme] || savedTheme;
+    if (mapped && THEME_PALETTES[mapped]) CURRENT_THEME = mapped;
   } catch (_) {}
   document.documentElement.setAttribute("data-theme", CURRENT_THEME);
+  document.documentElement.setAttribute("data-mode", THEME_PALETTES[CURRENT_THEME].isLight ? "light" : "dark");
 
   function getTP() {
-    return THEME_PALETTES[CURRENT_THEME] || THEME_PALETTES.charcoal;
+    return THEME_PALETTES[CURRENT_THEME] || THEME_PALETTES.graphite;
   }
 
   const FONT_SCALES = [
@@ -7450,60 +7881,62 @@
       const chgDiff = st.price - st.prevClose;
       const chgDiffStr = `${chgDiff >= 0 ? "+" : ""}${chgDiff.toFixed(st.price >= 100 ? 1 : 2)}`;
       const chgPctStr = `${st.chgPct >= 0 ? "+" : ""}${st.chgPct.toFixed(2)}%`;
-      const pxStr = st.price.toFixed(st.price >= 1000 ? 0 : (st.price >= 100 ? 1 : 2));
+      const pxStr = st.price >= 1000
+        ? Math.round(st.price).toLocaleString()
+        : st.price.toFixed(st.price >= 100 ? 1 : 2);
       const limState = getLimitState(st);
       const rcV = window.RiskCoach ? window.RiskCoach.evaluateStockVerdict(st, dgSnap) : null;
-      const heldPill = rcV && rcV.held
-        ? `<span class="pill-tag t-gold" style="font-size:9px;padding:1px 4px;flex-shrink:0;">💼</span>`
-        : "";
-      const dipPill = (st.spotDip && st.spotDip.triggered)
-        ? `<span class="pill-tag t-cyan" style="font-size:9px;padding:1px 4px;flex-shrink:0;" title="現貨抄底 3/3 亮燈：MACD<0走低＋RSI(2)<10＋破下軌｜限現股不開槓桿">💎抄底</span>`
-        : "";
-      const row2StatusPill = rcV
-        ? `<span class="rc-badge rc-b-${rcV.level}" style="font-size:9.5px;padding:1px 6px;">${rcV.shortTag}</span>`
-        : (st.tradePlan ? `<span class="st-plan-pill ${st.tradePlan.status}">${st.tradePlan.status === "in_zone" ? "入區" : (st.tradePlan.status === "wait_pull" ? "等回" : (st.tradePlan.status === "below_zone" ? "偏低" : (st.tradePlan.status === "broken" ? "破防" : "觀望")))}</span>` : "");
 
-      const metaRight = options.metaMode === "bias"
-        ? `日乖離 ${st.dBias != null ? (st.dBias >= 0 ? "+" : "") + st.dBias.toFixed(1) + "%" : "-"}`
-        : (options.metaMode === "mom"
-          ? `日動能 ${st.momentum.daily.toFixed(1)} · ${st.buyTag}`
-          : `綜合 ${st.score} · 動${st.momScore} 籌${st.chipScore}`);
+      // Muse 統一單一精簡膠囊（例如 A83 可打 / B67 等回）
+      const statusTxt = rcV
+        ? rcV.shortTag
+        : (st.tradePlan ? (st.tradePlan.status === "in_zone" ? "可打" : (st.tradePlan.status === "wait_pull" ? "等回" : (st.tradePlan.status === "below_zone" ? "偏低" : (st.tradePlan.status === "broken" ? "破防" : "觀望")))) : "");
+      const pillTone = (rcV && rcV.level === "green") || (!rcV && st.tradePlan && st.tradePlan.status === "in_zone")
+        ? "ok"
+        : (rcV && rcV.level === "red" ? "hot" : ((st.grade === "S") ? "warn" : ""));
+      const unifiedPill = `<span class="muse-pill ${pillTone}">${st.grade}${st.score}${statusTxt ? ` ${statusTxt}` : ""}</span>`;
+      const futMini = st.futuresHot ? `<span class="muse-tag-mini fut" title="個股期貨爆量 ${st.futures.code}">期爆</span>` : "";
+      const dipMini = (st.spotDip && st.spotDip.triggered) ? `<span class="muse-tag-mini dip" title="現貨抄底 3/3 亮燈">抄底</span>` : "";
+      const heldMini = rcV && rcV.held ? `<span class="muse-tag-mini" title="個人持倉">持倉</span>` : "";
+
+      // 第 2 行：代號 族群 · 進 552-566 · 損 509（黃色只給進場價，零 emoji 雜訊、零截斷）
+      const themeShort = String(st.theme || "").split("/")[0].replace(/其他熱門族群/, "熱門").slice(0, 4);
+      let line2Html = `${st.id}${themeShort ? ` ${themeShort}` : ""}`;
+      if (st.tradePlan && options.showPlan !== false) {
+        if (st.tradePlan.mode === "avoid") {
+          line2Html += ` · 轉強 <span class="muse-stop">${fmtTwPx(st.tradePlan.entryLow)}</span>`;
+        } else {
+          line2Html += ` · 進 <span class="muse-entry">${fmtTwPx(st.tradePlan.entryLow)}-${fmtTwPx(st.tradePlan.entryHigh)}</span> · 損 <span class="muse-stop">${fmtTwPx(st.tradePlan.stopLoss)}</span>`;
+        }
+      } else if (options.metaMode === "bias") {
+        line2Html += ` · 乖離 ${st.dBias != null ? (st.dBias >= 0 ? "+" : "") + st.dBias.toFixed(1) + "%" : "-"}`;
+      } else if (options.metaMode === "mom") {
+        line2Html += ` · 動能 ${st.momentum.daily.toFixed(1)}`;
+      }
 
       return `
-        <div class="st-row-item" data-id="${st.id}">
-          <div class="st-row-left">
-            ${showRank ? `<span class="rk-badge ${rkCls}">${rank}</span>` : ""}
-            <span class="st-accent-bar" style="background:${accentCol};"></span>
-            <div class="st-row-info">
-              <div class="st-row-name-line">
-                <span class="st-row-name">${st.name}</span>
-                <span class="score-pill sc-${st.grade}" style="font-size:9.5px;padding:1px 5px;flex-shrink:0;">${st.grade}${st.score}</span>
-                ${st.hasFutures ? `<span class="fut-pill-mini ${st.futuresHot ? "hot" : ""}" style="flex-shrink:0;" title="個股期貨 ${st.futures.code}">${st.futuresHot ? "期爆" : "期"}</span>` : ""}
-                ${dipPill}
-                ${heldPill}
+        <div class="st-row-item muse-row" data-id="${st.id}">
+          <div class="muse-left">
+            <div class="muse-info">
+              <div class="muse-line1">
+                <span class="muse-name">${st.name}</span>
+                ${unifiedPill}
+                ${futMini}
+                ${dipMini}
+                ${heldMini}
               </div>
-              <div class="st-row-sub">
-                <span style="flex-shrink:0;">${st.id}</span>
-                <span class="st-row-theme">${quadMeta(st.sectorQuad).dot}${st.theme.split("/")[0]}</span>
-                ${row2StatusPill}
-              </div>
-              ${st.tradePlan && options.showPlan !== false ? (
-                st.tradePlan.mode === "avoid"
-                  ? `<div class="st-row-plan">轉強價 <strong style="color:var(--text-sub);">${fmtTwPx(st.tradePlan.entryLow)}</strong> · 壓 <strong class="c-up">${fmtTwPx(st.tradePlan.t1)}</strong></div>`
-                  : `<div class="st-row-plan">進 <strong style="color:var(--gold);">${fmtTwPx(st.tradePlan.entryLow)}-${fmtTwPx(st.tradePlan.entryHigh)}</strong> · 損 <strong class="c-down">${fmtTwPx(st.tradePlan.stopLoss)}</strong> · T1 <strong class="c-up">${fmtTwPx(st.tradePlan.t1)}</strong></div>`
-              ) : ""}
+              <div class="muse-line2">${line2Html}</div>
             </div>
-            <div class="st-row-spark">${buildMiniSvg(st)}</div>
+            <div class="muse-spark">${buildMiniSvg(st)}</div>
           </div>
 
-          <div class="st-row-right">
+          <div class="muse-right">
             ${limState === "up"
               ? `<span class="st-row-px-pill" title="漲停">${pxStr}</span>`
               : (limState === "dn"
                 ? `<span class="st-row-px-pill dn" title="跌停">${pxStr}</span>`
-                : `<div class="st-row-px ${pxCls}">${pxStr}</div>`)}
-            <div class="st-row-chg ${pxCls}">${chgDiffStr} <span style="opacity:0.45;">|</span> ${chgPctStr}</div>
-            <div class="st-row-meta">${metaRight}</div>
+                : `<div class="muse-px ${pxCls}">${pxStr}</div>`)}
+            <div class="muse-chg ${pxCls}">${chgDiffStr}</div>
           </div>
         </div>
       `;
@@ -13082,10 +13515,12 @@ if condition_big and (condition_buyA or condition_buyC) then ret = 1;`;
   }
 
   function applyTheme(themeId, silent = false) {
-    if (!THEME_PALETTES[themeId]) return;
-    CURRENT_THEME = themeId;
-    document.documentElement.setAttribute("data-theme", themeId);
-    try { localStorage.setItem("tw_bb_theme_v45", themeId); } catch (_) {}
+    const resolved = LEGACY_THEME_MAP[themeId] || themeId;
+    if (!THEME_PALETTES[resolved]) return;
+    CURRENT_THEME = resolved;
+    document.documentElement.setAttribute("data-theme", resolved);
+    document.documentElement.setAttribute("data-mode", THEME_PALETTES[resolved].isLight ? "light" : "dark");
+    try { localStorage.setItem("tw_bb_theme_v45", resolved); } catch (_) {}
     syncThemeButtonsUi();
 
     // Redraw all visible themed views & canvases
@@ -13098,7 +13533,7 @@ if condition_big and (condition_buyA or condition_buyC) then ret = 1;`;
       }
     }
     if (!silent) {
-      showToast(`${THEME_PALETTES[themeId].icon} 已切換為「${THEME_PALETTES[themeId].name}」`);
+      showToast(`${THEME_PALETTES[resolved].icon} 已切換為「${THEME_PALETTES[resolved].name}」`);
     }
   }
 

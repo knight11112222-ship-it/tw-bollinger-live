@@ -1401,9 +1401,9 @@
       .rc-b-yellow { background: rgba(230,186,88,0.16); color: var(--gold); border: 1px solid rgba(230,186,88,0.34); }
       .rc-b-green { background: rgba(56,184,145,0.16); color: #6ee7b7; border: 1px solid rgba(56,184,145,0.34); }
       .rc-b-orange { background: rgba(230,148,88,0.16); color: var(--orange); border: 1px solid rgba(230,148,88,0.34); }
-      [data-theme="paper"] .rc-b-red { color: #b91c1c; }
-      [data-theme="paper"] .rc-b-green { color: #047857; }
-      [data-theme="paper"] .rc-b-yellow { color: #8f5c09; }
+      [data-mode="light"] .rc-b-red { color: #b91c1c; }
+      [data-mode="light"] .rc-b-green { color: #047857; }
+      [data-mode="light"] .rc-b-yellow { color: #8f5c09; }
       .rc-mini-btn { border: 1px solid var(--border); background: var(--bg-sub); color: var(--text-strong); border-radius: 999px; padding: 4.5px 11px; font-size: 11.5px; font-weight: 700; cursor: pointer; transition: background 0.14s, border-color 0.14s; }
       .rc-mini-btn:hover { background: var(--bg-card-hover); border-color: var(--border-strong); }
       .rc-mini-btn.gold { background: var(--gold-dim); color: var(--gold); border-color: rgba(230,186,88,0.38); }
