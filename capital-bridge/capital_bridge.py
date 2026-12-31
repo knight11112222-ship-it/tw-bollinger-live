@@ -1,17 +1,12 @@
 #!/usr/bin/env python3
 """
-群益 API（SKCOM.dll）毫秒級即時行情橋接服務（方案 A：純行情唯讀版）
-===================================================================
+群益 API（SKCOM.dll）毫秒級即時行情橋接服務（方案 A：純行情唯讀＋無黑框背景常駐版）
+==================================================================================
 - 僅載入 SKCenterLib / SKReplyLib / SKQuoteLib（完全不載入下單元件 SKOrderLib，零誤觸風險）
 - 透過 Windows COM 事件推播接收台股現貨、加權/櫃買指數、台指期與個股期貨逐筆即時報價
-- 本機開輕量 HTTP API（格式與 cloudflare-worker.js 100% 相容），搭配免費 Cloudflare Tunnel
-  即可讓手機上的 tw-bollinger-live 網頁享有 1～2 秒極速真即時，電腦關機自動退回 Worker 備援！
-
-用法：
-  1. 複製 .env.example 為 .env 並填入 CAPITAL_ID / CAPITAL_PASSWORD / BRIDGE_TOKEN
-  2. pip install -r requirements.txt
-  3. python capital_bridge.py
-  4. 另開視窗執行 cloudflared tunnel --url http://127.0.0.1:8765
+- 支援 --with-tunnel / AUTO_TUNNEL=1：背景隱藏啟動 cloudflared（零黑框），抓到最新 HTTPS
+  Tunnel 網址後自動註冊到你的 Cloudflare Worker (ALERT_KV)，手機只要填一次 BRIDGE_TOKEN
+  重開機後就會自動抓到最新網址，永遠免重貼！
 """
 
 from __future__ import annotations
@@ -20,6 +15,9 @@ import argparse
 import json
 import os
 import queue
+import re
+import shutil
+import subprocess
 import sys
 import threading
 import time
@@ -31,13 +29,40 @@ from typing import Any, Dict, List, Optional, Set, Tuple
 from urllib.parse import parse_qs, urlparse
 
 TW_TZ = timezone(timedelta(hours=8))
+BASE_DIR = Path(__file__).resolve().parent
+LOG_FILE = BASE_DIR / "bridge.log"
+_LOG_LOCK = threading.Lock()
 
-# 群益 SKQuoteLib 國內指數／近月期貨代碼對照
+# 群益 SKQuoteLib 國內指數代碼對照
 CAPITAL_TO_WEB_INDEX = {
     "TSEA": "t00",  # 加權指數
     "OTCA": "o00",  # 櫃買指數
 }
 WEB_TO_CAPITAL_INDEX = {v: k for k, v in CAPITAL_TO_WEB_INDEX.items()}
+
+
+def tw_now() -> datetime:
+    return datetime.now(TW_TZ)
+
+
+def log(msg: str) -> None:
+    """安全日誌：同時支援有視窗 python.exe 與無黑框 pythonw.exe（不會因 stdout=None 崩潰）"""
+    ts = tw_now().strftime("%Y-%m-%d %H:%M:%S")
+    line = f"[{ts}] {msg}"
+    with _LOG_LOCK:
+        try:
+            if LOG_FILE.exists() and LOG_FILE.stat().st_size > 1_000_000:
+                LOG_FILE.write_text("", encoding="utf-8")
+            with LOG_FILE.open("a", encoding="utf-8") as fp:
+                fp.write(line + "\n")
+        except Exception:
+            pass
+        if sys.stdout is not None:
+            try:
+                sys.stdout.write(line + "\n")
+                sys.stdout.flush()
+            except Exception:
+                pass
 
 
 def load_dotenv(env_path: Path) -> None:
@@ -54,22 +79,6 @@ def load_dotenv(env_path: Path) -> None:
             os.environ[key] = val
 
 
-def tw_now() -> datetime:
-    return datetime.now(TW_TZ)
-
-
-def format_sk_time(raw_hms: int) -> str:
-    """群益 nSimulate / nTimehms 可能是 HHMMSS 整數，若無則回傳目前台灣時間"""
-    try:
-        n = int(raw_hms)
-        if 80000 <= n <= 235959:
-            s = f"{n:06d}"
-            return f"{s[0:2]}:{s[2:4]}:{s[4:6]}"
-    except Exception:
-        pass
-    return tw_now().strftime("%H:%M:%S")
-
-
 class QuoteStore:
     """執行緒安全的記憶體報價快取（所有網站請求直接從記憶體 1ms 回應）"""
 
@@ -83,6 +92,7 @@ class QuoteStore:
         self.connected: bool = False
         self.stocks_ready: bool = False
         self.last_status: str = "啟動中..."
+        self.tunnel_url: str = ""
         self.subscribed_symbols: Set[str] = set()
         self.pending_subscribe: queue.Queue[str] = queue.Queue()
         self.tick_events: int = 0
@@ -283,6 +293,7 @@ class QuoteStore:
                 "ready": ready,
                 "source": "capital_skcom",
                 "status": self.last_status,
+                "tunnelUrl": self.tunnel_url,
                 "uptimeSec": uptime_sec,
                 "subscribedCount": len(self.subscribed_symbols),
                 "quoteCount": len(self.quotes),
@@ -334,16 +345,128 @@ def fetch_initial_symbols_from_data_json(data_json_url: str) -> List[str]:
                 for c in (w.get("topContracts") or [])[:2]:
                     if isinstance(c, list) and c:
                         add(str(c[0]))
-        print(f"[Bridge] 已從 data.json 預載 {len(syms)} 檔訂閱清單（含指數、個股、股期與權證）")
+        log(f"[Bridge] 已從 data.json 預載 {len(syms)} 檔訂閱清單（含指數、個股、股期與權證）")
     except Exception as exc:
-        print(f"[Bridge] 讀取 data.json 略過（改用動態按需訂閱）：{exc}")
+        log(f"[Bridge] 讀取 data.json 略過（改用動態按需訂閱）：{exc}")
     return syms
+
+
+def find_cloudflared_exe() -> Optional[str]:
+    found = shutil.which("cloudflared")
+    if found:
+        return found
+    candidates = [
+        Path(r"C:\Program Files (x86)\cloudflared\cloudflared.exe"),
+        Path(r"C:\Program Files\cloudflared\cloudflared.exe"),
+        Path.home() / "AppData/Local/Microsoft/WinGet/Links/cloudflared.exe",
+    ]
+    for c in candidates:
+        if c.exists():
+            return str(c)
+    return None
+
+
+def register_tunnel_to_worker(worker_url: str, token: str, tunnel_url: str) -> bool:
+    if not worker_url or not token or not tunnel_url:
+        return False
+    endpoint = worker_url.rstrip("/") + "/?setbridge=1"
+    body = json.dumps({"url": tunnel_url, "token": token}).encode("utf-8")
+    req = urllib.request.Request(
+        endpoint,
+        data=body,
+        method="POST",
+        headers={
+            "Content-Type": "application/json",
+            "X-Bridge-Token": token,
+            "User-Agent": "TW-Bollinger-CapitalBridge/1.0",
+        },
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=10) as resp:
+            raw = resp.read().decode("utf-8", errors="ignore")
+            data = json.loads(raw) if raw else {}
+            if resp.status == 200 and data.get("ok"):
+                log(f"[Tunnel] ✅ 已自動註冊最新網址至 Worker KV：{tunnel_url}")
+                return True
+            log(f"[Tunnel] ⚠ Worker 回傳註冊失敗 ({resp.status}): {raw[:160]}")
+            return False
+    except Exception as exc:
+        log(f"[Tunnel] ⚠ 自動註冊至 Worker 失敗（請確認已更新 cloudflare-worker.js）：{exc}")
+        return False
+
+
+def run_hidden_tunnel_manager(
+    store: QuoteStore,
+    host: str,
+    port: int,
+    worker_url: str,
+    token: str,
+    stop_event: threading.Event,
+) -> None:
+    """背景無黑框管理 cloudflared：自動啟動、擷取 trycloudflare 網址、自動註冊至 Worker、斷線自動重啟"""
+    exe = find_cloudflared_exe()
+    if not exe:
+        log("[Tunnel] 找不到 cloudflared.exe，略過內建隱藏通道（請執行 winget install Cloudflare.cloudflared）")
+        return
+
+    url_re = re.compile(r"https://[a-z0-9-]+\.trycloudflare\.com", re.IGNORECASE)
+    creation_flags = getattr(subprocess, "CREATE_NO_WINDOW", 0) if sys.platform == "win32" else 0
+
+    while not stop_event.is_set():
+        cmd = [exe, "tunnel", "--url", f"http://{host}:{port}"]
+        log(f"[Tunnel] 背景無黑框啟動 cloudflared -> http://{host}:{port}")
+        proc = None
+        try:
+            proc = subprocess.Popen(
+                cmd,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                creationflags=creation_flags,
+            )
+            last_reg_ts = 0.0
+            registered_ok = False
+            assert proc.stdout is not None
+            for line in proc.stdout:
+                if stop_event.is_set():
+                    break
+                m = url_re.search(line)
+                if m:
+                    t_url = m.group(0).rstrip("/")
+                    if t_url != store.tunnel_url:
+                        store.tunnel_url = t_url
+                        log(f"[Tunnel] 🌐 取得最新通道網址：{t_url}")
+                        registered_ok = register_tunnel_to_worker(worker_url, token, t_url)
+                        last_reg_ts = time.time()
+                # 每 25 分鐘定期心跳續約 KV；若首次註冊失敗則 20 秒後重試
+                now_ts = time.time()
+                if store.tunnel_url:
+                    retry_gap = 1500.0 if registered_ok else 20.0
+                    if now_ts - last_reg_ts >= retry_gap:
+                        registered_ok = register_tunnel_to_worker(worker_url, token, store.tunnel_url)
+                        last_reg_ts = now_ts
+        except Exception as exc:
+            log(f"[Tunnel] 啟動異常：{exc}")
+        finally:
+            if proc is not None and proc.poll() is None:
+                try:
+                    proc.terminate()
+                    proc.wait(timeout=3)
+                except Exception:
+                    try:
+                        proc.kill()
+                    except Exception:
+                        pass
+        if not stop_event.is_set():
+            log("[Tunnel] 通道中斷，5 秒後自動重啟...")
+            stop_event.wait(5.0)
 
 
 def make_http_handler(store: QuoteStore, auth_token: str):
     class BridgeHandler(BaseHTTPRequestHandler):
         def log_message(self, fmt: str, *args: Any) -> None:
-            # 保持終端機乾淨，僅印出錯誤或重要狀態
             pass
 
         def _send_json(self, status: int, obj: Dict[str, Any]) -> None:
@@ -402,7 +525,7 @@ def find_skcom_dll(configured_path: str) -> Optional[str]:
     if configured_path and Path(configured_path).exists():
         return str(Path(configured_path).resolve())
     candidates = [
-        Path(__file__).resolve().parent / "SKCOM.dll",
+        BASE_DIR / "SKCOM.dll",
         Path(r"C:\SKCOM\x64\SKCOM.dll"),
         Path(r"D:\SKCOM\x64\SKCOM.dll"),
         Path(r"C:\CapitalAPI\x64\SKCOM.dll"),
@@ -424,7 +547,7 @@ def run_capital_com_loop(
     """Windows COM STA 主迴圈（嚴格遵守 SKCOM 事件紀律：回呼只記索引、主迴圈統一抽送與取快照）"""
     if sys.platform != "win32":
         store.last_status = "目前非 Windows 環境，請在 Windows 電腦上執行群益 SKCOM.dll"
-        print(f"[Bridge] {store.last_status}")
+        log(f"[Bridge] {store.last_status}")
         return
 
     try:
@@ -432,16 +555,16 @@ def run_capital_com_loop(
         import comtypes.client  # type: ignore
     except ImportError as exc:
         store.last_status = f"缺少套件：{exc}（請執行 pip install -r requirements.txt）"
-        print(f"[Bridge] {store.last_status}")
+        log(f"[Bridge] {store.last_status}")
         return
 
     pythoncom.CoInitialize()
+    skQ = None
     try:
         if dll_path:
-            print(f"[SKCOM] 載入元件：{dll_path}")
+            log(f"[SKCOM] 載入元件：{dll_path}")
             comtypes.client.GetModule(dll_path)
         else:
-            # 若已透過官方 install.bat 註冊 COM，直接用 ProgID 建立後自動載入型別庫
             try:
                 comtypes.client.GetModule(("{75AAD71C-8F4F-4F1F-9AEE-3D41A8C9BA5E}", 1, 0))
             except Exception:
@@ -453,7 +576,6 @@ def run_capital_com_loop(
         skR = comtypes.client.CreateObject(sk.SKReplyLib, interface=sk.ISKReplyLib)
         skQ = comtypes.client.CreateObject(sk.SKQuoteLib, interface=sk.ISKQuoteLib)
 
-        # 事件收集區（主迴圈單執行緒消費，避免回呼內重度運算）
         dirty_indices: Set[Tuple[int, int]] = set()
         flags = {
             "ready": False,
@@ -463,7 +585,6 @@ def run_capital_com_loop(
         }
 
         class ReplyEventHandler:
-            # 登入前一定要掛載並回傳 -1，否則登入會回錯誤碼 2017！
             def OnReplyMessage(self, strUserID: str, bstrMessage: str) -> int:
                 return -1
 
@@ -472,33 +593,31 @@ def run_capital_com_loop(
                 if nKind == 3001:
                     store.connected = True
                     store.last_status = "已連上報價主機，等待商品下載完成 (3003)..."
-                    print(f"[SKQuote] {store.last_status}")
+                    log(f"[SKQuote] {store.last_status}")
                 elif nKind == 3003:
                     store.connected = True
                     store.stocks_ready = True
                     flags["ready"] = True
                     flags["need_resubscribe"] = True
                     store.last_status = "商品下載就緒，即時報價推播中"
-                    print(f"[SKQuote] ✅ 3003 就緒！開始訂閱即時行情...")
+                    log("[SKQuote] ✅ 3003 就緒！開始訂閱即時行情...")
                 elif nKind == 3002:
                     store.connected = False
                     store.stocks_ready = False
                     flags["ready"] = False
                     flags["disconnected"] = True
                     store.last_status = f"報價主機斷線 (3002, code={nCode})，自動重連中..."
-                    print(f"[SKQuote] ⚠ {store.last_status}")
+                    log(f"[SKQuote] ⚠ {store.last_status}")
 
             def OnNotifyQuoteLONG(self, sMarketNo: int, nIndex: int) -> None:
                 dirty_indices.add((int(sMarketNo), int(nIndex)))
 
-        # ⚠️ 必須保存事件 handler 與 GetEvents 連線物件，避免被 GC 回收收不到事件！
         reply_handler = ReplyEventHandler()
         quote_handler = QuoteEventHandler()
         _reply_conn = comtypes.client.GetEvents(skR, reply_handler)
         _quote_conn = comtypes.client.GetEvents(skQ, quote_handler)
 
-        # 設定 Log 目錄並登入
-        log_dir = str(Path(__file__).resolve().parent / "CapitalLog")
+        log_dir = str(BASE_DIR / "CapitalLog")
         os.makedirs(log_dir, exist_ok=True)
         try:
             skC.SKCenterLib_SetLogPath(log_dir)
@@ -508,20 +627,18 @@ def run_capital_com_loop(
         store.last_status = "登入群益主機中..."
         login_code = skC.SKCenterLib_Login(user_id, password)
         login_msg = skC.SKCenterLib_GetReturnCodeMessage(login_code)
-        print(f"[SKCenter] Login 回傳: {login_code} ({login_msg})")
+        log(f"[SKCenter] Login 回傳: {login_code} ({login_msg})")
         if login_code not in (0, 2003):
             store.last_status = f"群益登入失敗 ({login_code}: {login_msg})"
-            print(f"[SKCenter] ❌ {store.last_status}")
+            log(f"[SKCenter] ❌ {store.last_status}")
             return
 
-        # 啟動報價主機連線
         conn_code = skQ.SKQuoteLib_EnterMonitorLONG()
-        print(
+        log(
             f"[SKQuote] EnterMonitorLONG 回傳: {conn_code} "
             f"({skC.SKCenterLib_GetReturnCodeMessage(conn_code)})"
         )
 
-        # 分頁管理：SKQuoteLib_RequestStocks 每頁最多 100 檔，安全設 80 檔／頁（頁號 1..49）
         PAGE_CAP = 80
         pages: List[List[str]] = []
         all_wanted: List[str] = list(initial_symbols)
@@ -537,13 +654,13 @@ def run_capital_com_loop(
                 page_no = len(pages)
                 res_page, res_code = skQ.SKQuoteLib_RequestStocks(page_no, ",".join(chunk))
                 if res_code != 0:
-                    print(
+                    log(
                         f"[SKQuote] 訂閱第 {page_no} 頁 ({len(chunk)}檔) 回傳 {res_code}: "
                         f"{skC.SKCenterLib_GetReturnCodeMessage(res_code)}"
                     )
             with store._lock:
                 store.subscribed_symbols = set(all_wanted[: 48 * PAGE_CAP])
-            print(f"[SKQuote] ✅ 已訂閱 {len(store.subscribed_symbols)} 檔（共 {len(pages)} 頁）")
+            log(f"[SKQuote] ✅ 已訂閱 {len(store.subscribed_symbols)} 檔（共 {len(pages)} 頁）")
 
         def subscribe_extra_symbol(sym: str) -> None:
             if sym in all_wanted_set or len(all_wanted) >= 48 * PAGE_CAP:
@@ -563,23 +680,19 @@ def run_capital_com_loop(
             with store._lock:
                 store.subscribed_symbols.add(sym)
 
-        # 主迴圈：每 25ms 抽送一次 Windows COM 訊息並處理快照
         while not stop_event.is_set():
             pythoncom.PumpWaitingMessages()
 
-            # 斷線重連（5 秒退避）
             if flags["disconnected"] and (time.time() - flags["last_reconnect_ts"] >= 5.0):
                 flags["last_reconnect_ts"] = time.time()
                 flags["disconnected"] = False
                 rc = skQ.SKQuoteLib_EnterMonitorLONG()
-                print(f"[SKQuote] 重新連線 EnterMonitorLONG -> {rc}")
+                log(f"[SKQuote] 重新連線 EnterMonitorLONG -> {rc}")
 
-            # 收到 3003 後一次性訂閱全池
             if flags["ready"] and flags["need_resubscribe"]:
                 flags["need_resubscribe"] = False
                 subscribe_all_pages()
 
-            # 處理動態新增訂閱（例如使用者在網頁搜尋了 160 檔以外的冷門股）
             for _ in range(10):
                 try:
                     new_sym = store.pending_subscribe.get_nowait()
@@ -587,7 +700,6 @@ def run_capital_com_loop(
                 except queue.Empty:
                     break
 
-            # 批次消費 OnNotifyQuoteLONG 收集到的 (sMarketNo, nIndex)
             if dirty_indices:
                 batch = list(dirty_indices)
                 dirty_indices.clear()
@@ -617,28 +729,34 @@ def run_capital_com_loop(
 
             time.sleep(0.025)
     finally:
-        try:
-            skQ.SKQuoteLib_LeaveMonitor()
-        except Exception:
-            pass
+        if skQ is not None:
+            try:
+                skQ.SKQuoteLib_LeaveMonitor()
+            except Exception:
+                pass
         pythoncom.CoUninitialize()
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="群益 API 即時行情橋接服務（方案 A）")
     parser.add_argument("--dry-run", action="store_true", help="僅測試本機 HTTP 與假報價（不連 SKCOM）")
+    parser.add_argument("--with-tunnel", action="store_true", help="背景無黑框自動啟動 cloudflared 並註冊最新網址至 Worker")
     args = parser.parse_args()
 
-    base_dir = Path(__file__).resolve().parent
-    load_dotenv(base_dir / ".env")
+    load_dotenv(BASE_DIR / ".env")
 
     host = os.environ.get("BRIDGE_HOST", "127.0.0.1").strip() or "127.0.0.1"
     port = int(os.environ.get("BRIDGE_PORT", "8765") or "8765")
     token = os.environ.get("BRIDGE_TOKEN", "").strip()
+    worker_url = os.environ.get(
+        "WORKER_URL",
+        "https://tw-stock-proxy.knight11112222.workers.dev",
+    ).strip()
     data_json_url = os.environ.get(
         "DATA_JSON_URL",
         "https://knight11112222-ship-it.github.io/tw-bollinger-live/data.json",
     ).strip()
+    auto_tunnel = args.with_tunnel or (os.environ.get("AUTO_TUNNEL", "0").strip() == "1")
 
     store = QuoteStore()
 
@@ -652,30 +770,45 @@ def main() -> None:
         store.update_from_skstock("CDF00", "台積電期", 2, 118600, 118100, 119100, 117600, 118000, 129500, 106500, 118500, 118600, 3100)
 
     handler_cls = make_http_handler(store, token)
-    httpd = ThreadingHTTPServer((host, port), handler_cls)
+    try:
+        httpd = ThreadingHTTPServer((host, port), handler_cls)
+    except OSError as exc:
+        log(f"[Bridge] ❌ 埠號 {port} 已被佔用（可能已有另一個實例在執行）：{exc}")
+        sys.exit(1)
+
     http_thread = threading.Thread(target=httpd.serve_forever, daemon=True)
     http_thread.start()
 
-    print("=" * 64)
-    print(f"⚡ 群益 API 行情橋接已啟動：http://{host}:{port}")
-    print(f"🔐 Token 防護：{'已啟用' if token else '未設定（建議在 .env 填入 BRIDGE_TOKEN）'}")
-    print("🌐 手機遠端連線：另開終端執行 cloudflared tunnel --url http://127.0.0.1:" + str(port))
-    print("=" * 64)
+    log("=" * 60)
+    log(f"⚡ 群益 API 行情橋接已啟動：http://{host}:{port}")
+    log(f"🔐 Token 防護：{'已啟用' if token else '未設定'} ｜ 內建無黑框通道：{'開啟' if auto_tunnel else '關閉'}")
+    log("=" * 60)
 
     stop_event = threading.Event()
+
+    if auto_tunnel and not args.dry_run:
+        t_thread = threading.Thread(
+            target=run_hidden_tunnel_manager,
+            args=(store, host, port, worker_url, token, stop_event),
+            daemon=True,
+        )
+        t_thread.start()
+
     if args.dry_run:
         try:
             while True:
                 time.sleep(1)
         except KeyboardInterrupt:
             pass
+        stop_event.set()
         httpd.shutdown()
         return
 
     user_id = os.environ.get("CAPITAL_ID", "").strip().upper()
     password = os.environ.get("CAPITAL_PASSWORD", "").strip()
     if not user_id or not password or user_id == "A123456789":
-        print("❌ 請先複製 .env.example 為 .env，並填入你的 CAPITAL_ID 與 CAPITAL_PASSWORD！")
+        log("❌ 請先填妥 .env 的 CAPITAL_ID 與 CAPITAL_PASSWORD！")
+        stop_event.set()
         httpd.shutdown()
         sys.exit(1)
 
@@ -685,7 +818,7 @@ def main() -> None:
     try:
         run_capital_com_loop(store, user_id, password, dll_path, initial_syms, stop_event)
     except KeyboardInterrupt:
-        print("\n[Bridge] 正在安全關閉...")
+        log("[Bridge] 正在安全關閉...")
     finally:
         stop_event.set()
         httpd.shutdown()

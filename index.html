@@ -4199,12 +4199,12 @@
         </div>
         <input type="url" class="worker-input" id="inpWorkerUrl" placeholder="https://tw-stock-proxy.你的帳號.workers.dev" />
         <div style="margin-top:7px;padding-top:7px;border-top:1px dashed var(--border);">
-          <strong style="font-size:12px;color:var(--accent);">⚡ 群益 API 本機極速通道（選配 · 毫秒級免額度）</strong>
+          <strong style="font-size:12px;color:var(--accent);">⚡ 群益 API 本機極速通道（無黑框常駐 · 永遠免重貼網址）</strong>
           <div style="font-size:10.5px;color:var(--text-sub);margin-top:2px;">
-            Windows 跑 <code>capital-bridge/start_bridge.bat</code> 貼入 Tunnel 網址即可 2 秒真即時；電腦關機自動無縫退回上方 Worker。
+            只要填好下方 <strong>BRIDGE_TOKEN</strong>，電腦開機背景自動跑後，手機會自動抓最新網址（2 秒真即時）；關機自動退回上方 Worker。
           </div>
-          <input type="url" class="worker-input" id="inpCapitalUrl" placeholder="https://xxxx.trycloudflare.com（選填）" style="margin:4px 0 4px;" />
-          <input type="password" class="worker-input" id="inpCapitalToken" placeholder="選填：群益通道存取密鑰 BRIDGE_TOKEN" style="margin:0 0 4px;" />
+          <input type="url" class="worker-input" id="inpCapitalUrl" placeholder="自動同步中（可留空，或手動貼 https://xxxx.trycloudflare.com）" style="margin:4px 0 4px;" />
+          <input type="password" class="worker-input" id="inpCapitalToken" placeholder="必填：與電腦 .env 相同的存取密鑰 BRIDGE_TOKEN" style="margin:0 0 4px;" />
         </div>
         <label class="chk-row" style="padding:4px 0;"><span>啟用盤中自動輪詢（平日 09:00–13:35）</span><input type="checkbox" id="chkLiveAuto" checked /></label>
         <label class="chk-row" style="padding:4px 0;border-bottom:none;"><span>盤後／假日亦強制允許連線測試</span><input type="checkbox" id="chkLiveForce" /></label>
@@ -6286,8 +6286,39 @@
     return `${base}/?${queryStr}${tokPart}`;
   }
 
+  let _lastCapDiscoverMs = 0;
+  async function discoverCapitalBridgeUrl(force = false) {
+    const workerBase = (LIVE_CFG.workerUrl || "").trim().replace(/\/+$/, "");
+    const tok = (LIVE_CFG.capitalToken || "").trim();
+    if (!workerBase || tok.length < 4) return "";
+    if (!force && Date.now() - _lastCapDiscoverMs < 30000) return LIVE_CFG.capitalUrl || "";
+    _lastCapDiscoverMs = Date.now();
+    try {
+      const ctrl = new AbortController();
+      const timer = setTimeout(() => ctrl.abort(), 3500);
+      const resp = await fetch(
+        `${workerBase}/?getbridge=1&token=${encodeURIComponent(tok)}`,
+        { cache: "no-store", signal: ctrl.signal }
+      );
+      clearTimeout(timer);
+      if (!resp.ok) return "";
+      const data = await resp.json();
+      const freshUrl = String((data && data.url) || "").trim().replace(/\/+$/, "");
+      if (freshUrl && /^https:\/\//i.test(freshUrl)) {
+        if (freshUrl !== LIVE_CFG.capitalUrl) {
+          LIVE_CFG.capitalUrl = freshUrl;
+          saveLiveCfg();
+          const icu = document.getElementById("inpCapitalUrl");
+          if (icu) icu.value = freshUrl;
+        }
+        return freshUrl;
+      }
+    } catch (_) {}
+    return "";
+  }
+
   async function fetchLiveQuotesOnce(isManual = false, attempt = 0) {
-    const capitalBase = (LIVE_CFG.capitalUrl || "").trim().replace(/\/+$/, "");
+    let capitalBase = (LIVE_CFG.capitalUrl || "").trim().replace(/\/+$/, "");
     const workerBase = (LIVE_CFG.workerUrl || "").trim().replace(/\/+$/, "");
     if ((!capitalBase && !workerBase) || !ALL_STOCKS.length) return 0;
     if (liveState.fetching) return 0;
@@ -6307,17 +6338,22 @@
     }
 
     try {
+      // 若只填了 BRIDGE_TOKEN 而還沒網址（或剛重開機），自動從 Worker KV 同步最新群益網址！
+      if (!capitalBase && (LIVE_CFG.capitalToken || "").trim().length >= 4 && workerBase) {
+        capitalBase = await discoverCapitalBridgeUrl(isManual);
+      }
+
       // 0) 優先走「群益 API 本機極速通道」（全池 160 檔＋期貨＋大盤皆在記憶體內，<100ms 一次回傳、零額度消耗！）
       const tryCapitalNow = !!capitalBase && (isManual || Date.now() >= (liveState.capitalFailUntilMs || 0));
       if (tryCapitalNow) {
-        try {
+        const runCapFetch = async (targetBase) => {
           const capInterval = Math.max(2, Number(LIVE_CFG.intervalSec) || 2);
           const isCapFastTick = !isManual && capInterval <= 5 && liveState.lastCount > 0 && (liveState.pollCount % 4 !== 1);
           const capTokens = isCapFastTick
             ? getPriorityLiveSymbols().tokens
             : ["t00", "o00", ...ALL_STOCKS.map(s => (s.market === "tpex" ? "o" : "t") + s.id)];
           const capUrl = buildCapitalBridgeUrl(
-            capitalBase,
+            targetBase,
             `symbols=${encodeURIComponent(capTokens.join(","))}&futures=1`
           );
           const capData = await fetchLiveWorkerReq(capUrl, isManual ? 5000 : 3000);
@@ -6328,13 +6364,24 @@
             isFastOnly: isCapFastTick,
             requestedFutures: true
           });
-          if (capN > 0) {
-            if (isManual) {
-              showToast(`⚡ 群益真即時同步 ${capN} 檔 (${liveState.fastMs}ms ｜ ${capData.time || "最新"})`);
-            }
-            return capN;
+          if (capN > 0 && isManual) {
+            showToast(`⚡ 群益真即時同步 ${capN} 檔 (${liveState.fastMs}ms ｜ ${capData.time || "最新"})`);
           }
+          return capN;
+        };
+
+        try {
+          const capN = await runCapFetch(capitalBase);
+          if (capN > 0) return capN;
         } catch (capErr) {
+          // 可能是電腦重開機換了新 Tunnel 網址：立刻向 Worker KV 查一次最新網址並無縫重試！
+          const refreshedUrl = await discoverCapitalBridgeUrl(true);
+          if (refreshedUrl && refreshedUrl !== capitalBase) {
+            try {
+              const capN2 = await runCapFetch(refreshedUrl);
+              if (capN2 > 0) return capN2;
+            } catch (_) {}
+          }
           // 電腦關機／Tunnel 中斷：冷卻 30 秒後再試，並立刻無縫退回 Cloudflare Worker！
           liveState.capitalFailUntilMs = Date.now() + 30000;
           if (!workerBase) throw capErr;
@@ -13601,22 +13648,50 @@ if condition_big and (condition_buyA or condition_buyC) then ret = 1;`;
   const btnTestCapitalEl = document.getElementById("btnTestCapital");
   if (btnTestCapitalEl) {
     btnTestCapitalEl.onclick = async () => {
-      const capRaw = (document.getElementById("inpCapitalUrl")?.value || LIVE_CFG.capitalUrl || "").trim().replace(/\/+$/, "");
-      if (!capRaw || !/^https?:\/\//i.test(capRaw)) {
-        showToast("請先貼上群益本機通道網址（例如 https://xxxx.trycloudflare.com）");
-        return;
-      }
       const capTok = (document.getElementById("inpCapitalToken")?.value || LIVE_CFG.capitalToken || "").trim();
-      LIVE_CFG.capitalUrl = capRaw;
+      let capRaw = (document.getElementById("inpCapitalUrl")?.value || LIVE_CFG.capitalUrl || "").trim().replace(/\/+$/, "");
       LIVE_CFG.capitalToken = capTok;
+      if (capRaw && /^https?:\/\//i.test(capRaw)) LIVE_CFG.capitalUrl = capRaw;
       saveLiveCfg();
+
       const lbl = document.getElementById("lblWorkerStatus");
+      if (!capRaw || !/^https?:\/\//i.test(capRaw)) {
+        if (capTok.length < 4) {
+          showToast("請先輸入群益存取密鑰 BRIDGE_TOKEN（至少 4 碼）");
+          return;
+        }
+        if (lbl) { lbl.textContent = "⏳ 透過 Worker 自動尋找電腦端最新群益網址中..."; lbl.style.color = getTP().isLight ? "#92400e" : "#fde68a"; }
+        capRaw = await discoverCapitalBridgeUrl(true);
+        if (!capRaw) {
+          const msg = "尚未在 Worker 找到電腦端網址（請確認已更新 cloudflare-worker.js 且電腦背景服務已啟動）";
+          if (lbl) { lbl.textContent = `⚠ ${msg}`; lbl.style.color = getTP().isLight ? "#b91c1c" : "#fca5a5"; }
+          showToast(`⚠ ${msg}`);
+          return;
+        }
+      }
+
       if (lbl) { lbl.textContent = "⏳ 測試群益 API 本機通道連線中..."; lbl.style.color = getTP().isLight ? "#92400e" : "#fde68a"; }
       const t0 = performance.now();
-      try {
-        const testUrl = buildCapitalBridgeUrl(capRaw, "testcapital=1");
+      const tryProbe = async (baseUrl) => {
+        const testUrl = buildCapitalBridgeUrl(baseUrl, "testcapital=1");
         const resp = await fetch(testUrl, { cache: "no-store" });
         const data = await resp.json();
+        return { resp, data };
+      };
+      try {
+        let res;
+        try {
+          res = await tryProbe(capRaw);
+        } catch (firstErr) {
+          const fresh = await discoverCapitalBridgeUrl(true);
+          if (fresh && fresh !== capRaw) {
+            capRaw = fresh;
+            res = await tryProbe(capRaw);
+          } else {
+            throw firstErr;
+          }
+        }
+        const { resp, data } = res;
         const ms = Math.round(performance.now() - t0);
         if (resp.ok && data && data.ok) {
           const msg = data.message || `⚡ 群益通道連線成功 (${ms}ms · ${data.quoteCount || 0} 檔)`;
@@ -13630,7 +13705,7 @@ if condition_big and (condition_buyA or condition_buyC) then ret = 1;`;
           showToast(`⚠ ${errMsg}`);
         }
       } catch (err) {
-        const errMsg = err?.message || "無法連線（請確認 Windows 電腦與 cloudflared 正在執行）";
+        const errMsg = err?.message || "無法連線（請確認 Windows 電腦背景服務正在執行）";
         if (lbl) { lbl.textContent = `⚠ 群益通道連線失敗：${errMsg}`; lbl.style.color = getTP().isLight ? "#b91c1c" : "#fca5a5"; }
         showToast(`連線群益通道失敗：${errMsg}`);
       }

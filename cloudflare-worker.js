@@ -3,7 +3,7 @@ export default {
     const corsHeaders = {
       "Access-Control-Allow-Origin": "*",
       "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
-      "Access-Control-Allow-Headers": "Content-Type",
+      "Access-Control-Allow-Headers": "Content-Type, X-Bridge-Token",
       "Content-Type": "application/json; charset=utf-8",
     };
 
@@ -12,6 +12,57 @@ export default {
     }
 
     const url = new URL(request.url);
+
+    // 0A) 群益本機極速通道自動網址註冊與查詢（免買網域！重開機自動同步最新 Tunnel 網址至 ALERT_KV）
+    if (url.searchParams.get("setbridge") === "1" || url.searchParams.get("getbridge") === "1") {
+      const hashTokenHex = async (rawTok) => {
+        const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode("tw_cap_v97:" + rawTok));
+        return Array.from(new Uint8Array(buf)).map((b) => b.toString(16).padStart(2, "0")).join("").slice(0, 32);
+      };
+
+      if (url.searchParams.get("setbridge") === "1") {
+        let body = {};
+        try {
+          if (request.method === "POST") body = await request.json();
+        } catch (_) {}
+        const bridgeUrl = String(body.url || url.searchParams.get("url") || "").trim().replace(/\/+$/, "");
+        const token = String(body.token || request.headers.get("X-Bridge-Token") || url.searchParams.get("token") || "").trim();
+        if (!token || token.length < 4) {
+          return new Response(JSON.stringify({ ok: false, error: "缺少有效 BRIDGE_TOKEN（至少 4 碼）" }), { status: 400, headers: corsHeaders });
+        }
+        if (!/^https:\/\/[a-z0-9.-]+/i.test(bridgeUrl)) {
+          return new Response(JSON.stringify({ ok: false, error: "bridge url 必須為 https:// 網址" }), { status: 400, headers: corsHeaders });
+        }
+        const keyHash = await hashTokenHex(token);
+        const kvKey = `capital_bridge_v97:${keyHash}`;
+        const rec = JSON.stringify({ url: bridgeUrl, updatedAt: new Date().toISOString() });
+        const cache = caches.default;
+        await setAlertStateValue(env, cache, kvKey, rec, 172800);
+        return new Response(JSON.stringify({ ok: true, url: bridgeUrl, kv: !!(env && env.ALERT_KV) }), { status: 200, headers: corsHeaders });
+      }
+
+      // GET ?getbridge=1&token=...
+      const token = String(request.headers.get("X-Bridge-Token") || url.searchParams.get("token") || "").trim();
+      if (!token || token.length < 4) {
+        return new Response(JSON.stringify({ ok: false, error: "請先填寫 BRIDGE_TOKEN" }), { status: 400, headers: corsHeaders });
+      }
+      const keyHash = await hashTokenHex(token);
+      const kvKey = `capital_bridge_v97:${keyHash}`;
+      const cache = caches.default;
+      const raw = await getAlertStateValue(env, cache, kvKey);
+      if (!raw) {
+        return new Response(JSON.stringify({ ok: false, error: "尚未收到電腦端回報群益通道網址（請確認電腦端背景服務已啟動）" }), { status: 404, headers: corsHeaders });
+      }
+      try {
+        const parsed = JSON.parse(raw);
+        return new Response(JSON.stringify({ ok: true, url: parsed.url || "", updatedAt: parsed.updatedAt || "" }), {
+          status: 200,
+          headers: { ...corsHeaders, "Cache-Control": "no-store" },
+        });
+      } catch (_) {
+        return new Response(JSON.stringify({ ok: false, error: "通道紀錄格式異常" }), { status: 500, headers: corsHeaders });
+      }
+    }
 
     // 0) 站內一鍵 AI 基本面深研代理（POST ?aifund=1）與連線測試（GET ?testgemini=1）
     if (url.searchParams.get("testgemini") === "1") {
