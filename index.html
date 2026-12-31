@@ -4186,6 +4186,7 @@
         <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;">
           <strong style="font-size:12.5px;color:#38bdf8;">⚡ 盤中即時報價（Cloudflare Worker）</strong>
           <select id="selLiveSec" class="sort-select" style="font-size:11px;padding:2px 6px;">
+            <option value="2">每 2 秒 (群益極速)</option>
             <option value="5" selected>每 5 秒 (極速即時)</option>
             <option value="10">每 10 秒 (快速)</option>
             <option value="15">每 15 秒</option>
@@ -4194,9 +4195,17 @@
           </select>
         </div>
         <div style="font-size:11px;color:var(--text-sub);margin-top:3px;">
-          貼上你的 Cloudflare Worker 網址，盤中自動每 30 秒刷新全池股價、日動能與板塊「📊 量價流」泡泡球（含時間進度預估量校正）。
+          預設透過 Cloudflare Worker 每 5 秒刷新全池股價、日動能與板塊「📊 量價流」泡泡球（含預估量校正）。
         </div>
         <input type="url" class="worker-input" id="inpWorkerUrl" placeholder="https://tw-stock-proxy.你的帳號.workers.dev" />
+        <div style="margin-top:7px;padding-top:7px;border-top:1px dashed var(--border);">
+          <strong style="font-size:12px;color:var(--accent);">⚡ 群益 API 本機極速通道（選配 · 毫秒級免額度）</strong>
+          <div style="font-size:10.5px;color:var(--text-sub);margin-top:2px;">
+            Windows 跑 <code>capital-bridge/start_bridge.bat</code> 貼入 Tunnel 網址即可 2 秒真即時；電腦關機自動無縫退回上方 Worker。
+          </div>
+          <input type="url" class="worker-input" id="inpCapitalUrl" placeholder="https://xxxx.trycloudflare.com（選填）" style="margin:4px 0 4px;" />
+          <input type="password" class="worker-input" id="inpCapitalToken" placeholder="選填：群益通道存取密鑰 BRIDGE_TOKEN" style="margin:0 0 4px;" />
+        </div>
         <label class="chk-row" style="padding:4px 0;"><span>啟用盤中自動輪詢（平日 09:00–13:35）</span><input type="checkbox" id="chkLiveAuto" checked /></label>
         <label class="chk-row" style="padding:4px 0;border-bottom:none;"><span>盤後／假日亦強制允許連線測試</span><input type="checkbox" id="chkLiveForce" /></label>
         <div style="margin-top:8px;padding-top:8px;border-top:1px dashed var(--border);">
@@ -4216,6 +4225,7 @@
         </div>
         <div style="display:flex;gap:7px;flex-wrap:wrap;margin-top:7px;">
           <button class="btn btn-gold" id="btnSaveWorker">💾 儲存並啟用</button>
+          <button class="btn" id="btnTestCapital">🔌 測群益連線</button>
           <button class="btn" id="btnTestWorker">🧪 立即抓取測試</button>
           <button class="btn" id="btnTestFugle">🚀 測富果API連線</button>
           <button class="btn" id="btnTestFutures">📈 測股期連線</button>
@@ -4874,6 +4884,8 @@
   const DEFAULT_WORKER_URL = "https://tw-stock-proxy.knight11112222.workers.dev";
   const LIVE_CFG = {
     workerUrl: DEFAULT_WORKER_URL,
+    capitalUrl: "",
+    capitalToken: "",
     cleared: false,
     autoPoll: true,
     intervalSec: 5,
@@ -4892,8 +4904,10 @@
       } else if (typeof savedLive.workerUrl === "string" && savedLive.workerUrl.trim()) {
         LIVE_CFG.workerUrl = savedLive.workerUrl.trim();
       }
+      if (typeof savedLive.capitalUrl === "string") LIVE_CFG.capitalUrl = savedLive.capitalUrl.trim().replace(/\/+$/, "");
+      if (typeof savedLive.capitalToken === "string") LIVE_CFG.capitalToken = savedLive.capitalToken.trim();
       if (typeof savedLive.autoPoll === "boolean") LIVE_CFG.autoPoll = savedLive.autoPoll;
-      if ([5, 10, 15, 30, 60].includes(Number(savedLive.intervalSec))) LIVE_CFG.intervalSec = Number(savedLive.intervalSec);
+      if ([2, 5, 10, 15, 30, 60].includes(Number(savedLive.intervalSec))) LIVE_CFG.intervalSec = Number(savedLive.intervalSec);
       if (typeof savedLive.forceOutsideHours === "boolean") LIVE_CFG.forceOutsideHours = savedLive.forceOutsideHours;
       if (typeof savedLive.alertEnabled === "boolean") LIVE_CFG.alertEnabled = savedLive.alertEnabled;
       if ([1.5, 2.0, 2.5, 3.0].includes(Number(savedLive.alertMult))) LIVE_CFG.alertMult = Number(savedLive.alertMult);
@@ -4910,6 +4924,7 @@
     timer: null,
     fetching: false,
     active: false,
+    capitalFailUntilMs: 0,
     lastDate: "",
     lastTime: "",
     lastCount: 0,
@@ -5433,7 +5448,7 @@
     }
     renderApp();
     syncLiveUiControls();
-    if (LIVE_CFG.workerUrl && ALL_STOCKS.length) {
+    if ((LIVE_CFG.workerUrl || LIVE_CFG.capitalUrl) && ALL_STOCKS.length) {
       startLivePolling(true);
     }
   }
@@ -5721,8 +5736,12 @@
   function syncLiveUiControls() {
     const inp = document.getElementById("inpWorkerUrl");
     if (inp) inp.value = LIVE_CFG.workerUrl || "";
+    const icu = document.getElementById("inpCapitalUrl");
+    if (icu) icu.value = LIVE_CFG.capitalUrl || "";
+    const ict = document.getElementById("inpCapitalToken");
+    if (ict) ict.value = LIVE_CFG.capitalToken || "";
     const sel = document.getElementById("selLiveSec");
-    if (sel) sel.value = String(LIVE_CFG.intervalSec || 30);
+    if (sel) sel.value = String(LIVE_CFG.intervalSec || 5);
     const ca = document.getElementById("chkLiveAuto");
     if (ca) ca.checked = !!LIVE_CFG.autoPoll;
     const cf = document.getElementById("chkLiveForce");
@@ -5740,14 +5759,19 @@
     if (!lbl) return;
     const isLight = getTP().isLight;
     const barkTag = LIVE_CFG.barkUrl ? " ｜ 📲 Bark推播已儲存" : "";
-    if (!LIVE_CFG.workerUrl) {
-      lbl.textContent = `尚未設定 Worker 網址${barkTag}`;
+    const hasAnyEndpoint = !!(LIVE_CFG.workerUrl || LIVE_CFG.capitalUrl);
+    if (!hasAnyEndpoint) {
+      lbl.textContent = `尚未設定即時報價網址${barkTag}`;
       lbl.style.color = "var(--text-sub)";
     } else if (liveState.lastError) {
       lbl.textContent = `⚠ 連線異常：${liveState.lastError}${barkTag}`;
       lbl.style.color = isLight ? "#b91c1c" : "#fca5a5";
     } else if (liveState.active && liveState.lastCount > 0) {
-      const srcTag = liveState.lastSource === "fugle" ? "🚀富果快照" : (liveState.lastSource === "fugle_hybrid" ? `⚡富果+${liveState.lastFugleCount || 0}檔/MIS` : "MIS");
+      const srcTag = liveState.lastSource === "capital_skcom"
+        ? "⚡群益SKCOM真即時"
+        : (liveState.lastSource === "fugle"
+          ? "🚀富果快照"
+          : (liveState.lastSource === "fugle_hybrid" ? `⚡富果+${liveState.lastFugleCount || 0}檔/MIS` : "MIS"));
       const mTxt = liveState.isIntraday ? ` ｜ 預估量×${liveState.estMult}` : " ｜ 盤後實量";
       const futTag = liveState.lastFutSource === "taifex_openapi_daily"
         ? ` ｜ ⚠股期日報備援 ${liveState.lastFutCount}組(非即時)`
@@ -6256,9 +6280,16 @@
     return data;
   }
 
+  function buildCapitalBridgeUrl(base, queryStr) {
+    const tok = (LIVE_CFG.capitalToken || "").trim();
+    const tokPart = tok ? `&token=${encodeURIComponent(tok)}` : "";
+    return `${base}/?${queryStr}${tokPart}`;
+  }
+
   async function fetchLiveQuotesOnce(isManual = false, attempt = 0) {
+    const capitalBase = (LIVE_CFG.capitalUrl || "").trim().replace(/\/+$/, "");
     const workerBase = (LIVE_CFG.workerUrl || "").trim().replace(/\/+$/, "");
-    if (!workerBase || !ALL_STOCKS.length) return 0;
+    if ((!capitalBase && !workerBase) || !ALL_STOCKS.length) return 0;
     if (liveState.fetching) return 0;
     if (!isManual && !LIVE_CFG.forceOutsideHours && !isTwMarketOpenNow()) {
       syncLiveUiControls();
@@ -6276,6 +6307,47 @@
     }
 
     try {
+      // 0) 優先走「群益 API 本機極速通道」（全池 160 檔＋期貨＋大盤皆在記憶體內，<100ms 一次回傳、零額度消耗！）
+      const tryCapitalNow = !!capitalBase && (isManual || Date.now() >= (liveState.capitalFailUntilMs || 0));
+      if (tryCapitalNow) {
+        try {
+          const capInterval = Math.max(2, Number(LIVE_CFG.intervalSec) || 2);
+          const isCapFastTick = !isManual && capInterval <= 5 && liveState.lastCount > 0 && (liveState.pollCount % 4 !== 1);
+          const capTokens = isCapFastTick
+            ? getPriorityLiveSymbols().tokens
+            : ["t00", "o00", ...ALL_STOCKS.map(s => (s.market === "tpex" ? "o" : "t") + s.id)];
+          const capUrl = buildCapitalBridgeUrl(
+            capitalBase,
+            `symbols=${encodeURIComponent(capTokens.join(","))}&futures=1`
+          );
+          const capData = await fetchLiveWorkerReq(capUrl, isManual ? 5000 : 3000);
+          liveState.capitalFailUntilMs = 0;
+          liveState.fastMs = Math.round(performance.now() - t0);
+          const capN = applyLiveQuotes(capData, {
+            isFastPass: isCapFastTick,
+            isFastOnly: isCapFastTick,
+            requestedFutures: true
+          });
+          if (capN > 0) {
+            if (isManual) {
+              showToast(`⚡ 群益真即時同步 ${capN} 檔 (${liveState.fastMs}ms ｜ ${capData.time || "最新"})`);
+            }
+            return capN;
+          }
+        } catch (capErr) {
+          // 電腦關機／Tunnel 中斷：冷卻 30 秒後再試，並立刻無縫退回 Cloudflare Worker！
+          liveState.capitalFailUntilMs = Date.now() + 30000;
+          if (!workerBase) throw capErr;
+          if (isManual) {
+            showToast("⚠ 群益本機通道未開機，已自動切換 Cloudflare Worker 備援...");
+          }
+        }
+      }
+
+      if (!workerBase) {
+        throw new Error("群益通道暫時無回應，且未設定 Cloudflare Worker 備援網址");
+      }
+
       const intervalSec = Math.max(5, Number(LIVE_CFG.intervalSec) || 5);
       // 5s/10s 極速模式：每 3 次輪詢才跑 1 次全池 160 檔＋富果加強，其餘 5s 跳動只刷畫面可見 40 檔＋大盤（零富果額度消耗、250ms 完成！）
       const isFastOnlyTick = !isManual && intervalSec <= 10 && liveState.lastCount > 0 && (liveState.pollCount % 3 !== 1);
@@ -6378,13 +6450,14 @@
 
   function startLivePolling(fetchImmediately = true) {
     stopLivePolling();
-    if (!LIVE_CFG.workerUrl) return;
+    if (!LIVE_CFG.workerUrl && !LIVE_CFG.capitalUrl) return;
     const canRunNow = LIVE_CFG.forceOutsideHours || isTwMarketOpenNow();
     if (fetchImmediately && canRunNow) {
       fetchLiveQuotesOnce(false);
     }
     if (LIVE_CFG.autoPoll) {
-      const ms = Math.max(5, Number(LIVE_CFG.intervalSec) || 5) * 1000;
+      const minSec = LIVE_CFG.capitalUrl ? 2 : 5;
+      const ms = Math.max(minSec, Number(LIVE_CFG.intervalSec) || 5) * 1000;
       liveState.timer = setInterval(() => {
         if (document.hidden || bubbleReplayTimer) return;
         fetchLiveQuotesOnce(false);
@@ -6397,7 +6470,7 @@
 
   // 手機／瀏覽器從背景切回前景時，盤中若距離上次成功更新 >= 5 秒立刻補刷！
   document.addEventListener("visibilitychange", () => {
-    if (document.hidden || !LIVE_CFG.workerUrl || !LIVE_CFG.autoPoll) return;
+    if (document.hidden || (!LIVE_CFG.workerUrl && !LIVE_CFG.capitalUrl) || !LIVE_CFG.autoPoll) return;
     if (!LIVE_CFG.forceOutsideHours && !isTwMarketOpenNow()) return;
     if (Date.now() - (liveState.lastSuccessMs || 0) >= 5000) {
       fetchLiveQuotesOnce(false);
@@ -9146,14 +9219,18 @@
       const liveDot = (RAW_META && RAW_META.marketMacro && RAW_META.marketMacro.taiexIsLive) ? "⚡" : "";
       items.push(`<span class="mkt-tick-item">${liveDot}加權 <strong class="${cls}">${Math.round(th.taiex).toLocaleString()} ${chgS} ${pctS}</strong></span>`);
     }
-    const speedPill = LIVE_CFG.workerUrl
-      ? `<span class="live-speed-pill${!LIVE_CFG.autoPoll ? " paused" : ""}" id="btnCycleLiveSpeed" title="點一下切換更新頻率（5s / 10s / 30s / 暫停）">${!LIVE_CFG.autoPoll ? "⏸暫停" : `${Math.max(5, Number(LIVE_CFG.intervalSec) || 5)}s`}</span>`
+    const hasLiveUrl = !!(LIVE_CFG.workerUrl || LIVE_CFG.capitalUrl);
+    const minDispSec = LIVE_CFG.capitalUrl ? 2 : 5;
+    const speedPill = hasLiveUrl
+      ? `<span class="live-speed-pill${!LIVE_CFG.autoPoll ? " paused" : ""}" id="btnCycleLiveSpeed" title="點一下切換更新頻率（${LIVE_CFG.capitalUrl ? "2s / " : ""}5s / 10s / 30s / 暫停）">${!LIVE_CFG.autoPoll ? "⏸暫停" : `${Math.max(minDispSec, Number(LIVE_CFG.intervalSec) || 5)}s`}</span>`
       : "";
     if (liveState.active && liveState.lastCount > 0) {
-      const srcLbl = liveState.lastSource === "fugle" ? "⚡富果" : (liveState.lastSource === "fugle_hybrid" ? "⚡富果混" : "●即時");
+      const srcLbl = liveState.lastSource === "capital_skcom"
+        ? "⚡群益"
+        : (liveState.lastSource === "fugle" ? "⚡富果" : (liveState.lastSource === "fugle_hybrid" ? "⚡富果混" : "●即時"));
       const timeStr = (liveState.lastTime || "").slice(0, 8);
       items.push(`<span class="mkt-tick-item" style="gap:5px;"><span id="btnTickerRefresh" style="cursor:pointer;" title="點一下立刻刷新"><strong class="c-up">${srcLbl} ${timeStr}</strong></span>${speedPill}</span>`);
-    } else if (!LIVE_CFG.workerUrl) {
+    } else if (!hasLiveUrl) {
       items.push(`<span class="mkt-tick-item" id="btnTickerConnect" style="cursor:pointer;color:var(--gold);font-weight:700;">⚡ 接即時</span>`);
     } else if (liveState.lastError) {
       items.push(`<span class="mkt-tick-item" style="gap:5px;"><span id="btnTickerRefresh" title="${liveState.lastError.replace(/"/g, "&quot;")}" style="cursor:pointer;color:var(--up-text);font-weight:700;">⚠ 重試即時</span>${speedPill}</span>`);
@@ -12730,18 +12807,24 @@ if condition_big and (condition_buyA or condition_buyC) then ret = 1;`;
   document.getElementById("sortSelect").onchange = e => { cfg.sort = e.target.value; cfg.sortReverse = false; saveStrategyCfg("auto"); renderApp(); };
   document.getElementById("btnQuickSort").onclick = () => { cfg.sortReverse = !cfg.sortReverse; saveStrategyCfg("auto"); renderApp(); showToast(cfg.sortReverse ? "已反轉排序" : "已恢復預設排序"); };
   document.getElementById("modeBadge").onclick = () => {
-    if (LIVE_CFG.workerUrl) fetchLiveQuotesOnce(true);
+    if (LIVE_CFG.workerUrl || LIVE_CFG.capitalUrl) fetchLiveQuotesOnce(true);
     else loadLiveData();
   };
   document.getElementById("mktTickerBar").addEventListener("click", e => {
     if (e.target.closest("#btnCycleLiveSpeed")) {
       e.stopPropagation();
+      const hasCap = !!LIVE_CFG.capitalUrl;
       if (!LIVE_CFG.autoPoll) {
         LIVE_CFG.autoPoll = true;
-        LIVE_CFG.intervalSec = 5;
+        LIVE_CFG.intervalSec = hasCap ? 2 : 5;
         saveLiveCfg();
         startLivePolling(true);
-        showToast("⚡ 已切回每 5 秒極速自動更新");
+        showToast(`⚡ 已切回每 ${LIVE_CFG.intervalSec} 秒極速自動更新`);
+      } else if (hasCap && LIVE_CFG.intervalSec <= 2) {
+        LIVE_CFG.intervalSec = 5;
+        saveLiveCfg();
+        startLivePolling(false);
+        showToast("⚡ 已切換為每 5 秒自動更新");
       } else if (LIVE_CFG.intervalSec <= 5) {
         LIVE_CFG.intervalSec = 10;
         saveLiveCfg();
@@ -13458,12 +13541,22 @@ if condition_big and (condition_buyA or condition_buyC) then ret = 1;`;
       showToast("請輸入完整的 https:// Worker 網址");
       return false;
     }
+    const capEl = document.getElementById("inpCapitalUrl");
+    const capTokEl = document.getElementById("inpCapitalToken");
+    const capRaw = capEl ? (capEl.value || "").trim().replace(/\/+$/, "") : (LIVE_CFG.capitalUrl || "");
+    if (capRaw && !/^https?:\/\//i.test(capRaw)) {
+      showToast("群益通道網址請以 https:// 或 http:// 開頭");
+      return false;
+    }
+    const capTok = capTokEl ? (capTokEl.value || "").trim() : (LIVE_CFG.capitalToken || "");
     const barkRaw = (document.getElementById("inpBarkUrl").value || "").trim();
     if (barkRaw && !/^https?:\/\//i.test(barkRaw)) {
       showToast("Bark 網址請以 https://api.day.app/ 開頭");
       return false;
     }
     LIVE_CFG.workerUrl = raw;
+    LIVE_CFG.capitalUrl = capRaw;
+    LIVE_CFG.capitalToken = capTok;
     LIVE_CFG.cleared = !raw;
     LIVE_CFG.intervalSec = Number(document.getElementById("selLiveSec").value) || 5;
     LIVE_CFG.autoPoll = document.getElementById("chkLiveAuto").checked;
@@ -13474,8 +13567,9 @@ if condition_big and (condition_buyA or condition_buyC) then ret = 1;`;
     LIVE_CFG.barkUrl = barkRaw;
     saveLiveCfg();
     liveState.lastError = "";
+    liveState.capitalFailUntilMs = 0;
     if (triggerPoll) {
-      if (LIVE_CFG.workerUrl) startLivePolling(true);
+      if (LIVE_CFG.workerUrl || LIVE_CFG.capitalUrl) startLivePolling(true);
       else { stopLivePolling(); liveState.active = false; }
     }
     syncLiveUiControls();
@@ -13484,11 +13578,11 @@ if condition_big and (condition_buyA or condition_buyC) then ret = 1;`;
     return true;
   }
 
-  ["inpWorkerUrl", "inpBarkUrl", "selLiveSec", "chkLiveAuto", "chkLiveForce", "selAlertMult", "chkAlertEnabled", "chkAlertSound"].forEach(elId => {
+  ["inpWorkerUrl", "inpCapitalUrl", "inpCapitalToken", "inpBarkUrl", "selLiveSec", "chkLiveAuto", "chkLiveForce", "selAlertMult", "chkAlertEnabled", "chkAlertSound"].forEach(elId => {
     const el = document.getElementById(elId);
     if (!el) return;
     el.addEventListener("change", () => {
-      const shouldPoll = ["inpWorkerUrl", "selLiveSec", "chkLiveAuto", "chkLiveForce"].includes(elId);
+      const shouldPoll = ["inpWorkerUrl", "inpCapitalUrl", "inpCapitalToken", "selLiveSec", "chkLiveAuto", "chkLiveForce"].includes(elId);
       persistWorkerAndAlertForm(shouldPoll, "✅ 設定已自動儲存");
     });
   });
@@ -13496,12 +13590,52 @@ if condition_big and (condition_buyA or condition_buyC) then ret = 1;`;
   document.getElementById("btnSaveWorker").onclick = () => {
     const ok = persistWorkerAndAlertForm(true);
     if (!ok) return;
-    if (LIVE_CFG.workerUrl) {
-      showToast(`✅ 已儲存設定（${LIVE_CFG.barkUrl ? "Worker＋Bark推播已啟用" : `每 ${LIVE_CFG.intervalSec} 秒更新`}）`);
+    if (LIVE_CFG.capitalUrl || LIVE_CFG.workerUrl) {
+      const chTag = LIVE_CFG.capitalUrl ? "群益極速通道優先" : "Worker";
+      showToast(`✅ 已儲存設定（${chTag} · 每 ${LIVE_CFG.intervalSec} 秒更新）`);
     } else {
       showToast("已儲存設定（盤中即時輪詢已停用）");
     }
   };
+
+  const btnTestCapitalEl = document.getElementById("btnTestCapital");
+  if (btnTestCapitalEl) {
+    btnTestCapitalEl.onclick = async () => {
+      const capRaw = (document.getElementById("inpCapitalUrl")?.value || LIVE_CFG.capitalUrl || "").trim().replace(/\/+$/, "");
+      if (!capRaw || !/^https?:\/\//i.test(capRaw)) {
+        showToast("請先貼上群益本機通道網址（例如 https://xxxx.trycloudflare.com）");
+        return;
+      }
+      const capTok = (document.getElementById("inpCapitalToken")?.value || LIVE_CFG.capitalToken || "").trim();
+      LIVE_CFG.capitalUrl = capRaw;
+      LIVE_CFG.capitalToken = capTok;
+      saveLiveCfg();
+      const lbl = document.getElementById("lblWorkerStatus");
+      if (lbl) { lbl.textContent = "⏳ 測試群益 API 本機通道連線中..."; lbl.style.color = getTP().isLight ? "#92400e" : "#fde68a"; }
+      const t0 = performance.now();
+      try {
+        const testUrl = buildCapitalBridgeUrl(capRaw, "testcapital=1");
+        const resp = await fetch(testUrl, { cache: "no-store" });
+        const data = await resp.json();
+        const ms = Math.round(performance.now() - t0);
+        if (resp.ok && data && data.ok) {
+          const msg = data.message || `⚡ 群益通道連線成功 (${ms}ms · ${data.quoteCount || 0} 檔)`;
+          if (lbl) { lbl.textContent = `✅ ${msg} (${ms}ms)`; lbl.style.color = getTP().isLight ? "#15803d" : "#34d399"; }
+          showToast(msg);
+          liveState.capitalFailUntilMs = 0;
+          if (data.ready) fetchLiveQuotesOnce(true);
+        } else {
+          const errMsg = (data && data.error) || `HTTP ${resp.status}`;
+          if (lbl) { lbl.textContent = `⚠ 群益通道異常：${errMsg}`; lbl.style.color = getTP().isLight ? "#b91c1c" : "#fca5a5"; }
+          showToast(`⚠ ${errMsg}`);
+        }
+      } catch (err) {
+        const errMsg = err?.message || "無法連線（請確認 Windows 電腦與 cloudflared 正在執行）";
+        if (lbl) { lbl.textContent = `⚠ 群益通道連線失敗：${errMsg}`; lbl.style.color = getTP().isLight ? "#b91c1c" : "#fca5a5"; }
+        showToast(`連線群益通道失敗：${errMsg}`);
+      }
+    };
+  }
 
   document.getElementById("btnTestWorker").onclick = async () => {
     const raw = (document.getElementById("inpWorkerUrl").value || "").trim().replace(/\/+$/, "");
@@ -13510,12 +13644,12 @@ if condition_big and (condition_buyA or condition_buyC) then ret = 1;`;
       return;
     }
     LIVE_CFG.workerUrl = raw;
-    LIVE_CFG.intervalSec = Number(document.getElementById("selLiveSec").value) || 30;
+    LIVE_CFG.intervalSec = Number(document.getElementById("selLiveSec").value) || 5;
     LIVE_CFG.autoPoll = document.getElementById("chkLiveAuto").checked;
     LIVE_CFG.forceOutsideHours = document.getElementById("chkLiveForce").checked;
     saveLiveCfg();
     const lbl = document.getElementById("lblWorkerStatus");
-    if (lbl) { lbl.textContent = "⏳ 連線 Cloudflare Worker 抓取即時報價中..."; lbl.style.color = getTP().isLight ? "#92400e" : "#fde68a"; }
+    if (lbl) { lbl.textContent = "⏳ 連線即時報價中..."; lbl.style.color = getTP().isLight ? "#92400e" : "#fde68a"; }
     const n = await fetchLiveQuotesOnce(true);
     if (n > 0 && LIVE_CFG.autoPoll) startLivePolling(false);
   };
