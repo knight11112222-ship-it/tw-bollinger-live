@@ -3828,6 +3828,37 @@
   html[data-font="xlarge"] .muse-px { font-size: 19px; }
   html[data-font="xlarge"] .muse-line2 { font-size: 13px; }
 
+  /* v9.4 Real-Time 5s Price Tick Flash & Ticker Speed Pill */
+  @keyframes tickFlashUp {
+    0% { background: rgba(242, 102, 102, 0.30); }
+    100% { background: transparent; }
+  }
+  @keyframes tickFlashDn {
+    0% { background: rgba(45, 212, 160, 0.28); }
+    100% { background: transparent; }
+  }
+  .tick-flash-up { animation: tickFlashUp 0.65s ease-out; border-radius: 6px; padding: 0 3px; }
+  .tick-flash-dn { animation: tickFlashDn 0.65s ease-out; border-radius: 6px; padding: 0 3px; }
+  .live-speed-pill {
+    display: inline-flex;
+    align-items: center;
+    padding: 1px 6px;
+    border-radius: 999px;
+    font-size: 10.5px;
+    font-weight: 800;
+    font-family: var(--font-mono);
+    background: var(--accent-dim);
+    color: var(--accent);
+    border: 1px solid var(--border);
+    cursor: pointer;
+    margin-left: 4px;
+    vertical-align: middle;
+  }
+  .live-speed-pill.paused {
+    background: var(--bg-pill);
+    color: var(--text-muted);
+  }
+
 </style>
 </head>
 <body>
@@ -4152,9 +4183,10 @@
         <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;">
           <strong style="font-size:12.5px;color:#38bdf8;">⚡ 盤中即時報價（Cloudflare Worker）</strong>
           <select id="selLiveSec" class="sort-select" style="font-size:11px;padding:2px 6px;">
-            <option value="10">每 10 秒 (富果極速)</option>
+            <option value="5" selected>每 5 秒 (極速即時)</option>
+            <option value="10">每 10 秒 (快速)</option>
             <option value="15">每 15 秒</option>
-            <option value="30" selected>每 30 秒</option>
+            <option value="30">每 30 秒 (省電)</option>
             <option value="60">每 60 秒</option>
           </select>
         </div>
@@ -4841,7 +4873,7 @@
     workerUrl: DEFAULT_WORKER_URL,
     cleared: false,
     autoPoll: true,
-    intervalSec: 30,
+    intervalSec: 5,
     forceOutsideHours: false,
     alertEnabled: true,
     alertMult: 2.0,
@@ -4858,12 +4890,16 @@
         LIVE_CFG.workerUrl = savedLive.workerUrl.trim();
       }
       if (typeof savedLive.autoPoll === "boolean") LIVE_CFG.autoPoll = savedLive.autoPoll;
-      if ([10, 15, 30, 60].includes(Number(savedLive.intervalSec))) LIVE_CFG.intervalSec = Number(savedLive.intervalSec);
+      if ([5, 10, 15, 30, 60].includes(Number(savedLive.intervalSec))) LIVE_CFG.intervalSec = Number(savedLive.intervalSec);
       if (typeof savedLive.forceOutsideHours === "boolean") LIVE_CFG.forceOutsideHours = savedLive.forceOutsideHours;
       if (typeof savedLive.alertEnabled === "boolean") LIVE_CFG.alertEnabled = savedLive.alertEnabled;
       if ([1.5, 2.0, 2.5, 3.0].includes(Number(savedLive.alertMult))) LIVE_CFG.alertMult = Number(savedLive.alertMult);
       if (typeof savedLive.alertSound === "boolean") LIVE_CFG.alertSound = savedLive.alertSound;
       if (typeof savedLive.barkUrl === "string") LIVE_CFG.barkUrl = savedLive.barkUrl.trim();
+    }
+    if (!localStorage.getItem("tw_bb_v94_5s_migrated")) {
+      if (LIVE_CFG.intervalSec === 30) LIVE_CFG.intervalSec = 5;
+      localStorage.setItem("tw_bb_v94_5s_migrated", "1");
     }
   } catch (_) {}
 
@@ -6066,8 +6102,13 @@
         liveState.lastFutSource = respData.futuresSource || "";
       }
       liveState.lastMisDiag = respData.misDiag || null;
-      liveState.lastSource = respData.source || "twse_mis";
-      liveState.lastFugleCount = Number(respData.fugleCount) || 0;
+      const incomingSrc = respData.source || "twse_mis";
+      if (!(opts && opts.isFastOnly && incomingSrc === "twse_mis" && liveState.lastSource === "fugle_hybrid")) {
+        liveState.lastSource = incomingSrc;
+      }
+      if (!opts || !opts.isFastOnly) {
+        liveState.lastFugleCount = Number(respData.fugleCount) || 0;
+      }
       liveState.estMult = proj.mult;
       liveState.isIntraday = proj.isIntraday;
       liveState.lastSuccessMs = Date.now();
@@ -6098,11 +6139,58 @@
       if (detailOpen) {
         window._pendingBgRender = true;
         renderDetailContent();
+      } else if (opts && opts.isFastOnly && (cfg.nav === "screener" || cfg.nav === "fav")) {
+        // 5 秒極速跳動：直接就地刷新畫面上的股價與紅綠微閃，不重繪整個列表（零卡頓、不中斷捲動！）
+        patchVisiblePricesInPlace();
       } else {
         scheduleSafeBgRender();
+        if (cfg.nav === "screener" || cfg.nav === "fav") {
+          setTimeout(() => patchVisiblePricesInPlace(true), 0);
+        }
       }
     }
     return updated;
+  }
+
+  const _lastRenderedPxMap = new Map();
+  function patchVisiblePricesInPlace(recordOnly = false) {
+    const rows = document.querySelectorAll(".st-row-item[data-id]");
+    if (!rows.length) return;
+    const byId = new Map();
+    EVALUATED.forEach(s => byId.set(s.id, s));
+    rows.forEach(row => {
+      const sid = row.dataset.id;
+      const st = byId.get(sid);
+      if (!st) return;
+      const prevPx = _lastRenderedPxMap.get(sid);
+      const curPx = st.price;
+      _lastRenderedPxMap.set(sid, curPx);
+      if (recordOnly) return;
+
+      const isUp = st.chgPct > 0;
+      const isDn = st.chgPct < 0;
+      const pxCls = isUp ? "c-up" : (isDn ? "c-down" : "c-flat");
+      const pxStr = curPx >= 1000 ? Math.round(curPx).toLocaleString() : curPx.toFixed(curPx >= 100 ? 1 : 2);
+      const chgDiff = curPx - st.prevClose;
+      const chgDiffStr = `${chgDiff >= 0 ? "+" : ""}${chgDiff.toFixed(curPx >= 100 ? 1 : 2)}`;
+
+      const pxEl = row.querySelector(".muse-px, .st-row-px");
+      const chgEl = row.querySelector(".muse-chg, .st-row-chg");
+      if (pxEl && pxEl.textContent !== pxStr) {
+        pxEl.textContent = pxStr;
+        pxEl.classList.remove("c-up", "c-down", "c-flat", "tick-flash-up", "tick-flash-dn");
+        pxEl.classList.add(pxCls);
+        if (prevPx != null && curPx !== prevPx) {
+          void pxEl.offsetWidth;
+          pxEl.classList.add(curPx > prevPx ? "tick-flash-up" : "tick-flash-dn");
+        }
+      }
+      if (chgEl && chgEl.textContent !== chgDiffStr) {
+        chgEl.textContent = chgDiffStr;
+        chgEl.classList.remove("c-up", "c-down", "c-flat");
+        chgEl.classList.add(pxCls);
+      }
+    });
   }
 
   let _lastUserScrollMs = 0;
@@ -6131,7 +6219,7 @@
     const idSet = new Set();
     const out = ["t00", "o00"];
     const addId = (sid) => {
-      if (!sid || idSet.has(sid) || out.length >= 26) return;
+      if (!sid || idSet.has(sid) || out.length >= 42) return;
       const st = ALL_STOCKS.find(x => x.id === sid);
       if (st) {
         idSet.add(sid);
@@ -6139,12 +6227,13 @@
       }
     };
     if (document.getElementById("detailSheet")?.classList.contains("open") && cfg.detailId) addId(cfg.detailId);
+    // 優先抓目前畫面上正顯示的個股（讓選股／自選清單每 5 秒全部一起跳動！）
+    document.querySelectorAll(".st-row-item[data-id]").forEach(el => addId(el.dataset.id));
     if (window.RiskCoach && typeof window.RiskCoach.getHeldStockIds === "function") {
       window.RiskCoach.getHeldStockIds().forEach(addId);
     }
     FAVORITES.forEach(addId);
-    // 補前 10 檔高分熱門股，讓首頁與選股頂部也秒更
-    EVALUATED.slice().sort((a, b) => b.score - a.score).slice(0, 10).forEach(s => addId(s.id));
+    EVALUATED.slice().sort((a, b) => b.score - a.score).slice(0, 12).forEach(s => addId(s.id));
     return { tokens: out, focusIds: Array.from(idSet).slice(0, 10) };
   }
 
@@ -6184,14 +6273,23 @@
     }
 
     try {
-      // 第一段：極速快車道（只抓大盤 + 持倉 + 自選 + 當前個股 + Top10，不帶 80 檔權證與 332 組股期）
-      const prio = getPriorityLiveSymbols();
-      const focusParam = prio.focusIds.length ? `&focus=${encodeURIComponent(prio.focusIds.join(","))}` : "";
-      const fastUrl = `${workerBase}/?symbols=${encodeURIComponent(prio.tokens.join(","))}${focusParam}${isManual ? "&nocache=1" : ""}`;
+      const intervalSec = Math.max(5, Number(LIVE_CFG.intervalSec) || 5);
+      // 5s/10s 極速模式：每 3 次輪詢才跑 1 次全池 160 檔＋富果加強，其餘 5s 跳動只刷畫面可見 40 檔＋大盤（零富果額度消耗、250ms 完成！）
+      const isFastOnlyTick = !isManual && intervalSec <= 10 && liveState.lastCount > 0 && (liveState.pollCount % 3 !== 1);
 
-      // 第二段：全池補齊（權證只在籌碼/自選頁或每 3 次輪詢抓；股期只在首次、籌碼頁或每 4 次輪詢抓，大幅加速！）
-      const needWarrants = isManual || cfg.nav === "chips" || cfg.nav === "fav" || (liveState.pollCount % 3 === 1);
-      const needFutures = (liveState.lastFutCount === 0) || cfg.nav === "chips" || (liveState.pollCount % 4 === 1);
+      const prio = getPriorityLiveSymbols();
+      const focusParam = (!isFastOnlyTick && prio.focusIds.length) ? `&focus=${encodeURIComponent(prio.focusIds.join(","))}` : "";
+      const fastUrl = `${workerBase}/?symbols=${encodeURIComponent(prio.tokens.join(","))}${focusParam}${isFastOnlyTick ? "&nofugle=1" : ""}&nocache=1`;
+
+      if (isFastOnlyTick) {
+        const fastData = await fetchLiveWorkerReq(fastUrl, 6000);
+        liveState.fastMs = Math.round(performance.now() - t0);
+        return applyLiveQuotes(fastData, { isFastPass: true, isFastOnly: true, requestedFutures: false });
+      }
+
+      // 完整輪詢：快車道 + 背景全池（權證／股期依需求節流）
+      const needWarrants = isManual || cfg.nav === "chips" || cfg.nav === "fav" || (liveState.pollCount % 6 === 1);
+      const needFutures = (liveState.lastFutCount === 0) || cfg.nav === "chips" || (liveState.pollCount % 9 === 1);
 
       const wTokens = [];
       if (needWarrants) {
@@ -6211,10 +6309,8 @@
           });
       }
       const symTokens = ["t00", "o00", ...ALL_STOCKS.map(s => (s.market === "tpex" ? "o" : "t") + s.id), ...wTokens];
-      // 快車道已帶 focusParam 走富果即時，全池不重複傳 focusParam（節省富果免費額度並加快速度）
-      const fullUrl = `${workerBase}/?symbols=${encodeURIComponent(symTokens.join(","))}${needFutures ? "&futures=1" : ""}${isManual ? "&nocache=1" : ""}`;
+      const fullUrl = `${workerBase}/?symbols=${encodeURIComponent(symTokens.join(","))}${needFutures ? "&futures=1" : ""}&nofugle=1${isManual ? "&nocache=1" : ""}`;
 
-      // 同時發射快車道 + 背景全池（不互相卡住！）
       const fullPromise = fetchLiveWorkerReq(fullUrl, 22000).catch(err => ({ _err: err }));
 
       let fastCount = 0;
@@ -6225,9 +6321,7 @@
         if (isManual && fastCount > 0) {
           showToast(`⚡ 極速更新重點 ${fastCount} 檔 (${liveState.fastMs}ms)，全池背景同步中...`);
         }
-      } catch (_) {
-        // 快車道若逾時直接等全池回傳，不中斷流程
-      }
+      } catch (_) {}
 
       const fullData = await fullPromise;
       if (fullData && fullData._err) {
@@ -6276,6 +6370,7 @@
     }
     updateModeBadgeLive();
     syncLiveUiControls();
+    updateTopMarketTicker();
   }
 
   function startLivePolling(fetchImmediately = true) {
@@ -6286,7 +6381,7 @@
       fetchLiveQuotesOnce(false);
     }
     if (LIVE_CFG.autoPoll) {
-      const ms = Math.max(10, Number(LIVE_CFG.intervalSec) || 30) * 1000;
+      const ms = Math.max(5, Number(LIVE_CFG.intervalSec) || 5) * 1000;
       liveState.timer = setInterval(() => {
         if (document.hidden || bubbleReplayTimer) return;
         fetchLiveQuotesOnce(false);
@@ -6294,13 +6389,14 @@
     }
     updateModeBadgeLive();
     syncLiveUiControls();
+    updateTopMarketTicker();
   }
 
-  // 手機／瀏覽器從背景切回前景時，盤中若距離上次成功更新 >= 15 秒立刻補刷，不等下一個 30 秒週期
+  // 手機／瀏覽器從背景切回前景時，盤中若距離上次成功更新 >= 5 秒立刻補刷！
   document.addEventListener("visibilitychange", () => {
     if (document.hidden || !LIVE_CFG.workerUrl || !LIVE_CFG.autoPoll) return;
     if (!LIVE_CFG.forceOutsideHours && !isTwMarketOpenNow()) return;
-    if (Date.now() - (liveState.lastSuccessMs || 0) >= 15000) {
+    if (Date.now() - (liveState.lastSuccessMs || 0) >= 5000) {
       fetchLiveQuotesOnce(false);
     }
   });
@@ -8959,15 +9055,19 @@
       const liveDot = (RAW_META && RAW_META.marketMacro && RAW_META.marketMacro.taiexIsLive) ? "⚡" : "";
       items.push(`<span class="mkt-tick-item">${liveDot}加權 <strong class="${cls}">${Math.round(th.taiex).toLocaleString()} ${chgS} ${pctS}</strong></span>`);
     }
+    const speedPill = LIVE_CFG.workerUrl
+      ? `<span class="live-speed-pill${!LIVE_CFG.autoPoll ? " paused" : ""}" id="btnCycleLiveSpeed" title="點一下切換更新頻率（5s / 10s / 30s / 暫停）">${!LIVE_CFG.autoPoll ? "⏸暫停" : `${Math.max(5, Number(LIVE_CFG.intervalSec) || 5)}s`}</span>`
+      : "";
     if (liveState.active && liveState.lastCount > 0) {
       const srcLbl = liveState.lastSource === "fugle" ? "⚡富果" : (liveState.lastSource === "fugle_hybrid" ? "⚡富果混" : "●即時");
-      items.push(`<span class="mkt-tick-item" id="btnTickerRefresh" style="cursor:pointer;"><strong class="c-up">${srcLbl} ${liveState.lastTime.slice(0, 5)}</strong></span>`);
+      const timeStr = (liveState.lastTime || "").slice(0, 8);
+      items.push(`<span class="mkt-tick-item" style="gap:5px;"><span id="btnTickerRefresh" style="cursor:pointer;" title="點一下立刻刷新"><strong class="c-up">${srcLbl} ${timeStr}</strong></span>${speedPill}</span>`);
     } else if (!LIVE_CFG.workerUrl) {
       items.push(`<span class="mkt-tick-item" id="btnTickerConnect" style="cursor:pointer;color:var(--gold);font-weight:700;">⚡ 接即時</span>`);
     } else if (liveState.lastError) {
-      items.push(`<span class="mkt-tick-item" id="btnTickerRefresh" title="${liveState.lastError.replace(/"/g, "&quot;")}" style="cursor:pointer;color:var(--up-text);font-weight:700;">⚠ 重試即時</span>`);
+      items.push(`<span class="mkt-tick-item" style="gap:5px;"><span id="btnTickerRefresh" title="${liveState.lastError.replace(/"/g, "&quot;")}" style="cursor:pointer;color:var(--up-text);font-weight:700;">⚠ 重試即時</span>${speedPill}</span>`);
     } else {
-      items.push(`<span class="mkt-tick-item" id="btnTickerRefresh" style="cursor:pointer;color:var(--cyan);font-weight:700;">🔄 刷即時</span>`);
+      items.push(`<span class="mkt-tick-item" style="gap:5px;"><span id="btnTickerRefresh" style="cursor:pointer;color:var(--cyan);font-weight:700;">🔄 刷即時</span>${speedPill}</span>`);
     }
     if (dg.isServer) {
       const fCls = dg.foreignYi >= 0 ? "c-up" : "c-down";
@@ -12543,6 +12643,32 @@ if condition_big and (condition_buyA or condition_buyC) then ret = 1;`;
     else loadLiveData();
   };
   document.getElementById("mktTickerBar").addEventListener("click", e => {
+    if (e.target.closest("#btnCycleLiveSpeed")) {
+      e.stopPropagation();
+      if (!LIVE_CFG.autoPoll) {
+        LIVE_CFG.autoPoll = true;
+        LIVE_CFG.intervalSec = 5;
+        saveLiveCfg();
+        startLivePolling(true);
+        showToast("⚡ 已切回每 5 秒極速自動更新");
+      } else if (LIVE_CFG.intervalSec <= 5) {
+        LIVE_CFG.intervalSec = 10;
+        saveLiveCfg();
+        startLivePolling(false);
+        showToast("⚡ 已切換為每 10 秒自動更新");
+      } else if (LIVE_CFG.intervalSec <= 15) {
+        LIVE_CFG.intervalSec = 30;
+        saveLiveCfg();
+        startLivePolling(false);
+        showToast("⚡ 已切換為每 30 秒省電更新");
+      } else {
+        LIVE_CFG.autoPoll = false;
+        saveLiveCfg();
+        stopLivePolling();
+        showToast("⏸ 已暫停自動更新（可隨時點一下時間手動刷）");
+      }
+      return;
+    }
     if (e.target.closest("#btnTickerConnect")) {
       syncLiveUiControls();
       document.getElementById("settingsSheet").classList.add("open");
@@ -13248,7 +13374,7 @@ if condition_big and (condition_buyA or condition_buyC) then ret = 1;`;
     }
     LIVE_CFG.workerUrl = raw;
     LIVE_CFG.cleared = !raw;
-    LIVE_CFG.intervalSec = Number(document.getElementById("selLiveSec").value) || 30;
+    LIVE_CFG.intervalSec = Number(document.getElementById("selLiveSec").value) || 5;
     LIVE_CFG.autoPoll = document.getElementById("chkLiveAuto").checked;
     LIVE_CFG.forceOutsideHours = document.getElementById("chkLiveForce").checked;
     LIVE_CFG.alertEnabled = document.getElementById("chkAlertEnabled").checked;

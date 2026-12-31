@@ -328,6 +328,7 @@ export default {
     const rawFocus = (url.searchParams.get("focus") || "").trim();
     const wantFutures = url.searchParams.get("futures") === "1";
     const nocache = url.searchParams.get("nocache") === "1";
+    const skipFugleParam = url.searchParams.get("nofugle") === "1";
 
     const tokens = rawSymbols
       .split(",")
@@ -350,7 +351,7 @@ export default {
 
     const cache = caches.default;
     const cacheKey = new Request(
-      url.origin + "/v81/?s=" + tokens.join(",") + (focusSymbols.length ? "&fc=" + focusSymbols.slice(0, 15).join(",") : "") + (wantFutures ? "&f=1" : ""),
+      url.origin + "/v94/?s=" + tokens.join(",") + (focusSymbols.length ? "&fc=" + focusSymbols.slice(0, 15).join(",") : "") + (wantFutures ? "&f=1" : "") + (skipFugleParam ? "&nf=1" : ""),
       { method: "GET" }
     );
     if (!nocache) {
@@ -363,7 +364,7 @@ export default {
         tokens,
         wantFutures,
         env,
-        { focusSymbols, cache, ctx, skipFugle: false }
+        { focusSymbols, cache, ctx, skipFugle: skipFugleParam }
       );
 
       const quoteCount = Object.keys(quotes).length;
@@ -405,7 +406,7 @@ export default {
         txf,
       });
 
-      const maxAge = source === "fugle" ? 5 : (source === "fugle_hybrid" ? 15 : 12);
+      const maxAge = source === "fugle" ? 3 : (source === "fugle_hybrid" ? 5 : 4);
       const outResp = new Response(body, {
         status: 200,
         headers: {
