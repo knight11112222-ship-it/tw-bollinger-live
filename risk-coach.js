@@ -597,9 +597,8 @@
     const exp = getPortfolioExposure(evaluatedList);
     const orderVal = shares * entryPrice;
     const nextExposurePct = +((exp.totalVal + orderVal) / exp.capNtd * 100).toFixed(1);
-    const maxRecPos = dg && dg.stance && dg.stance.posRange
-      ? (Number((dg.stance.posRange.match(/(\d+)\s*%?\s*$/) || [])[1]) || 60)
-      : 60;
+    const _posNums = dg && dg.stance && dg.stance.posRange ? dg.stance.posRange.match(/\d+/g) : null;
+    const maxRecPos = _posNums && _posNums.length ? (Number(_posNums[_posNums.length - 1]) || 60) : 60;
 
     const checks = [];
     let blocks = 0;
@@ -912,7 +911,9 @@
       stockDipHtml = ` · 個股 0 檔符合（待機中）`;
     }
 
-    const stanceLevel = stc.posRange.includes("20") || stc.posRange.includes("30") ? "yellow" : (stc.posRange.includes("70") ? "green" : "orange");
+    const stanceLevel = stc.key === "cold_defend"
+      ? "red"
+      : (stc.key === "bull_overheat" ? "orange" : (stc.key === "aggressive" || stc.key === "panic_buy" ? "green" : "yellow"));
 
     return `
       <section class="rc-action-card rc-lvl-${stanceLevel}">

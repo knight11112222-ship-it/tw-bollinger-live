@@ -2874,97 +2874,128 @@ def _compute_daily_stance(
     pool_n: int,
     vix: float | None,
     vix_ratio: float | None,
+    prev_pos_mid: float | None = None,
 ) -> dict:
     """
-    核心「熱度 × 乖離率」攻守定調引擎 (v5.2)：
-    回傳明確的今日操作定調（積極 / 偏積極 / 審慎偏保守 / 保守防禦 / 恐慌分批撿鑽）、
-    建議持股水位、熱度×乖離深度診斷與具體戰術指引。
+    核心「趨勢結構 × 熱度乖離」平滑動態水位引擎 (v9.2)：
+    1) 區分「多頭高檔過熱（不追高、核心續抱、局部調節 5~10%）」與「空頭破線防守（降溫減碼）」，
+       絕不因為多頭盤多 2 檔過熱股就從 70% 斷崖跳水到 30%。
+    2) 水位以連續公式計算並限制單日最大變動 ±10%（VIX 逆價差恐慌最多 -15%），確保實務可執行。
     """
     vix_inv = bool(vix_ratio is not None and vix_ratio >= 1.0)
     hot_ratio = (ext_hot_cnt / max(1, pool_n)) * 100.0
     t_b20 = float(taiex_bias20) if taiex_bias20 is not None else avg_bias
 
-    # 1) 極度恐慌 / 深負乖離分批撿鑽
+    # 1) 連續型趨勢基準水位（由慢變數「站月/週線廣度」主導，不隨單日雜訊劇烈翻臉）
+    trend_anchor = 36.0 + (above20_pct * 0.44) + (above_w_pct * 0.16)
+    taiex_adj = -8.0 if t_b20 < -3.0 else (-4.0 if t_b20 < 0.0 else (3.0 if t_b20 <= 4.0 else 0.0))
+    vix_pen = -14.0 if vix_inv else (-10.0 if (vix is not None and vix >= 22.0) else (-4.0 if (vix is not None and vix >= 18.0) else 0.0))
+
+    # 短線過熱只「溫和修剪邊際追價倉」（上限 -12%），不砍多頭核心倉
+    heat_trim = 0.0
+    if temp > 70:
+        heat_trim += min(8.0, (temp - 70.0) * 0.55)
+    if t_b20 > 4.5:
+        heat_trim += min(4.0, (t_b20 - 4.5) * 1.2)
+    if hot_ratio > 18.0:
+        heat_trim += min(4.0, (hot_ratio - 18.0) * 0.35)
+    heat_trim = min(12.0, heat_trim)
+
+    raw_mid = max(30.0, min(82.0, trend_anchor + taiex_adj + vix_pen - heat_trim))
+
+    # 2) 每日平滑限速（單日目標中位最多變動 ±10%；VIX 逆價差最多 -15%）
+    target_mid = raw_mid
+    daily_delta = 0
+    if prev_pos_mid is not None and 25.0 <= float(prev_pos_mid) <= 90.0:
+        pm = float(prev_pos_mid)
+        max_drop = 15.0 if vix_inv else 10.0
+        max_rise = 10.0
+        target_mid = max(pm - max_drop, min(pm + max_rise, raw_mid))
+        daily_delta = int(round(target_mid - pm))
+
+    pos_low = int(max(25, min(70, round((target_mid - 7.5) / 5.0) * 5)))
+    pos_high = pos_low + 15
+    pos_range = f"{pos_low}～{pos_high}%"
+    pos_mid_int = int(round((pos_low + pos_high) / 2.0))
+    step_note = (
+        f"（較昨日微調 {daily_delta:+d}%，漸進調整不急砍）"
+        if abs(daily_delta) >= 5
+        else ""
+    )
+
+    # A) 極度恐慌 / 深負乖離分批撿鑽
     if temp <= 22 or (avg_bias <= -5.5 and ext_cold_cnt >= 12):
         return {
             "key": "panic_buy",
             "badge": "💎 恐慌分批撿鑽",
             "short": "恐慌分批撿鑽",
             "tone": "green",
-            "posRange": "30%→分批拉高至 60%",
-            "summary": "極端恐慌與負乖離超賣區，勿接第一根長黑，靜待止跌訊號分批承接。",
-            "tactics": "等 VIX 留長上影線回落＋融資大減肥＋日K下影線止跌後，優先鎖定「週多日低接（買點C）」與法人逆勢買超權值股分批進場。",
+            "posRange": f"{pos_low}～{pos_high}%（分批低接）",
+            "posMid": pos_mid_int,
+            "prevPosMid": int(round(prev_pos_mid)) if prev_pos_mid is not None else None,
+            "dailyDelta": daily_delta,
+            "summary": f"極端恐慌與負乖離超賣區（熱度 {temp}°、均乖離 {avg_bias:+.2f}%），勿接第一根長黑，靜待止跌訊號分批承接。",
+            "tactics": "等 VIX 留長上影線回落＋融資減肥＋日K下影線止跌後，優先鎖定現貨分批撿便宜（不開融資）與法人逆勢買超權值股。",
         }
 
-    # 2) 極度過熱 / 高正乖離防守
-    if temp >= 80 or t_b20 >= 6.0 or avg_bias >= 5.5 or hot_ratio >= 16.0:
-        return {
-            "key": "defensive",
-            "badge": "🛡️ 保守防禦（降倉停利）",
-            "short": "保守防禦",
-            "tone": "warn",
-            "posRange": "30～45%",
-            "summary": f"熱度 {temp}° 進入過熱警戒且正乖離拉大（均乖離 {avg_bias:+.2f}%、過熱 {ext_hot_cnt} 檔），短線獲利回吐風險高。",
-            "tactics": "嚴禁追價開高長紅！逢急拉分批停利入袋，持股嚴守日K 8MA（跌破即減碼）；新倉僅少量留給低乖離（≤6%）資減補漲股。",
-        }
-
-    # 3) 偏熱升溫 / 乖離擴張（細分：中期未齊審慎偏保守 vs 多頭結構完整順勢控倉）
-    if temp >= 65 or (t_b20 >= 3.5 and avg_bias >= 2.8) or (ext_hot_cnt >= 10 and temp >= 58):
-        mid_weak = (above_w_pct < 42.0) or (vix is not None and vix >= 18.0) or vix_inv
-        if mid_weak:
-            return {
-                "key": "cautious",
-                "badge": "⚖️ 審慎偏保守（選股不追高）",
-                "short": "審慎偏保守",
-                "tone": "orange",
-                "posRange": "50～65%",
-                "summary": f"熱度 {temp}° 升溫、正乖離擴張（均 {avg_bias:+.2f}%／≥15% 共 {ext_hot_cnt} 檔），但週線廣度僅 {above_w_pct:.1f}% 且波動偏高，屬短線急彈但中期結構未齊。",
-                "tactics": "切忌追高正乖離 ≥15% 噴出股；新倉改等 30/60 分回測下軌（買點B）或低乖離（0～8%）主流股低接，既有部位守日K 8MA 逢高調節。",
-            }
-        return {
-            "key": "selective_bull",
-            "badge": "⚖️ 順勢控倉（禁追高・等回測）",
-            "short": "順勢控倉",
-            "tone": "gold",
-            "posRange": "60～75%",
-            "summary": f"熱度 {temp}° 偏熱升溫、中長線結構完整（站月 {above20_pct:.1f}%／週 {above_w_pct:.1f}%），惟部分強勢股乖離已拉開（≥15% 共 {ext_hot_cnt} 檔）。",
-            "tactics": "持股續抱順著 8MA／日中軌操作；加碼或新開倉鎖定剛轉強的低乖離股（≤8%）或分K回測，不追開高過熱長紅。",
-        }
-
-    # 4) 偏冷警戒 / VIX 逆價差保守觀望
-    if temp <= 40 or vix_inv:
-        reason = f"VIX 逆價差 ({vix_ratio}) 避險升溫" if vix_inv else f"熱度 {temp}° 偏冷、多數個股位於月線下方（站月線僅 {above20_pct:.1f}%）"
+    # B) 趨勢轉弱 / VIX 逆價差防守（真正該降水位的情況）
+    if vix_inv or above20_pct < 35.0 or (temp <= 38 and t_b20 < 0):
+        reason = f"VIX 逆價差 ({vix_ratio}) 避險升溫" if vix_inv else f"熱度 {temp}° 偏冷且站月線廣度僅 {above20_pct:.1f}%"
         return {
             "key": "cold_defend",
-            "badge": "🧊 保守觀望（縮手控風險）",
-            "short": "保守觀望",
+            "badge": "🧊 降溫防守（控風險・不攤平）",
+            "short": "降溫防守",
             "tone": "cyan",
-            "posRange": "20～35%",
-            "summary": f"{reason}，空方主導盤面易出現盤跌或假反彈。",
-            "tactics": "嚴控整體持股水位，不任意攤平破線弱勢股；只少量觀察「逆勢站上週／日中軌＋土洋同買」的抗跌領頭羊。",
+            "posRange": pos_range,
+            "posMid": pos_mid_int,
+            "prevPosMid": int(round(prev_pos_mid)) if prev_pos_mid is not None else None,
+            "dailyDelta": daily_delta,
+            "summary": f"{reason}，盤面轉弱易有假反彈，建議分批降倉至 {pos_range}{step_note}。",
+            "tactics": "不任意攤平破線弱勢股，既有持股跌破支撐分批減碼 10% 保留現金；僅少量觀察逆勢站上月線＋土洋同買標的。",
         }
 
-    # 5) 黃金進攻區（41° ~ 64° 且乖離健康不擁擠）
-    if 46 <= temp < 65 and -1.0 <= avg_bias <= 3.2 and t_b20 <= 3.8 and not vix_inv:
+    # C) 多頭高檔偏熱（核心續抱，只禁追高＋局部調節 5～10%，絕不叫你一夜砍到 30%！）
+    if temp >= 72 or t_b20 >= 5.0 or avg_bias >= 5.0 or hot_ratio >= 16.0:
+        return {
+            "key": "bull_overheat",
+            "badge": "🔥 高檔順勢（不追高・局部調節）",
+            "short": "高檔順勢",
+            "tone": "orange",
+            "posRange": pos_range,
+            "posMid": pos_mid_int,
+            "prevPosMid": int(round(prev_pos_mid)) if prev_pos_mid is not None else None,
+            "dailyDelta": daily_delta,
+            "summary": f"熱度 {temp}° 短線偏熱（均乖離 {avg_bias:+.2f}%・過熱 {ext_hot_cnt} 檔），但站月線 {above20_pct:.1f}% 多頭仍在；維持 {pos_range}{step_note}，不需恐慌砍核心倉。",
+            "tactics": "核心持股沿日K 8MA 續抱，僅對單日急噴或正乖離 ≥15% 標的局部減碼 5～10% 落袋；嚴禁追開高長紅，新倉改等拉回低乖離（≤8%）切入。",
+        }
+
+    # D) 黃金進攻區（熱度健康、多頭廣度足、乖離不擁擠）
+    if 46 <= temp < 72 and above20_pct >= 50.0 and -1.0 <= avg_bias <= 3.5 and t_b20 <= 4.0 and not vix_inv:
         return {
             "key": "aggressive",
-            "badge": "🔥 積極進攻（黃金起漲區）",
-            "short": "積極進攻",
+            "badge": "🚀 順勢偏多（黃金波段區）",
+            "short": "順勢偏多",
             "tone": "red",
-            "posRange": "75～90%",
-            "summary": f"熱度 {temp}° 溫和健康、均乖離 {avg_bias:+.2f}% 不擁擠（過熱僅 {ext_hot_cnt} 檔），風險報酬比處於波段最佳區間。",
-            "tactics": "積極鎖定「漲潮板塊 × 動能新點火（買點D）× 開口點火（買點A）」與關鍵分點集火股，盤中拉回 8MA 或 30 分下軌果斷承接。",
+            "posRange": pos_range,
+            "posMid": pos_mid_int,
+            "prevPosMid": int(round(prev_pos_mid)) if prev_pos_mid is not None else None,
+            "dailyDelta": daily_delta,
+            "summary": f"熱度 {temp}° 健康、站月線 {above20_pct:.1f}%、均乖離 {avg_bias:+.2f}% 不擁擠，風險報酬比處波段甜蜜區{step_note}。",
+            "tactics": "順勢鎖定「漲潮板塊 × 動能新點火（買點D）× 開口點火（買點A）」，盤中拉回 8MA 或 30 分下軌果斷分批承接。",
         }
 
-    # 6) 中性溫和輪動（微調積極）
+    # E) 中性溫和輪動
     return {
         "key": "neutral_bull",
-        "badge": "🌤️ 中性偏積極（選股輪動）",
-        "short": "中性偏積極",
+        "badge": "🌤️ 輪動控倉（汰弱留強）",
+        "short": "輪動控倉",
         "tone": "gold",
-        "posRange": "60～75%",
-        "summary": f"熱度 {temp}° 處於中性健康區，均乖離 {avg_bias:+.2f}%、站月線 {above20_pct:.1f}%，盤面以板塊輪動為主。",
-        "tactics": "聚焦法人買超且處於「漲潮／輪動」象限之主流族群，以低乖離（≤8%）剛起漲或回測下軌切入，汰弱留強。",
+        "posRange": pos_range,
+        "posMid": pos_mid_int,
+        "prevPosMid": int(round(prev_pos_mid)) if prev_pos_mid is not None else None,
+        "dailyDelta": daily_delta,
+        "summary": f"熱度 {temp}° 處中性區、站月線 {above20_pct:.1f}%、均乖離 {avg_bias:+.2f}%，盤面以板塊輪動為主{step_note}。",
+        "tactics": "聚焦法人買超且處於「漲潮／輪動」象限主流股，以低乖離（≤8%）切入並汰弱留強，水位平穩控在建議區間內。",
     }
 
 
@@ -3186,6 +3217,7 @@ def build_daily_digest(
     market_inst_summary: dict,
     latest_market_date: str,
     market_weather: list[dict] | None = None,
+    prev_digest: dict | None = None,
 ) -> dict:
     """
     彙整「每日盤前／盤後詳細早報 (v5.2)」：
@@ -3312,6 +3344,15 @@ def build_daily_digest(
         zone_lbl, zone_ico = "健康中性", "🌤️"
 
     taiex_bias20 = market_macro.get("taiexBias20")
+    prev_stance = (prev_digest or {}).get("stance") if isinstance(prev_digest, dict) else None
+    prev_dg_date = str((prev_digest or {}).get("marketDate") or "") if isinstance(prev_digest, dict) else ""
+    prev_pos_mid = None
+    if isinstance(prev_stance, dict):
+        if prev_dg_date and prev_dg_date != m_date and prev_stance.get("posMid") is not None:
+            prev_pos_mid = prev_stance.get("posMid")
+        elif prev_dg_date == m_date and prev_stance.get("prevPosMid") is not None:
+            prev_pos_mid = prev_stance.get("prevPosMid")
+
     stance = _compute_daily_stance(
         temp=temp,
         above20_pct=above20_pct,
@@ -3323,6 +3364,7 @@ def build_daily_digest(
         pool_n=len(output_stocks),
         vix=vix,
         vix_ratio=vix_ratio,
+        prev_pos_mid=prev_pos_mid,
     )
 
     # 2) 法人買最多 / 調節最多主題板塊（以最新一日法人淨買超 i1d 排序，其次近5日 ix）
@@ -3837,6 +3879,7 @@ def main():
         market_inst_summary=market_inst_summary,
         latest_market_date=latest_market_date,
         market_weather=market_weather,
+        prev_digest=existing.get("meta", {}).get("dailyDigest"),
     )
 
     payload = {

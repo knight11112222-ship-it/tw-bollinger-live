@@ -3971,7 +3971,7 @@
 <div class="swipe-edge-pill right" id="swipeEdgePill"></div>
 
 
-<script src="./risk-coach.js?v=90"></script>
+<script src="./risk-coach.js?v=92"></script>
 <script src="./fundamentals.js?v=912"></script>
 <script>
 
@@ -6879,7 +6879,7 @@
   }
 
   // ==========================================================================
-  // 5A-0. Detailed Daily Digest & Heat×Bias Stance Engine (v5.2 + v5.3)
+  // 5A-0. Detailed Daily Digest & Smooth Position Stance Engine (v9.2)
   // ==========================================================================
   function computeDailyStance(th) {
     const poolN = Math.max(1, EVALUATED.length);
@@ -6893,63 +6893,79 @@
     const hotRatio = (extHot / poolN) * 100;
     const vixInv = !!th.vixInverted;
 
+    // 1) 連續型趨勢基準水位（慢變數主導，不因多 2 檔過熱股就斷崖砍半）
+    const trendAnchor = 36 + (above20 * 0.44) + (aboveW * 0.16);
+    const taiexAdj = tB20 < -3.0 ? -8 : (tB20 < 0 ? -4 : (tB20 <= 4.0 ? 3 : 0));
+    const vixPen = vixInv ? -14 : (th.hasVix && th.vix >= 22 ? -10 : (th.hasVix && th.vix >= 18 ? -4 : 0));
+
+    // 短線過熱只溫和修剪邊際追價倉（上限 -12%），不砍多頭核心倉
+    let heatTrim = 0;
+    if (temp > 70) heatTrim += Math.min(8, (temp - 70) * 0.55);
+    if (tB20 > 4.5) heatTrim += Math.min(4, (tB20 - 4.5) * 1.2);
+    if (hotRatio > 18) heatTrim += Math.min(4, (hotRatio - 18) * 0.35);
+    heatTrim = Math.min(12, heatTrim);
+
+    const rawMid = Math.max(30, Math.min(82, trendAnchor + taiexAdj + vixPen - heatTrim));
+
+    // 2) 每日平滑限速（單日目標中位最多變動 ±10%；VIX 逆價差最多 -15%）
+    const serverSt = RAW_META && RAW_META.dailyDigest && RAW_META.dailyDigest.stance;
+    const prevMid = (serverSt && Number.isFinite(Number(serverSt.prevPosMid)) && Number(serverSt.prevPosMid) >= 25)
+      ? Number(serverSt.prevPosMid)
+      : null;
+    let targetMid = rawMid;
+    let dailyDelta = 0;
+    if (prevMid != null) {
+      const maxDrop = vixInv ? 15 : 10;
+      targetMid = Math.max(prevMid - maxDrop, Math.min(prevMid + 10, rawMid));
+      dailyDelta = Math.round(targetMid - prevMid);
+    }
+
+    const posLow = Math.max(25, Math.min(70, Math.round((targetMid - 7.5) / 5) * 5));
+    const posHigh = posLow + 15;
+    const posRange = `${posLow}～${posHigh}%`;
+    const posMid = Math.round((posLow + posHigh) / 2);
+    const stepNote = Math.abs(dailyDelta) >= 5 ? `（較昨日微調 ${dailyDelta > 0 ? "+" : ""}${dailyDelta}%，漸進調整不急砍）` : "";
+
     if (temp <= 22 || (avgBias <= -5.5 && extCold >= 12)) {
       return {
         key: "panic_buy", badge: "💎 恐慌分批撿鑽", short: "恐慌分批撿鑽", tone: "green", tagCls: "t-green",
-        posRange: "30%→分批拉高至 60%",
-        summary: "極端恐慌與負乖離超賣區，勿接第一根長黑，靜待止跌訊號分批承接。",
-        tactics: "等 VIX 留長上影線回落＋融資大減肥＋日K下影線止跌後，優先鎖定「週多日低接（買點C）」與法人逆勢買超權值股分批進場。"
+        posRange: `${posLow}～${posHigh}%（分批低接）`, posMid, prevPosMid: prevMid, dailyDelta,
+        summary: `極端恐慌與負乖離超賣區（熱度 ${temp}°、均乖離 ${avgBias >= 0 ? "+" : ""}${avgBias}%），勿接第一根長黑，靜待止跌訊號分批承接。`,
+        tactics: "等 VIX 留長上影線回落＋融資減肥＋日K下影線止跌後，優先鎖定現貨分批撿便宜（不開融資）與法人逆勢買超權值股。"
       };
     }
-    if (temp >= 80 || tB20 >= 6.0 || avgBias >= 5.5 || hotRatio >= 16.0) {
-      return {
-        key: "defensive", badge: "🛡️ 保守防禦（降倉停利）", short: "保守防禦", tone: "warn", tagCls: "t-warn",
-        posRange: "30～45%",
-        summary: `熱度 ${temp}° 進入過熱警戒且正乖離拉大（均乖離 ${avgBias >= 0 ? "+" : ""}${avgBias}%、過熱 ${extHot} 檔），短線獲利回吐風險高。`,
-        tactics: "嚴禁追價開高長紅！逢急拉分批停利入袋，持股嚴守日K 8MA（跌破即減碼）；新倉僅少量留給低乖離（≤6%）資減補漲股。"
-      };
-    }
-    if (temp >= 65 || (tB20 >= 3.5 && avgBias >= 2.8) || (extHot >= 10 && temp >= 58)) {
-      const midWeak = (aboveW < 42.0) || (th.hasVix && th.vix >= 18.0) || vixInv;
-      if (midWeak) {
-        return {
-          key: "cautious", badge: "⚖️ 審慎偏保守（選股不追高）", short: "審慎偏保守", tone: "orange", tagCls: "t-orange",
-          posRange: "50～65%",
-          summary: `熱度 ${temp}° 升溫、正乖離擴張（均 ${avgBias >= 0 ? "+" : ""}${avgBias}%／≥15% 共 ${extHot} 檔），但週線廣度僅 ${aboveW}% 且波動偏高，屬短線急彈但中期結構未齊。`,
-          tactics: "切忌追高正乖離 ≥15% 噴出股；新倉改等 30/60 分回測下軌（買點B）或低乖離（0～8%）主流股低接，既有部位守日K 8MA 逢高調節。"
-        };
-      }
-      return {
-        key: "selective_bull", badge: "⚖️ 順勢控倉（禁追高・等回測）", short: "順勢控倉", tone: "gold", tagCls: "t-gold",
-        posRange: "60～75%",
-        summary: `熱度 ${temp}° 偏熱升溫、中長線結構完整（站月 ${above20}%／週 ${aboveW}%），惟部分強勢股乖離已拉開（≥15% 共 ${extHot} 檔）。`,
-        tactics: "持股續抱順著 8MA／日中軌操作；加碼或新開倉鎖定剛轉強的低乖離股（≤8%）或分K回測，不追開高過熱長紅。"
-      };
-    }
-    if (temp <= 40 || vixInv) {
+    if (vixInv || above20 < 35 || (temp <= 38 && tB20 < 0)) {
       const reason = vixInv
         ? `VIX 逆價差 (${th.vixTermRatio}) 避險升溫`
-        : `熱度 ${temp}° 偏冷、多數個股位於月線下方（站月線僅 ${above20}%）`;
+        : `熱度 ${temp}° 偏冷且站月線廣度僅 ${above20}%`;
       return {
-        key: "cold_defend", badge: "🧊 保守觀望（縮手控風險）", short: "保守觀望", tone: "cyan", tagCls: "t-cyan",
-        posRange: "20～35%",
-        summary: `${reason}，空方主導盤面易出現盤跌或假反彈。`,
-        tactics: "嚴控整體持股水位，不任意攤平破線弱勢股；只少量觀察「逆勢站上週／日中軌＋土洋同買」的抗跌領頭羊。"
+        key: "cold_defend", badge: "🧊 降溫防守（控風險・不攤平）", short: "降溫防守", tone: "cyan", tagCls: "t-cyan",
+        posRange, posMid, prevPosMid: prevMid, dailyDelta,
+        summary: `${reason}，盤面轉弱易有假反彈，建議分批降倉至 ${posRange}${stepNote}。`,
+        tactics: "不任意攤平破線弱勢股，既有持股跌破支撐分批減碼 10% 保留現金；僅少量觀察逆勢站上月線＋土洋同買標的。"
       };
     }
-    if (temp >= 46 && temp < 65 && avgBias >= -1.0 && avgBias <= 3.2 && tB20 <= 3.8 && !vixInv) {
+    if (temp >= 72 || tB20 >= 5.0 || avgBias >= 5.0 || hotRatio >= 16.0) {
       return {
-        key: "aggressive", badge: "🔥 積極進攻（黃金起漲區）", short: "積極進攻", tone: "red", tagCls: "t-red",
-        posRange: "75～90%",
-        summary: `熱度 ${temp}° 溫和健康、均乖離 ${avgBias >= 0 ? "+" : ""}${avgBias}% 不擁擠（過熱僅 ${extHot} 檔），風險報酬比處於波段最佳區間。`,
-        tactics: "積極鎖定「漲潮板塊 × 動能新點火（買點D）× 開口點火（買點A）」與關鍵分點集火股，盤中拉回 8MA 或 30 分下軌果斷承接。"
+        key: "bull_overheat", badge: "🔥 高檔順勢（不追高・局部調節）", short: "高檔順勢", tone: "orange", tagCls: "t-orange",
+        posRange, posMid, prevPosMid: prevMid, dailyDelta,
+        summary: `熱度 ${temp}° 短線偏熱（均乖離 ${avgBias >= 0 ? "+" : ""}${avgBias}%・過熱 ${extHot} 檔），但站月線 ${above20}% 多頭仍在；維持 ${posRange}${stepNote}，不需恐慌砍核心倉。`,
+        tactics: "核心持股沿日K 8MA 續抱，僅對單日急噴或正乖離 ≥15% 標的局部減碼 5～10% 落袋；嚴禁追開高長紅，新倉改等拉回低乖離（≤8%）切入。"
+      };
+    }
+    if (temp >= 46 && temp < 72 && above20 >= 50 && avgBias >= -1.0 && avgBias <= 3.5 && tB20 <= 4.0 && !vixInv) {
+      return {
+        key: "aggressive", badge: "🚀 順勢偏多（黃金波段區）", short: "順勢偏多", tone: "red", tagCls: "t-red",
+        posRange, posMid, prevPosMid: prevMid, dailyDelta,
+        summary: `熱度 ${temp}° 健康、站月線 ${above20}%、均乖離 ${avgBias >= 0 ? "+" : ""}${avgBias}% 不擁擠，風險報酬比處波段甜蜜區${stepNote}。`,
+        tactics: "順勢鎖定「漲潮板塊 × 動能新點火（買點D）× 開口點火（買點A）」，盤中拉回 8MA 或 30 分下軌果斷分批承接。"
       };
     }
     return {
-      key: "neutral_bull", badge: "🌤️ 中性偏積極（選股輪動）", short: "中性偏積極", tone: "gold", tagCls: "t-gold",
-      posRange: "60～75%",
-      summary: `熱度 ${temp}° 處於中性健康區，均乖離 ${avgBias >= 0 ? "+" : ""}${avgBias}%、站月線 ${above20}%，盤面以板塊輪動為主。`,
-      tactics: "聚焦法人買超且處於「漲潮／輪動」象限之主流族群，以低乖離（≤8%）剛起漲或回測下軌切入，汰弱留強。"
+      key: "neutral_bull", badge: "🌤️ 輪動控倉（汰弱留強）", short: "輪動控倉", tone: "gold", tagCls: "t-gold",
+      posRange, posMid, prevPosMid: prevMid, dailyDelta,
+      summary: `熱度 ${temp}° 處中性區、站月線 ${above20}%、均乖離 ${avgBias >= 0 ? "+" : ""}${avgBias}%，盤面以板塊輪動為主${stepNote}。`,
+      tactics: "聚焦法人買超且處於「漲潮／輪動」象限主流股，以低乖離（≤8%）切入並汰弱留強，水位平穩控在建議區間內。"
     };
   }
 
