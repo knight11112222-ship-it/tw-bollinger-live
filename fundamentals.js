@@ -518,12 +518,143 @@
       .replace(/\n/g, "<br>");
   }
 
+  function buildLocalFundamentalReview(sid, sname, data, st, fallbackReason = "") {
+    const px = (st && st.price > 0) ? st.price : (data && data.livePrice);
+    const per = data && data.per;
+    const rev = data && data.latestRev;
+    const lq = data && data.latestQ;
+    const fv = data && data.fairValue;
+    const h = data && data.health;
+    const qs = Array.isArray(data && data.quarters) ? data.quarters : [];
+    const tp = st && st.tradePlan;
+
+    // 判斷是否為低毛利高週轉型（通路/代工/營建等）
+    const isLowMarginDist = lq && lq.gmPct != null && lq.gmPct > 0 && lq.gmPct < 8.5;
+    const revYoY = rev && rev.yoy != null ? rev.yoy : null;
+    const diffMid = fv && fv.diffMidPct != null ? fv.diffMidPct : null;
+    const epsNeg = (data && data.ttmEps != null && data.ttmEps < 0) || (lq && lq.eps != null && lq.eps < 0);
+
+    // 1. 一句話定調
+    let s1 = "";
+    if (epsNeg) {
+      s1 = `${sname}(${sid}) 目前仍處虧損（TTM EPS ${data?.ttmEps ?? "-"}），屬題材轉機股而非基本面保護股，操作須嚴守技術防守位、切忌攤平。`;
+    } else if (revYoY != null && revYoY >= 25 && diffMid != null && diffMid <= -15) {
+      s1 = `${sname}(${sid}) 屬於「高成長＋顯著折價」格局：營收年增 ${fmtPct(revYoY)} 爆發加速，股價卻較 3 年合理價折價 ${fmtPct(diffMid)}，具備基本面安全邊際與估值修復空間。`;
+    } else if (revYoY != null && revYoY >= 15 && diffMid != null && diffMid >= 18) {
+      s1 = `${sname}(${sid}) 屬「強成長但估值偏貴」型態：營運動能強勁（年增 ${fmtPct(revYoY)}），但股價已高於 3 年合理價 ${fmtPct(diffMid)}，順勢操作不盲追長紅。`;
+    } else if (revYoY != null && revYoY >= 10) {
+      s1 = `${sname}(${sid}) 處於營運動能擴張期（月營收年增 ${fmtPct(revYoY)}），搭配${data?.gmQoq > 0 ? "毛利率季升" : "獲利維持正成長"}，基本面具支撐。`;
+    } else if (revYoY != null && revYoY <= -10) {
+      s1 = `${sname}(${sid}) 營收年減 ${fmtPct(revYoY)} 呈現動能放緩，屬景氣修正或整理階段，宜等月營收翻正與均線轉強再評估。`;
+    } else {
+      s1 = `${sname}(${sid}) 基本面維持穩健中性${fv && diffMid != null ? `，現價距 3 年合理價 ${fmtPct(diffMid)}` : ""}，進出場節奏以籌碼與布林位置為主。`;
+    }
+
+    // 2. 財報與獲利重點
+    const p2Parts = [];
+    if (rev) {
+      p2Parts.push(`${rev.ym} 月營收 ${fmtYi(rev.rev)}（YoY ${fmtPct(rev.yoy)}${rev.mom != null ? `、MoM ${fmtPct(rev.mom)}` : ""}${data?.ytdYoy != null ? `，累計年增 ${fmtPct(data.ytdYoy)}` : ""}）`);
+    }
+    if (qs.length >= 2) {
+      const recentQ = qs.slice(-4);
+      const epsSeq = recentQ.map(q => `${q.qLabel} ${q.eps ?? "-"}`).join(" → ");
+      const firstE = recentQ[0].eps, lastE = recentQ[recentQ.length - 1].eps;
+      const trendTxt = (firstE != null && lastE != null)
+        ? (lastE > firstE * 1.2 ? "呈現明顯逐季加速" : (lastE < firstE * 0.8 ? "呈現逐季滑落" : "表現相對平穩"))
+        : "";
+      p2Parts.push(`近 4 季 EPS 軌跡：${epsSeq}（TTM ${data?.ttmEps ?? "-"} 元${trendTxt ? `，${trendTxt}` : ""}）`);
+    } else if (lq) {
+      p2Parts.push(`最新季報 ${lq.qLabel} EPS ${lq.eps ?? "-"} 元（TTM ${data?.ttmEps ?? "-"} 元）`);
+    }
+    if (lq && lq.gmPct != null) {
+      p2Parts.push(`三率為毛利 ${lq.gmPct}%${data?.gmQoq != null ? `（季變動 ${fmtPct(data.gmQoq)}）` : ""} / 營益 ${lq.omPct ?? "-"}% / 淨利 ${lq.nmPct ?? "-"}%${isLowMarginDist ? "，屬低毛利高週轉商業模式，獲利關鍵在營收規模與費用控管" : ""}`);
+    }
+    const s2 = p2Parts.length ? p2Parts.join("；") + "。" : "暫無最新完整財報明細，可先搭配上方月營收與技術線圖追蹤。";
+
+    // 3. 合理價位判斷
+    const p3Parts = [];
+    if (fv && fv.pLow > 0 && fv.pMid > 0) {
+      p3Parts.push(`依 ${fv.method || "3年本益比河流"} 估算，便宜價 **${fmtPx(fv.pLow)}**、合理價 **${fmtPx(fv.pMid)}**、昂貴價 **${fmtPx(fv.pHigh)}**`);
+      if (px > 0 && diffMid != null) {
+        if (px <= fv.pLow) p3Parts.push(`現價 ${fmtPx(px)} 已落入便宜區間下方（折價 ${fmtPct(diffMid)}），中長線具估值保護，但仍須確認量縮止跌不破前低`);
+        else if (px <= fv.pMid) p3Parts.push(`現價 ${fmtPx(px)} 位於便宜～合理區間（折價 ${fmtPct(diffMid)}），回測支撐分批布局的風險報酬較佳`);
+        else if (px <= fv.pHigh) p3Parts.push(`現價 ${fmtPx(px)} 處於合理～昂貴區間（溢價 ${fmtPct(diffMid)}），宜守日 K 8MA 移動停利，不宜重押追高`);
+        else p3Parts.push(`現價 ${fmtPx(px)} 已突破昂貴區（溢價 ${fmtPct(diffMid)}），高檔乖離大，嚴防利多出盡回檔`);
+      }
+    } else if (per && per.pe != null) {
+      p3Parts.push(`目前本益比 ${per.pe} 倍（近 1 年區間 ${per.peMin ?? "-"}～${per.peMax ?? "-"} 倍）、股價淨值比 ${per.pb ?? "-"} 倍`);
+    }
+    if (per && per.yieldPct != null && per.yieldPct > 0) {
+      p3Parts.push(`殖利率約 ${per.yieldPct}%${data?.dividend?.cash ? `（近期現金股息 ${data.dividend.cash} 元）` : ""}`);
+    }
+    if (tp && tp.entryLow > 0) {
+      p3Parts.push(`搭配技術面參考進場區 **${fmtPx(tp.entryLow)}～${fmtPx(tp.entryHigh)}**、防守位 **${fmtPx(tp.stopLoss)}**`);
+    }
+    const s3 = p3Parts.length ? p3Parts.join("；") + "。" : "目前缺乏完整河流估值資料，建議以技術面布林下軌／月線作為防守參考。";
+
+    // 4. 最大風險與排雷
+    const risks = [];
+    if (h) {
+      if (h.debtRatioPct != null && h.debtRatioPct > 70 && !h.isFinancial) {
+        risks.push(
+          isLowMarginDist
+            ? `負債比 ${h.debtRatioPct}% 偏高（低毛利高週轉／通路或代工業受營收激增推升應付與短期借款屬常態，但須緊盯利率變動與流動比 ${h.currentRatioPct ?? "-"}% 是否跌破 100%）`
+            : `負債比高達 ${h.debtRatioPct}%，須留意財務槓桿與升息／景氣反轉時的償債壓力`
+        );
+      }
+      if (h.fcf != null && h.fcf < 0) {
+        risks.push(
+          (revYoY != null && revYoY >= 20 && isLowMarginDist)
+            ? `自由現金流 ${fmtYi(h.fcf)} 呈現流出：高速成長期應收帳款與備貨存貨墊高營運資金，須追蹤下季營業現金流是否轉正、防範呆帳或庫存跌價`
+            : `自由現金流為負（${fmtYi(h.fcf)}），若非明確擴產投資，須提防獲利含金量不足與現金增資稀釋風險`
+        );
+      }
+      if (h.currentRatioPct != null && h.currentRatioPct < 100 && !h.isFinancial) {
+        risks.push(`流動比 ${h.currentRatioPct}% 低於 100%，短期資金週轉偏緊`);
+      }
+      if (h.roePct != null && h.roePct < 8 && !epsNeg) {
+        risks.push(`近 4 季 ROE 僅 ${h.roePct}% 偏低，資本運用效率不足`);
+      }
+    }
+    if (st && st.dBias != null && st.dBias >= 15) {
+      risks.push(`技術面 20MA 正乖離達 +${st.dBias}%，短線過熱追高易挨震盪洗盤`);
+    }
+    if (!risks.length) {
+      risks.push(`財報四大體質無明顯紅燈（ROE ${h?.roePct ?? "-"}%、負債比 ${h?.debtRatioPct ?? "-"}%），後續重點追蹤月營收年增能否延續與法人籌碼是否轉賣`);
+    }
+    const s4 = risks.map((r, i) => `${i + 1}) ${r}`).join("\n");
+
+    const text = [
+      `【1. 一句話定調】\n${s1}`,
+      `【2. 財報與獲利重點】\n${s2}`,
+      `【3. 合理價位判斷】\n${s3}`,
+      `【4. 最大風險與排雷】\n${s4}`,
+    ].join("\n\n");
+
+    return {
+      ok: true,
+      model: "站內量化快評引擎",
+      grounded: false,
+      isLocalFallback: true,
+      fallbackReason,
+      text,
+      source: "local_engine",
+    };
+  }
+
   async function callDirectGemini(apiKey, promptText) {
-    const models = ["gemini-3.8-flash", "gemini-3.7-flash", "gemini-2.5-flash", "gemini-2.5-flash-lite"];
+    // 2026/2027 Google AI Studio 免費層實際高配額模型（flash-lite 優先免浪費搜尋額度，再試 3.8-flash / 4-hydrogen）
+    const modelPlan = [
+      { id: "gemini-3.5-flash-lite", trySearch: [false] },
+      { id: "gemini-3.8-flash", trySearch: [true, false] },
+      { id: "gemini-4-hydrogen", trySearch: [false] },
+      { id: "gemini-3.1-flash-lite", trySearch: [false] },
+      { id: "gemini-2.5-flash-lite", trySearch: [false] },
+    ];
     let lastErr = "Gemini 呼叫失敗";
 
-    const tryModel = async (model) => {
-      for (const useSearch of [true, false]) {
+    const tryModel = async (model, searchModes = [false]) => {
+      for (const useSearch of searchModes) {
         try {
           const body = {
             contents: [{ role: "user", parts: [{ text: promptText }] }],
@@ -544,8 +675,9 @@
           const j = await resp.json().catch(() => ({}));
           if (!resp.ok) {
             lastErr = (j && j.error && j.error.message) ? j.error.message : `HTTP ${resp.status}`;
-            // 404 / deprecated -> no need to retry without search on same model
+            // 404 / deprecated -> skip remaining searchModes on same model
             if (resp.status === 404 || /no longer available|not found/i.test(lastErr)) break;
+            // 429 on search grounding -> retry without search; 429 without search -> move to next model
             continue;
           }
           const parts = (j && j.candidates && j.candidates[0] && j.candidates[0].content && j.candidates[0].content.parts) || [];
@@ -558,12 +690,14 @@
       return null;
     };
 
-    for (const m of models) {
-      const hit = await tryModel(m);
+    const triedIds = new Set();
+    for (const item of modelPlan) {
+      triedIds.add(item.id);
+      const hit = await tryModel(item.id, item.trySearch);
       if (hit) return hit;
     }
 
-    // Dynamic auto-discovery fallback so future model retirements never break the button
+    // Dynamic auto-discovery fallback（含免費獨立配額的 gemma / flash-lite / hydrogen）
     try {
       const mr = await fetch("https://generativelanguage.googleapis.com/v1beta/models", {
         headers: { "x-goog-api-key": apiKey }
@@ -573,10 +707,10 @@
         const avail = (Array.isArray(mj && mj.models) ? mj.models : [])
           .filter(x => Array.isArray(x.supportedGenerationMethods) && x.supportedGenerationMethods.includes("generateContent"))
           .map(x => String(x.name || "").replace(/^models\//, ""))
-          .filter(n => /gemini.*flash/i.test(n) && !models.includes(n))
+          .filter(n => /(gemini.*(flash|hydrogen)|gemma)/i.test(n) && !/tts|image|audio|embedding|live/i.test(n) && !triedIds.has(n))
           .reverse();
-        for (const m of avail.slice(0, 2)) {
-          const hit = await tryModel(m);
+        for (const m of avail.slice(0, 3)) {
+          const hit = await tryModel(m, [false]);
           if (hit) return hit;
         }
       }
@@ -588,7 +722,7 @@
   async function runInAppAiAnalysis(sid, ctx, force = false) {
     if (!sid || _aiInFlight.has(sid)) return;
     const cachedAi = _aiCache.get(sid);
-    if (!force && cachedAi && (Date.now() - cachedAi.ts < 6 * 3600 * 1000)) {
+    if (!force && cachedAi && !cachedAi.isLocalFallback && (Date.now() - cachedAi.ts < 6 * 3600 * 1000)) {
       if (ctx && ctx.rerender) ctx.rerender();
       return;
     }
@@ -610,7 +744,7 @@
     try {
       let result = null;
 
-      // 1) 優先走 Cloudflare Worker 安全代理（若已部署 v9.1 且有 GEMINI_API_KEY）
+      // 1) 優先走 Cloudflare Worker 安全代理
       if (workerBase) {
         try {
           const resp = await fetch(`${workerBase}/?aifund=1`, {
@@ -622,17 +756,16 @@
           if (resp.ok && j && j.ok && j.text) {
             result = { ok: true, text: j.text, model: j.model || "gemini", grounded: !!j.grounded, source: "worker" };
           } else if (j && j.code === "NO_KEY") {
-            result = null; // fallback to localKey
+            result = null;
           } else if (!localKey && j && j.error && resp.status >= 500) {
             result = { ok: false, error: j.error };
           }
         } catch (_) {
-          // Worker 尚未更新成 v9.1 (CORS 不支援 POST) 時無縫退回 localKey
           result = null;
         }
       }
 
-      // 2) 若 Worker 未啟用 Gemini，使用瀏覽器本機保存的免費 Gemini Key 直連
+      // 2) 若 Worker 未回傳結果，使用瀏覽器本機保存的 Gemini Key 直連
       if (!result && localKey) {
         result = await callDirectGemini(localKey, promptText);
       }
@@ -640,11 +773,18 @@
       if (result && result.ok && result.text) {
         _aiCache.set(sid, { ts: Date.now(), ...result });
         state.showKeySetup = false;
-      } else if (!localKey) {
-        state.showKeySetup = true;
-        state.aiError = "尚未設定免費 Gemini API Key（下方 10 秒貼上即可 1 鍵秒出報告！）";
       } else {
-        state.aiError = (result && result.error) || "AI 分析暫時無法連線，請稍後再試";
+        // 3) 若 Gemini 免費額度達上限 (429 quota) 或未設 Key，自動切換站內量化快評引擎，永不空白報錯！
+        const rawErr = (result && result.error) || "";
+        const isQuota = /quota|rate.?limit|429|resource.?exhausted/i.test(rawErr);
+        const reason = !localKey
+          ? "未設 Gemini Key，已先產出站內量化快評（設定個人 Gmail 免費 Key 可升級聯網 AI）"
+          : (isQuota
+              ? "Gemini API 免費額度已滿（常見於當日用完或非個人 Gmail / 帳單未啟用），已自動切換站內量化快評；完整聯網深度研究請點右側「🚀 帶數據開 Antigravity」"
+              : `Gemini 暫時無回應（${rawErr.slice(0, 80)}），已自動切換站內量化快評`);
+        const localRes = buildLocalFundamentalReview(sid, sname, data, st, reason);
+        _aiCache.set(sid, { ts: Date.now(), ...localRes });
+        if (!localKey) state.showKeySetup = true;
       }
     } finally {
       _aiInFlight.delete(sid);
@@ -894,9 +1034,10 @@
       aiBodyHtml = `
         <div class="fund-ai-out">
           <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;margin-bottom:7px;padding-bottom:6px;border-bottom:1px solid var(--border);font-size:10.5px;color:var(--text-muted);">
-            <span>🤖 ${esc(aiCached.model || "Gemini")}${aiCached.grounded ? " · 聯網即時搜尋" : ""}</span>
+            <span>${aiCached.isLocalFallback ? "⚡" : "🤖"} ${esc(aiCached.model || "Gemini")}${aiCached.grounded ? " · 聯網即時搜尋" : (aiCached.isLocalFallback ? " · 0 額度限制" : "")}</span>
             <button class="btn" id="btnFundAiRefresh" style="padding:2px 7px;font-size:10.5px;">↻ 重算</button>
           </div>
+          ${aiCached.isLocalFallback && aiCached.fallbackReason ? `<div style="font-size:11px;color:var(--gold);background:var(--gold-dim);border:1px solid var(--border);border-radius:8px;padding:5px 8px;margin-bottom:8px;line-height:1.45;">💡 ${esc(aiCached.fallbackReason)}</div>` : ""}
           <div>${formatAiTextToHtml(aiCached.text)}</div>
         </div>
       `;

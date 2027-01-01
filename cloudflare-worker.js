@@ -1954,12 +1954,13 @@ async function fetchMarketSnapshot(tokens, wantFutures, env = {}, opts = {}) {
 }
 
 async function callGeminiFundamental(apiKey, promptText, enableSearch = true, env = {}) {
-  const prefModel = String(env?.GEMINI_MODEL || "gemini-3.8-flash").trim();
-  const models = Array.from(new Set([prefModel, "gemini-3.8-flash", "gemini-3.7-flash", "gemini-2.5-flash", "gemini-2.5-flash-lite"].filter(Boolean)));
+  const prefModel = String(env?.GEMINI_MODEL || "gemini-3.5-flash-lite").trim();
+  const baseModels = Array.from(new Set([prefModel, "gemini-3.5-flash-lite", "gemini-3.8-flash", "gemini-4-hydrogen", "gemini-3.1-flash-lite", "gemini-2.5-flash-lite"].filter(Boolean)));
   let lastErr = "Gemini API 呼叫失敗";
 
-  const tryModel = async (model) => {
-    const attempts = enableSearch ? [true, false] : [false];
+  const tryModel = async (model, allowSearch) => {
+    const isLiteOrGemma = /lite|gemma/i.test(model);
+    const attempts = (allowSearch && !isLiteOrGemma) ? [true, false] : [false];
     for (const useSearch of attempts) {
       const ctrl = new AbortController();
       const timer = setTimeout(() => ctrl.abort(), 22000);
@@ -2001,8 +2002,8 @@ async function callGeminiFundamental(apiKey, promptText, enableSearch = true, en
     return null;
   };
 
-  for (const model of models) {
-    const hit = await tryModel(model);
+  for (const model of baseModels) {
+    const hit = await tryModel(model, enableSearch);
     if (hit) return hit;
   }
 
@@ -2015,10 +2016,10 @@ async function callGeminiFundamental(apiKey, promptText, enableSearch = true, en
       const avail = (Array.isArray(mj?.models) ? mj.models : [])
         .filter((x) => Array.isArray(x.supportedGenerationMethods) && x.supportedGenerationMethods.includes("generateContent"))
         .map((x) => String(x.name || "").replace(/^models\//, ""))
-        .filter((n) => /gemini.*flash/i.test(n) && !models.includes(n))
+        .filter((n) => /(gemini.*(flash|hydrogen)|gemma)/i.test(n) && !/tts|image|audio|embedding|live/i.test(n) && !baseModels.includes(n))
         .reverse();
-      for (const m of avail.slice(0, 2)) {
-        const hit = await tryModel(m);
+      for (const m of avail.slice(0, 3)) {
+        const hit = await tryModel(m, false);
         if (hit) return hit;
       }
     }
