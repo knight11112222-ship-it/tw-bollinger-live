@@ -1,18 +1,23 @@
 #!/usr/bin/env python3
 """
-群益 API（SKCOM.dll）毫秒級即時行情橋接服務（v9.8：100檔額度最佳化 ＋ 全池160檔台灣本機補齊）
+群益 API（SKCOM.dll）毫秒級即時行情＋逐筆 Tick 訊號橋接服務（v9.11）
 ============================================================================================
 - 嚴格遵守群益 SKQuoteLib_RequestStocks 一般用戶「單頁最多 100 檔」官方上限：
-  將單頁 96 檔黃金名額保留給 TSEA（加權）、OTCA（櫃買）、TX00（台指期近月）＋ 前 93 檔核心/畫面個股，
-  毫秒級逐筆推播零漏單！
-- 同時由台灣本機 IP 背景每 6 秒補齊全池 160 檔 TWSE/TPEx MIS 報價（無海外雲端 WAF 攔截），
-  並由群益 SKCOM 毫秒級報價覆蓋優先，達成「160/160 檔個股 100% 全部對上盤中即時價」！
+  將單頁 96 檔黃金名額保留給 TSEA（加權）、OTCA（櫃買）、TX00（台指期近月）＋ 前 93 檔核心個股，
+  毫秒級推播零漏單！
+- 新增隨點即查「逐筆 Tick × 即時五檔」引擎（/?ticks=2330）：
+  透過 SKQuoteLib_RequestTicks 接收 OnNotifyHistoryTicksLONG（當日全量回補）＋
+  OnNotifyTicksLONG（毫秒逐筆成交）＋ OnNotifyBest5LONG（即時五檔掛單），
+  即時計算當日 VWAP、內外盤比、主力大單（≥500萬或≥50張）淨額、近 1/3/5 分鐘點火／倒貨訊號與五檔壓撐！
+  （自動 LRU 管理最多 4 檔同步 Tick 訂閱並自動 CancelRequestTicks 釋放額度）
+- 同時由台灣本機 IP（含 Cookie 暖機）背景每 6 秒補齊全池 160 檔 TWSE/TPEx MIS 與期交所個股期貨。
 - 僅載入 SKCenterLib / SKReplyLib / SKQuoteLib（完全不載入下單元件 SKOrderLib，零誤觸風險）。
 """
 
 from __future__ import annotations
 
 import argparse
+import http.cookiejar
 import json
 import os
 import queue
@@ -44,6 +49,8 @@ WEB_TO_CAPITAL_INDEX = {v: k for k, v in CAPITAL_TO_WEB_INDEX.items()}
 
 # 群益 SKQuoteLib_RequestStocks 一般帳號單頁上限為 100 檔，保留 96 檔安全值
 SKCOM_SINGLE_PAGE_MAX = 96
+# 群益 SKQuoteLib_RequestTicks 同時保留最多 4 檔（LRU 自動退訂，避免佔滿額度）
+SKCOM_MAX_TICK_SUBS = 4
 
 
 def tw_now() -> datetime:
@@ -106,6 +113,451 @@ def _first_book_px(raw: Any) -> float:
     return 0.0
 
 
+def _hms_int_to_sec_and_str(n_timehms: int) -> Tuple[int, str]:
+    v = max(0, int(n_timehms or 0))
+    hh = (v // 10000) % 24
+    mm = (v // 100) % 100
+    ss = v % 100
+    return hh * 3600 + mm * 60 + ss, f"{hh:02d}:{mm:02d}:{ss:02d}"
+
+
+class TickBook:
+    """單檔商品當日逐筆 Tick 記憶與即時訊號計算器（含 nPtr 去重與五檔快照）"""
+
+    def __init__(self, symbol: str, name: str = "", ref_px: float = 0.0) -> None:
+        self.symbol = symbol
+        self.name = name or symbol
+        self.ref_px = ref_px
+        self.trade_date: str = tw_now().strftime("%Y-%m-%d")
+        self.ready_event = threading.Event()
+        self.last_access_ts: float = time.time()
+        self.subscribed_at: float = time.time()
+
+        self.seen_ptrs: Set[int] = set()
+        # 每筆: (sec_of_day, ptr, time_str, price, qty, side, is_big, val_wan)
+        self.ticks: List[Tuple[int, int, str, float, int, str, bool, float]] = []
+        self.recent_big: List[List[Any]] = []  # [[time_str, price, qty, side, val_wan], ...]
+
+        self.sum_pv: float = 0.0
+        self.total_lots: int = 0
+        self.out_lots: int = 0
+        self.in_lots: int = 0
+        self.big_buy_lots: int = 0
+        self.big_sell_lots: int = 0
+        self.big_buy_val_wan: float = 0.0
+        self.big_sell_val_wan: float = 0.0
+        self.big_buy_cnt: int = 0
+        self.big_sell_cnt: int = 0
+        self.last_px: float = 0.0
+        self.last_time: str = ""
+        self.last_sec: int = 0
+        self.best5: Optional[Dict[str, Any]] = None
+
+    def reset_for_new_date(self, new_date: str) -> None:
+        self.trade_date = new_date
+        self.seen_ptrs.clear()
+        self.ticks.clear()
+        self.recent_big.clear()
+        self.sum_pv = 0.0
+        self.total_lots = 0
+        self.out_lots = 0
+        self.in_lots = 0
+        self.big_buy_lots = 0
+        self.big_sell_lots = 0
+        self.big_buy_val_wan = 0.0
+        self.big_sell_val_wan = 0.0
+        self.big_buy_cnt = 0
+        self.big_sell_cnt = 0
+        self.last_px = 0.0
+        self.last_time = ""
+        self.last_sec = 0
+
+    def add_tick(
+        self,
+        ptr: int,
+        date_int: int,
+        timehms: int,
+        bid_px: float,
+        ask_px: float,
+        close_px: float,
+        qty: int,
+        simulate: int,
+    ) -> None:
+        if simulate == 1 or close_px <= 0 or qty <= 0:
+            return
+        if date_int >= 20000101:
+            d_s = str(date_int)
+            dt_str = f"{d_s[0:4]}-{d_s[4:6]}-{d_s[6:8]}"
+            if self.trade_date and dt_str > self.trade_date:
+                self.reset_for_new_date(dt_str)
+            elif not self.trade_date:
+                self.trade_date = dt_str
+
+        if ptr in self.seen_ptrs:
+            return
+        self.seen_ptrs.add(ptr)
+
+        sec, t_str = _hms_int_to_sec_and_str(timehms)
+        # 內外盤判定：優先比對當下委買賣價，次採 tick rule
+        if ask_px > 0 and close_px >= ask_px:
+            side = "B"
+        elif bid_px > 0 and close_px <= bid_px:
+            side = "S"
+        elif self.last_px > 0:
+            if close_px > self.last_px:
+                side = "B"
+            elif close_px < self.last_px:
+                side = "S"
+            else:
+                side = "N"
+        else:
+            side = "N"
+
+        val_wan = round(close_px * qty / 10.0, 1)
+        # 主力大單門檻：單筆 ≥ 500 萬元 OR ≥ 50 張（兼顧千金股與中低價股）
+        is_big = (val_wan >= 500.0) or (qty >= 50)
+
+        self.sum_pv += close_px * qty
+        self.total_lots += qty
+        if side == "B":
+            self.out_lots += qty
+        elif side == "S":
+            self.in_lots += qty
+
+        if is_big:
+            if side == "B":
+                self.big_buy_lots += qty
+                self.big_buy_val_wan += val_wan
+                self.big_buy_cnt += 1
+            elif side == "S":
+                self.big_sell_lots += qty
+                self.big_sell_val_wan += val_wan
+                self.big_sell_cnt += 1
+            self.recent_big.append([t_str, round(close_px, 4), int(qty), side, val_wan])
+            if len(self.recent_big) > 80:
+                self.recent_big = self.recent_big[-60:]
+
+        self.ticks.append((sec, ptr, t_str, round(close_px, 4), int(qty), side, is_big, val_wan))
+        if len(self.ticks) > 35000:
+            self.ticks = self.ticks[-25000:]
+
+        if sec >= self.last_sec:
+            self.last_sec = sec
+            self.last_time = t_str
+            self.last_px = round(close_px, 4)
+
+        self.ready_event.set()
+
+    def set_best5(
+        self,
+        bids: List[List[Any]],
+        asks: List[List[Any]],
+        simulate: int = 0,
+    ) -> None:
+        if simulate == 1:
+            return
+        bid_tot = sum(int(x[1]) for x in bids)
+        ask_tot = sum(int(x[1]) for x in asks)
+        tot = bid_tot + ask_tot
+        imb_pct = round((bid_tot / tot) * 100.0, 1) if tot > 0 else 50.0
+
+        max_ask = max((int(x[1]) for x in asks), default=0)
+        max_bid = max((int(x[1]) for x in bids), default=0)
+        wall_hint = "五檔力道均衡"
+        if ask_tot >= max(30, int(bid_tot * 1.7)) or (ask_tot >= 100 and max_ask >= ask_tot * 0.48):
+            wall_hint = "上方壓單偏重（留意突破吃單或遇壓）"
+        elif bid_tot >= max(30, int(ask_tot * 1.7)) or (bid_tot >= 100 and max_bid >= bid_tot * 0.48):
+            wall_hint = "下方墊單支撐（留意假撐真倒或護盤）"
+
+        self.best5 = {
+            "bids": bids,
+            "asks": asks,
+            "bidTotal": bid_tot,
+            "askTotal": ask_tot,
+            "imbalancePct": imb_pct,
+            "wallHint": wall_hint,
+            "time": tw_now().strftime("%H:%M:%S"),
+        }
+        self.ready_event.set()
+
+    def build_signal_payload(self, quote_item: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+        last_px = self.last_px or (float(quote_item.get("p") or 0.0) if quote_item else 0.0)
+        ref_px = self.ref_px or (float(quote_item.get("y") or 0.0) if quote_item else 0.0)
+        vwap = round(self.sum_pv / self.total_lots, 2) if self.total_lots > 0 else 0.0
+        vwap_diff_pct = round(((last_px / vwap) - 1.0) * 100.0, 2) if (vwap > 0 and last_px > 0) else 0.0
+        chg_pct = round(((last_px / ref_px) - 1.0) * 100.0, 2) if (ref_px > 0 and last_px > 0) else 0.0
+
+        dir_lots = self.out_lots + self.in_lots
+        out_ratio = round((self.out_lots / dir_lots) * 100.0, 1) if dir_lots > 0 else 50.0
+        total_val_wan = round(self.sum_pv / 10.0, 1)
+        big_net_lots = self.big_buy_lots - self.big_sell_lots
+        big_net_val_wan = round(self.big_buy_val_wan - self.big_sell_val_wan, 1)
+
+        def calc_window(span_sec: int) -> Dict[str, Any]:
+            if not self.ticks or self.last_sec <= 0:
+                return {
+                    "lots": 0, "outLots": 0, "inLots": 0, "outRatio": 50.0,
+                    "bigBuyCnt": 0, "bigSellCnt": 0, "bigNetLots": 0, "bigNetValWan": 0.0, "pxDeltaPct": 0.0,
+                }
+            cutoff = self.last_sec - span_sec
+            lots = out_l = in_l = bb_c = bs_c = bb_l = bs_l = 0
+            bb_w = bs_w = 0.0
+            first_px = 0.0
+            end_px = 0.0
+            for t in reversed(self.ticks):
+                sec = t[0]
+                if sec < cutoff:
+                    continue
+                px, q, sd, is_b, vw = t[3], t[4], t[5], t[6], t[7]
+                if end_px == 0.0:
+                    end_px = px
+                first_px = px
+                lots += q
+                if sd == "B":
+                    out_l += q
+                elif sd == "S":
+                    in_l += q
+                if is_b:
+                    if sd == "B":
+                        bb_c += 1
+                        bb_l += q
+                        bb_w += vw
+                    elif sd == "S":
+                        bs_c += 1
+                        bs_l += q
+                        bs_w += vw
+            dl = out_l + in_l
+            o_rat = round((out_l / dl) * 100.0, 1) if dl > 0 else 50.0
+            d_pct = round(((end_px / first_px) - 1.0) * 100.0, 2) if (first_px > 0 and end_px > 0) else 0.0
+            return {
+                "lots": lots,
+                "outLots": out_l,
+                "inLots": in_l,
+                "outRatio": o_rat,
+                "bigBuyCnt": bb_c,
+                "bigSellCnt": bs_c,
+                "bigNetLots": bb_l - bs_l,
+                "bigNetValWan": round(bb_w - bs_w, 1),
+                "pxDeltaPct": d_pct,
+            }
+
+        w1m = calc_window(60)
+        w3m = calc_window(180)
+        w5m = calc_window(300)
+
+        # 綜合 Tick 訊號判讀
+        sig_code = "neutral"
+        sig_label = "🟡 多空拉鋸觀望"
+        sig_reason = "目前內外盤力道均衡，尚未出現連續大單表態。"
+
+        if self.total_lots < 5:
+            sig_code = "waiting"
+            sig_label = "⏳ 等待逐筆成交回補"
+            sig_reason = "剛建立逐筆訂閱或盤前無成交，稍候 1～2 秒將自動更新。"
+        elif last_px >= vwap and vwap > 0 and w5m["outRatio"] >= 62.0 and (w5m["bigBuyCnt"] >= 2 or w5m["bigNetLots"] > 0) and big_net_val_wan >= 0:
+            sig_code = "ignite"
+            sig_label = "🔥 主力點火吃貨"
+            sig_reason = (
+                f"站穩均價線 VWAP({vwap}) 之上，近 5 分鐘外盤比達 {w5m['outRatio']}%、"
+                f"大單敲買 {w5m['bigBuyCnt']} 筆（全日大單淨額 {big_net_val_wan:+.0f} 萬），主動買盤積極。"
+            )
+        elif chg_pct >= 1.2 and (w5m["bigSellCnt"] >= 2 or (w5m["outRatio"] <= 38.0 and w5m["bigNetLots"] < 0)):
+            sig_code = "dump"
+            sig_label = "⚠️ 拉高倒貨警訊"
+            sig_reason = (
+                f"股價雖在紅盤({chg_pct:+.2f}%)，但近 5 分鐘外盤比急縮至 {w5m['outRatio']}%、"
+                f"內盤大單連砸 {w5m['bigSellCnt']} 筆（淨 {w5m['bigNetLots']:+d} 張），嚴防追高被倒貨！"
+            )
+        elif vwap > 0 and last_px < vwap and (out_ratio <= 46.0 or big_net_val_wan < -300.0):
+            sig_code = "weak"
+            sig_label = "🔻 跌破均價派發"
+            sig_reason = (
+                f"股價跌破均價線 VWAP({vwap}，偏離 {vwap_diff_pct:+.2f}%)，"
+                f"全日外盤比 {out_ratio}%、大單淨額 {big_net_val_wan:+.0f} 萬，賣壓佔上風勿急接刀。"
+            )
+        elif vwap > 0 and last_px >= vwap and out_ratio >= 55.0 and big_net_val_wan >= 0:
+            sig_code = "bull"
+            sig_label = "🟢 外盤偏多吸籌"
+            sig_reason = (
+                f"股價守在均價線 VWAP({vwap}) 上方，全日外盤比 {out_ratio}%、"
+                f"大單淨額 {big_net_val_wan:+.0f} 萬，籌碼結構偏多。"
+            )
+        elif vwap > 0 and last_px < vwap and w5m["outRatio"] >= 60.0 and w5m["bigNetLots"] > 0:
+            sig_code = "rebound"
+            sig_label = "🟠 均價下方低接試單"
+            sig_reason = (
+                f"雖仍在 VWAP({vwap}) 下方，但近 5 分鐘外盤回溫至 {w5m['outRatio']}%、"
+                f"大單轉淨買 {w5m['bigNetLots']:+d} 張，留意是否翻上均價線。"
+            )
+
+        # 依 (sec, ptr) 取最新 20 筆 Tick 與最新 12 筆大單
+        recent_raw = sorted(self.ticks[-60:], key=lambda x: (x[0], x[1]), reverse=True)[:20]
+        recent_ticks = [[t[2], t[3], t[4], t[5], t[6]] for t in recent_raw]
+        recent_big = list(reversed(self.recent_big[-12:]))
+
+        return {
+            "ok": True,
+            "symbol": self.symbol,
+            "name": self.name,
+            "date": self.trade_date,
+            "time": self.last_time or tw_now().strftime("%H:%M:%S"),
+            "price": last_px,
+            "refPrice": ref_px,
+            "chgPct": chg_pct,
+            "tickCount": len(self.ticks),
+            "totalLots": self.total_lots,
+            "totalValWan": total_val_wan,
+            "vwap": vwap,
+            "vwapDiffPct": vwap_diff_pct,
+            "outLots": self.out_lots,
+            "inLots": self.in_lots,
+            "outRatio": out_ratio,
+            "bigThreshold": "單筆 ≥500萬 或 ≥50張",
+            "bigBuyLots": self.big_buy_lots,
+            "bigSellLots": self.big_sell_lots,
+            "bigNetLots": big_net_lots,
+            "bigBuyValWan": round(self.big_buy_val_wan, 1),
+            "bigSellValWan": round(self.big_sell_val_wan, 1),
+            "bigNetValWan": big_net_val_wan,
+            "bigBuyCnt": self.big_buy_cnt,
+            "bigSellCnt": self.big_sell_cnt,
+            "windows": {"1m": w1m, "3m": w3m, "5m": w5m},
+            "signal": {
+                "code": sig_code,
+                "label": sig_label,
+                "reason": sig_reason,
+            },
+            "best5": self.best5,
+            "recentBig": recent_big,
+            "recentTicks": recent_ticks,
+        }
+
+
+class TickManager:
+    """執行緒安全的逐筆 Tick 訂閱管理器（HTTP 請求排隊 -> COM STA 執行緒訂閱，自動 LRU 退訂）"""
+
+    def __init__(self) -> None:
+        self._lock = threading.RLock()
+        self.books: Dict[str, TickBook] = {}
+        self.idx_to_meta: Dict[Tuple[int, int], Tuple[str, float]] = {}
+        self.active_subs: List[str] = []  # LRU 順序：尾端為最新使用
+        self.cmd_queue: "queue.Queue[Tuple[str, str]]" = queue.Queue()
+
+    def register_meta(self, market_no: int, stock_idx: int, sym: str, scale: float, name: str = "", ref_px: float = 0.0) -> None:
+        code = sym.strip().upper()
+        with self._lock:
+            self.idx_to_meta[(int(market_no), int(stock_idx))] = (code, scale if scale > 0 else 100.0)
+            bk = self.books.get(code)
+            if bk is None:
+                bk = TickBook(code, name=name, ref_px=ref_px)
+                self.books[code] = bk
+            else:
+                if name:
+                    bk.name = name
+                if ref_px > 0:
+                    bk.ref_px = ref_px
+
+    def request_symbol_and_wait(self, raw_sym: str, wait_sec: float = 1.15) -> TickBook:
+        sym = re.sub(r"^[to](?=\d{4,6}[A-Za-z]?$)", "", str(raw_sym or "").strip(), flags=re.I).upper()
+        need_sub = False
+        with self._lock:
+            bk = self.books.get(sym)
+            if bk is None:
+                bk = TickBook(sym)
+                self.books[sym] = bk
+            bk.last_access_ts = time.time()
+            if sym not in self.active_subs:
+                need_sub = True
+            else:
+                # 更新 LRU 順位
+                self.active_subs.remove(sym)
+                self.active_subs.append(sym)
+        if need_sub:
+            self.cmd_queue.put(("sub_tick", sym))
+            bk.ready_event.wait(timeout=wait_sec)
+            # 稍微多等 0.18s 讓當日歷史回補批次進來更完整
+            if bk.ready_event.is_set() and len(bk.ticks) < 5:
+                time.sleep(0.18)
+        return bk
+
+    def on_tick_event(
+        self,
+        market_no: int,
+        stock_idx: int,
+        ptr: int,
+        date_int: int,
+        timehms: int,
+        bid_raw: int,
+        ask_raw: int,
+        close_raw: int,
+        qty: int,
+        simulate: int,
+    ) -> None:
+        with self._lock:
+            meta = self.idx_to_meta.get((int(market_no), int(stock_idx)))
+            if not meta:
+                return
+            sym, scale = meta
+            bk = self.books.get(sym)
+            if bk is None:
+                bk = TickBook(sym)
+                self.books[sym] = bk
+            bk.add_tick(
+                ptr=int(ptr),
+                date_int=int(date_int),
+                timehms=int(timehms),
+                bid_px=float(bid_raw) / scale if bid_raw > 0 else 0.0,
+                ask_px=float(ask_raw) / scale if ask_raw > 0 else 0.0,
+                close_px=float(close_raw) / scale if close_raw > 0 else 0.0,
+                qty=int(qty),
+                simulate=int(simulate),
+            )
+
+    def on_best5_event(
+        self,
+        market_no: int,
+        stock_idx: int,
+        bids_raw: List[Tuple[int, int]],
+        asks_raw: List[Tuple[int, int]],
+        simulate: int,
+    ) -> None:
+        with self._lock:
+            meta = self.idx_to_meta.get((int(market_no), int(stock_idx)))
+            if not meta:
+                return
+            sym, scale = meta
+            bk = self.books.get(sym)
+            if bk is None:
+                bk = TickBook(sym)
+                self.books[sym] = bk
+            bids = [[round(float(p) / scale, 4), int(q)] for p, q in bids_raw if p > 0 and q > 0]
+            asks = [[round(float(p) / scale, 4), int(q)] for p, q in asks_raw if p > 0 and q > 0]
+            bk.set_best5(bids=bids, asks=asks, simulate=int(simulate))
+
+    def mark_subscribed(self, sym: str) -> Optional[str]:
+        """記錄成功訂閱並於超過上限時回傳應退訂的最舊商品代號"""
+        with self._lock:
+            if sym in self.active_subs:
+                self.active_subs.remove(sym)
+            self.active_subs.append(sym)
+            if len(self.active_subs) > SKCOM_MAX_TICK_SUBS:
+                return self.active_subs.pop(0)
+            return None
+
+    def clear_active_subs(self) -> None:
+        with self._lock:
+            self.active_subs.clear()
+
+    def build_response(self, sym: str, quote_item: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+        with self._lock:
+            bk = self.books.get(sym)
+            if bk is None:
+                return {"ok": False, "symbol": sym, "error": "尚無此檔逐筆資料"}
+            res = bk.build_signal_payload(quote_item)
+            res["activeTickSubs"] = list(self.active_subs)
+            return res
+
+
 class QuoteStore:
     """執行緒安全的記憶體報價快取（群益 SKCOM 毫秒級優先 ＋ 台灣本機 MIS 全池 160 檔補齊）"""
 
@@ -128,6 +580,7 @@ class QuoteStore:
         self.mis_count: int = 0
         self.skcom_count: int = 0
         self.started_at: float = time.time()
+        self.tick_mgr = TickManager()
 
     def register_pool_tokens(self, tokens: List[str]) -> None:
         with self._lock:
@@ -332,7 +785,7 @@ class QuoteStore:
                 tsmc_part = f" · 台積電 {q_tsmc['p']}" if q_tsmc else ""
                 txf_part = f" · 台指期 {int(round(txf_px))}" if txf_px else ""
                 msg = (
-                    f"⚡ 群益＋全池即時連線正常（共 {len(self.quotes)} 檔：群益毫秒 {sk_n} ＋ 本機MIS {mis_n}"
+                    f"⚡ 群益＋Tick＋全池連線正常（共 {len(self.quotes)} 檔：群益毫秒 {sk_n} ＋ 本機MIS {mis_n}"
                     f" · 股期 {len(self.futures)} 組{tsmc_part}{txf_part}）"
                 )
             else:
@@ -340,6 +793,8 @@ class QuoteStore:
             return {
                 "ok": self.connected or ready,
                 "ready": ready,
+                "version": "9.11",
+                "supportsTicks": True,
                 "source": "capital_skcom",
                 "status": self.last_status,
                 "tunnelUrl": self.tunnel_url,
@@ -364,8 +819,8 @@ class QuoteStore:
 def fetch_initial_pool_from_data_json(data_json_url: str) -> Tuple[List[str], List[str]]:
     """
     回傳 (skcom_single_page_syms <= 96, all_mis_tokens)
-    - skcom_single_page_syms：嚴格 ≤ 96 檔，保留給 TSEA / OTCA / TX00 + 前 93 檔核心高量個股（零權證浪費額度！）
-    - all_mis_tokens：全池 160 檔個股 + 主力權證，由台灣本機 IP 每 6 秒全數補齊！
+    - skcom_single_page_syms：嚴格 ≤ 96 檔，保留給 TSEA / OTCA / TX00 + 前 93 檔核心高量個股
+    - all_mis_tokens：全池 160 檔個股 + 主力權證，由台灣本機 IP 每 6 秒全數補齊
     """
     skcom_syms: List[str] = ["TSEA", "OTCA", "TX00"]
     skcom_seen: Set[str] = set(skcom_syms)
@@ -397,7 +852,6 @@ def fetch_initial_pool_from_data_json(data_json_url: str) -> Tuple[List[str], Li
         with urllib.request.urlopen(req, timeout=10) as resp:
             payload = json.loads(resp.read().decode("utf-8"))
         stocks = payload.get("stocks") or []
-        # 1) 全池 160 檔個股優先放進 SKCOM 單頁 96 檔（依成交值/排序前 93 檔）＋ 全部放進 MIS 全池
         for s in stocks:
             sid = str(s.get("id") or "").strip().upper()
             if not sid:
@@ -406,7 +860,6 @@ def fetch_initial_pool_from_data_json(data_json_url: str) -> Tuple[List[str], Li
             pfx = "o" if mkt == "tpex" else "t"
             add_mis(pfx + sid)
             add_sk(sid)
-        # 2) 主力權證放進 MIS 全池（不佔 SKCOM 寶貴 100 檔額度）
         w_cnt = 0
         for s in stocks:
             if w_cnt >= 60:
@@ -432,15 +885,36 @@ def fetch_initial_pool_from_data_json(data_json_url: str) -> Tuple[List[str], Li
 
 def _make_ssl_ctx() -> ssl.SSLContext:
     ctx = ssl.create_default_context()
+    # TWSE MIS 偶爾在 Windows Python 3.12 嚴格憑證驗證下拒連，降級相容設定確保本機補齊成功
+    ctx.check_hostname = False
+    ctx.verify_mode = ssl.CERT_NONE
     return ctx
 
 
 def run_local_mis_and_taifex_poller(store: QuoteStore, stop_event: threading.Event) -> None:
     """
-    台灣本機 IP 補齊執行緒（每 6 秒補全池 160 檔 TWSE/TPEx MIS ＋ 每 15 秒補全市場 TAIFEX 個股期貨）
-    讓 160/160 檔個股與全部個股期貨 100% 全部對上盤中即時價，且群益核心 96 檔仍由 SKCOM 毫秒覆蓋！
+    台灣本機 IP 補齊執行緒（含 Cookie 暖機）：
+    每 6 秒補全池 160 檔 TWSE/TPEx MIS ＋ 每 18 秒補全市場 TAIFEX 個股期貨。
     """
     ssl_ctx = _make_ssl_ctx()
+    cj = http.cookiejar.CookieJar()
+    opener = urllib.request.build_opener(
+        urllib.request.HTTPCookieProcessor(cj),
+        urllib.request.HTTPSHandler(context=ssl_ctx),
+    )
+
+    def prime_mis_cookie() -> None:
+        try:
+            req_p = urllib.request.Request(
+                "https://mis.twse.com.tw/stock/fibest.jsp",
+                headers={"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"},
+            )
+            with opener.open(req_p, timeout=5) as _:
+                pass
+        except Exception:
+            pass
+
+    prime_mis_cookie()
     loop_idx = 0
     while not stop_event.is_set():
         loop_idx += 1
@@ -453,10 +927,10 @@ def run_local_mis_and_taifex_poller(store: QuoteStore, stop_event: threading.Eve
                     for tok in tokens
                 ]
                 mis_ok = 0
-                for i in range(0, len(ex_list), 60):
+                for i in range(0, len(ex_list), 55):
                     if stop_event.is_set():
                         break
-                    chunk = ex_list[i : i + 60]
+                    chunk = ex_list[i : i + 55]
                     url = f"https://mis.twse.com.tw/stock/api/getStockInfo.jsp?ex_ch={'|'.join(chunk)}&json=1&delay=0&_={int(time.time()*1000)}"
                     req = urllib.request.Request(
                         url,
@@ -467,7 +941,7 @@ def run_local_mis_and_taifex_poller(store: QuoteStore, stop_event: threading.Eve
                         },
                     )
                     try:
-                        with urllib.request.urlopen(req, timeout=5, context=ssl_ctx) as resp:
+                        with opener.open(req, timeout=5) as resp:
                             payload = json.loads(resp.read().decode("utf-8", errors="ignore"))
                         rows = payload.get("msgArray") or []
                         for r in rows:
@@ -525,10 +999,12 @@ def run_local_mis_and_taifex_poller(store: QuoteStore, stop_event: threading.Eve
                             mis_ok += 1
                     except Exception:
                         continue
+                if mis_ok == 0 and loop_idx % 5 == 0:
+                    prime_mis_cookie()
                 if loop_idx == 1 or loop_idx % 50 == 0:
                     log(f"[MIS-Local] ✅ 台灣本機補齊全池報價 {mis_ok} 檔（總記憶體 {len(store.quotes)} 檔）")
 
-            # 每 3 圈（約 18 秒）由台灣本機 IP 補齊期交所全部個股期貨（330+ 組契約一次拿滿！）
+            # 每 3 圈（約 18 秒）由台灣本機 IP 補齊期交所全部個股期貨
             if loop_idx == 1 or loop_idx % 3 == 0:
                 try:
                     stf_req = urllib.request.Request(
@@ -541,7 +1017,7 @@ def run_local_mis_and_taifex_poller(store: QuoteStore, stop_event: threading.Eve
                             "Referer": "https://mis.taifex.com.tw/futures/RegularSession/EquityIndices/FuturesDomestic/",
                         },
                     )
-                    with urllib.request.urlopen(stf_req, timeout=6, context=ssl_ctx) as resp:
+                    with opener.open(stf_req, timeout=6) as resp:
                         fdata = json.loads(resp.read().decode("utf-8", errors="ignore"))
                     qlist = (fdata.get("RtData") or {}).get("QuoteList") or []
                     by_code: Dict[str, Dict[str, Any]] = {}
@@ -697,7 +1173,7 @@ def run_hidden_tunnel_manager(
             stop_event.wait(5.0)
 
 
-def make_http_handler(store: QuoteStore, auth_token: str):
+def make_http_handler(store: QuoteStore, auth_token: str, dry_run: bool = False):
     class BridgeHandler(BaseHTTPRequestHandler):
         def log_message(self, fmt: str, *args: Any) -> None:
             pass
@@ -741,6 +1217,23 @@ def make_http_handler(store: QuoteStore, auth_token: str):
                 self._send_json(200, store.build_health_response())
                 return
 
+            # 新增：隨點即查單檔「逐筆 Tick 訊號 × 即時五檔」（/?ticks=2330）
+            tick_sym = (qs.get("ticks") or qs.get("tick") or [""])[0].strip()
+            if tick_sym:
+                clean_sym = re.sub(r"^[to](?=\d{4,6}[A-Za-z]?$)", "", tick_sym, flags=re.I).upper()
+                if not re.match(r"^[A-Z0-9]{2,8}$", clean_sym):
+                    self._send_json(400, {"ok": False, "error": "無效的商品代號"})
+                    return
+                if not dry_run and not store.stocks_ready:
+                    self._send_json(503, {"ok": False, "symbol": clean_sym, "error": f"群益行情尚未就緒（{store.last_status}）"})
+                    return
+                store.tick_mgr.request_symbol_and_wait(clean_sym, wait_sec=0.1 if dry_run else 1.2)
+                with store._lock:
+                    q_item = store.quotes.get(clean_sym)
+                payload = store.tick_mgr.build_response(clean_sym, q_item)
+                self._send_json(200 if payload.get("ok") else 503, payload)
+                return
+
             raw_syms = (qs.get("symbols") or [""])[0].strip()
             tokens = [s.strip() for s in raw_syms.split(",") if s.strip()] if raw_syms else []
             want_futures = (qs.get("futures") or [""])[0] == "1"
@@ -779,7 +1272,7 @@ def run_capital_com_loop(
     skcom_single_page_syms: List[str],
     stop_event: threading.Event,
 ) -> None:
-    """Windows COM STA 主迴圈（嚴守群益單頁 100 檔官方上限：單頁 96 檔毫秒級推播）"""
+    """Windows COM STA 主迴圈（單頁 96 檔毫秒報價 ＋ 隨點隨查逐筆 Tick × 五檔）"""
     if sys.platform != "win32":
         store.last_status = "目前非 Windows 環境"
         log(f"[Bridge] {store.last_status}")
@@ -834,18 +1327,111 @@ def run_capital_com_loop(
                     store.stocks_ready = True
                     flags["ready"] = True
                     flags["need_resubscribe"] = True
-                    store.last_status = "商品下載就緒，群益毫秒＋全池即時推播中"
-                    log("[SKQuote] ✅ 3003 就緒！開始單頁訂閱核心 96 檔毫秒即時...")
+                    store.tick_mgr.clear_active_subs()
+                    store.last_status = "商品下載就緒，群益毫秒＋逐筆 Tick 服務中"
+                    log("[SKQuote] ✅ 3003 就緒！開始單頁訂閱核心 96 檔（＋ 隨點即查 Tick/五檔）...")
                 elif nKind == 3002:
                     store.connected = False
                     store.stocks_ready = False
                     flags["ready"] = False
                     flags["disconnected"] = True
+                    store.tick_mgr.clear_active_subs()
                     store.last_status = f"報價主機斷線 (3002, code={nCode})，自動重連中..."
                     log(f"[SKQuote] ⚠ {store.last_status}")
 
             def OnNotifyQuoteLONG(self, sMarketNo: int, nIndex: int) -> None:
                 dirty_indices.add((int(sMarketNo), int(nIndex)))
+
+            def OnNotifyHistoryTicksLONG(
+                self,
+                sMarketNo: int,
+                nIndex: int,
+                nPtr: int,
+                nDate: int,
+                nTimehms: int,
+                nTimemillismicros: int,
+                nBid: int,
+                nAsk: int,
+                nClose: int,
+                nQty: int,
+                nSimulate: int,
+            ) -> None:
+                try:
+                    store.tick_mgr.on_tick_event(
+                        sMarketNo, nIndex, nPtr, nDate, nTimehms, nBid, nAsk, nClose, nQty, nSimulate
+                    )
+                except Exception:
+                    pass
+
+            def OnNotifyTicksLONG(
+                self,
+                sMarketNo: int,
+                nIndex: int,
+                nPtr: int,
+                nDate: int,
+                nTimehms: int,
+                nTimemillismicros: int,
+                nBid: int,
+                nAsk: int,
+                nClose: int,
+                nQty: int,
+                nSimulate: int,
+            ) -> None:
+                try:
+                    store.tick_mgr.on_tick_event(
+                        sMarketNo, nIndex, nPtr, nDate, nTimehms, nBid, nAsk, nClose, nQty, nSimulate
+                    )
+                except Exception:
+                    pass
+
+            def OnNotifyBest5LONG(
+                self,
+                sMarketNo: int,
+                nIndex: int,
+                nBestBid1: int,
+                nBestBidQty1: int,
+                nBestBid2: int,
+                nBestBidQty2: int,
+                nBestBid3: int,
+                nBestBidQty3: int,
+                nBestBid4: int,
+                nBestBidQty4: int,
+                nBestBid5: int,
+                nBestBidQty5: int,
+                nExtendBid: int,
+                nExtendBidQty: int,
+                nBestAsk1: int,
+                nBestAskQty1: int,
+                nBestAsk2: int,
+                nBestAskQty2: int,
+                nBestAsk3: int,
+                nBestAskQty3: int,
+                nBestAsk4: int,
+                nBestAskQty4: int,
+                nBestAsk5: int,
+                nBestAskQty5: int,
+                nExtendAsk: int,
+                nExtendAskQty: int,
+                nSimulate: int,
+            ) -> None:
+                try:
+                    bids = [
+                        (nBestBid1, nBestBidQty1),
+                        (nBestBid2, nBestBidQty2),
+                        (nBestBid3, nBestBidQty3),
+                        (nBestBid4, nBestBidQty4),
+                        (nBestBid5, nBestBidQty5),
+                    ]
+                    asks = [
+                        (nBestAsk1, nBestAskQty1),
+                        (nBestAsk2, nBestAskQty2),
+                        (nBestAsk3, nBestAskQty3),
+                        (nBestAsk4, nBestAskQty4),
+                        (nBestAsk5, nBestAskQty5),
+                    ]
+                    store.tick_mgr.on_best5_event(sMarketNo, nIndex, bids, asks, nSimulate)
+                except Exception:
+                    pass
 
         reply_handler = ReplyEventHandler()
         quote_handler = QuoteEventHandler()
@@ -874,7 +1460,6 @@ def run_capital_com_loop(
             f"({skC.SKCenterLib_GetReturnCodeMessage(conn_code)})"
         )
 
-        # 嚴格單頁（PageNo = 1，最多 96 檔）避免超過群益一般用戶 100 檔上限被靜默截斷！
         page1_syms = skcom_single_page_syms[:SKCOM_SINGLE_PAGE_MAX]
 
         def subscribe_single_page() -> None:
@@ -892,10 +1477,21 @@ def run_capital_com_loop(
                     p_stock = sk.SKSTOCKLONG()
                     p_stock, rc = skQ.SKQuoteLib_GetStockByNoLONG(sym, p_stock)
                     if rc == 0:
+                        dec = getattr(p_stock, "sDecimal", 2)
+                        scale = float(10 ** max(0, int(dec or 0))) or 100.0
+                        ref_px = round(float(getattr(p_stock, "nRef", 0)) / scale, 4)
+                        store.tick_mgr.register_meta(
+                            market_no=getattr(p_stock, "sMarketNo", 0),
+                            stock_idx=getattr(p_stock, "nStockIdx", 0),
+                            sym=getattr(p_stock, "bstrStockNo", sym),
+                            scale=scale,
+                            name=getattr(p_stock, "bstrStockName", ""),
+                            ref_px=ref_px,
+                        )
                         store.update_from_skstock(
                             stock_no=getattr(p_stock, "bstrStockNo", sym),
                             stock_name=getattr(p_stock, "bstrStockName", ""),
-                            decimal_digits=getattr(p_stock, "sDecimal", 2),
+                            decimal_digits=dec,
                             close_raw=getattr(p_stock, "nClose", 0),
                             open_raw=getattr(p_stock, "nOpen", 0),
                             high_raw=getattr(p_stock, "nHigh", 0),
@@ -910,7 +1506,54 @@ def run_capital_com_loop(
                         warmed += 1
                 except Exception:
                     continue
-            log(f"[SKQuote] ✅ 單頁訂閱 {len(page1_syms)} 檔完成（即時暖機 {warmed} 檔，100% 在額度內）")
+            log(f"[SKQuote] ✅ 單頁訂閱 {len(page1_syms)} 檔完成（即時暖機 {warmed} 檔，Tick/五檔隨點隨查已就緒）")
+
+        def handle_tick_subscribe(sym: str) -> None:
+            try:
+                p_stock = sk.SKSTOCKLONG()
+                p_stock, rc = skQ.SKQuoteLib_GetStockByNoLONG(sym, p_stock)
+                if rc == 0:
+                    dec = getattr(p_stock, "sDecimal", 2)
+                    scale = float(10 ** max(0, int(dec or 0))) or 100.0
+                    ref_px = round(float(getattr(p_stock, "nRef", 0)) / scale, 4)
+                    store.tick_mgr.register_meta(
+                        market_no=getattr(p_stock, "sMarketNo", 0),
+                        stock_idx=getattr(p_stock, "nStockIdx", 0),
+                        sym=getattr(p_stock, "bstrStockNo", sym),
+                        scale=scale,
+                        name=getattr(p_stock, "bstrStockName", ""),
+                        ref_px=ref_px,
+                    )
+                    # 先順手更新即時報價快照（就算此檔在 96 檔之外也能立刻拿到 SKCOM 價格！）
+                    store.update_from_skstock(
+                        stock_no=getattr(p_stock, "bstrStockNo", sym),
+                        stock_name=getattr(p_stock, "bstrStockName", ""),
+                        decimal_digits=dec,
+                        close_raw=getattr(p_stock, "nClose", 0),
+                        open_raw=getattr(p_stock, "nOpen", 0),
+                        high_raw=getattr(p_stock, "nHigh", 0),
+                        low_raw=getattr(p_stock, "nLow", 0),
+                        ref_raw=getattr(p_stock, "nRef", 0),
+                        up_raw=getattr(p_stock, "nUp", 0),
+                        down_raw=getattr(p_stock, "nDown", 0),
+                        bid_raw=getattr(p_stock, "nBid", 0),
+                        ask_raw=getattr(p_stock, "nAsk", 0),
+                        total_qty=getattr(p_stock, "nTQty", 0),
+                    )
+                evict_sym = store.tick_mgr.mark_subscribed(sym)
+                if evict_sym and evict_sym != sym:
+                    try:
+                        skQ.SKQuoteLib_CancelRequestTicks(evict_sym)
+                        log(f"[SKTick] 自動退訂最舊 Tick：{evict_sym}")
+                    except Exception:
+                        pass
+                res_page, t_rc = skQ.SKQuoteLib_RequestTicks(-1, sym)
+                if t_rc != 0:
+                    # 部分舊版 SKCOM 不接受 -1，退回 page=0 重試
+                    res_page, t_rc = skQ.SKQuoteLib_RequestTicks(0, sym)
+                log(f"[SKTick] 訂閱逐筆 Tick＋五檔：{sym} (page={res_page}, rc={t_rc})")
+            except Exception as exc:
+                log(f"[SKTick] 訂閱 {sym} 異常：{exc}")
 
         while not stop_event.is_set():
             pythoncom.PumpWaitingMessages()
@@ -924,6 +1567,15 @@ def run_capital_com_loop(
             if flags["ready"] and flags["need_resubscribe"]:
                 flags["need_resubscribe"] = False
                 subscribe_single_page()
+
+            if flags["ready"]:
+                while True:
+                    try:
+                        cmd, sym = store.tick_mgr.cmd_queue.get_nowait()
+                    except queue.Empty:
+                        break
+                    if cmd == "sub_tick":
+                        handle_tick_subscribe(sym)
 
             if dirty_indices:
                 batch = list(dirty_indices)
@@ -962,9 +1614,33 @@ def run_capital_com_loop(
         pythoncom.CoUninitialize()
 
 
+def _seed_dry_run_ticks(store: QuoteStore) -> None:
+    store.tick_mgr.register_meta(0, 1, "2330", 100.0, name="台積電", ref_px=1180.0)
+    d_int = int(tw_now().strftime("%Y%m%d"))
+    sample_ticks = [
+        (1, 90105, 118000, 118500, 118500, 12),
+        (2, 90530, 118000, 118500, 118000, 8),
+        (3, 91210, 118000, 118500, 118500, 25),
+        (4, 100112, 118000, 118500, 118500, 18),
+        (5, 100220, 118000, 118500, 118500, 42),
+        (6, 100305, 118500, 119000, 119000, 35),
+        (7, 100410, 118500, 119000, 118500, 6),
+        (8, 100445, 118500, 119000, 119000, 55),
+    ]
+    for ptr, t_hms, bid_r, ask_r, cls_r, qty in sample_ticks:
+        store.tick_mgr.on_tick_event(0, 1, ptr, d_int, t_hms, bid_r, ask_r, cls_r, qty, 0)
+    store.tick_mgr.on_best5_event(
+        0, 1,
+        bids_raw=[(118500, 240), (118000, 510), (117500, 320), (117000, 280), (116500, 190)],
+        asks_raw=[(119000, 130), (119500, 180), (120000, 420), (120500, 150), (121000, 110)],
+        simulate=0,
+    )
+    store.tick_mgr.mark_subscribed("2330")
+
+
 def main() -> None:
-    parser = argparse.ArgumentParser(description="群益 API 即時行情橋接服務（v9.8）")
-    parser.add_argument("--dry-run", action="store_true", help="僅測試本機 HTTP 與假報價（不連 SKCOM）")
+    parser = argparse.ArgumentParser(description="群益 API 即時行情＋逐筆 Tick 橋接服務（v9.11）")
+    parser.add_argument("--dry-run", action="store_true", help="僅測試本機 HTTP 與假報價/Tick（不連 SKCOM）")
     parser.add_argument("--with-tunnel", action="store_true", help="背景無黑框自動啟動 cloudflared 並註冊最新網址至 Worker")
     args = parser.parse_args()
 
@@ -990,11 +1666,12 @@ def main() -> None:
         store.stocks_ready = True
         store.last_status = "Dry-Run 模擬模式"
         store.update_from_skstock("TSEA", "加權指數", 2, 3812345, 3800000, 3820000, 3795000, 3804000, 0, 0, 0, 0, 0)
-        store.update_from_skstock("2330", "台積電", 2, 118500, 118000, 119000, 117500, 118000, 129500, 106500, 118000, 118500, 28500)
+        store.update_from_skstock("2330", "台積電", 2, 119000, 118000, 119000, 117500, 118000, 129500, 106500, 118500, 119000, 28500)
         store.update_from_skstock("TX00", "台指期近月", 0, 38100, 38020, 38160, 37980, 37980, 41778, 34182, 38099, 38101, 64200)
         store.update_from_skstock("CDF00", "台積電期", 2, 118600, 118100, 119100, 117600, 118000, 129500, 106500, 118500, 118600, 3100)
+        _seed_dry_run_ticks(store)
 
-    handler_cls = make_http_handler(store, token)
+    handler_cls = make_http_handler(store, token, dry_run=args.dry_run)
     try:
         httpd = ThreadingHTTPServer((host, port), handler_cls)
     except OSError as exc:
@@ -1005,7 +1682,7 @@ def main() -> None:
     http_thread.start()
 
     log("=" * 60)
-    log(f"⚡ 群益 API 行情橋接 v9.8 已啟動：http://{host}:{port}")
+    log(f"⚡ 群益 API 行情＋Tick 橋接 v9.11 已啟動：http://{host}:{port}")
     log(f"🔐 Token 防護：{'已啟用' if token else '未設定'} ｜ 內建無黑框通道：{'開啟' if auto_tunnel else '關閉'}")
     log("=" * 60)
 
@@ -1041,7 +1718,7 @@ def main() -> None:
     skcom_syms, mis_tokens = fetch_initial_pool_from_data_json(data_json_url)
     store.register_pool_tokens(mis_tokens)
 
-    # 啟動台灣本機 IP 全池補齊執行緒（確保 160/160 檔個股＋330+ 股期 100% 全部對上盤中即時價！）
+    # 啟動台灣本機 IP 全池補齊執行緒（含 Cookie 暖機，補齊全 160 股與 330+ 股期）
     mis_thread = threading.Thread(
         target=run_local_mis_and_taifex_poller,
         args=(store, stop_event),

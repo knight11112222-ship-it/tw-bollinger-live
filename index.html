@@ -3861,6 +3861,44 @@
     color: var(--text-muted);
   }
 
+  /* v9.11: 群益即時逐筆 Tick 主力訊號 × 五檔掛單 */
+  .tick-card { border-color: var(--border-strong); }
+  .tick-head-row { display:flex; align-items:center; justify-content:space-between; gap:6px; flex-wrap:wrap; margin-bottom:8px; }
+  .tick-head-actions { display:flex; align-items:center; gap:5px; flex-wrap:wrap; }
+  .tick-verdict {
+    display:flex; align-items:flex-start; justify-content:space-between; gap:8px;
+    padding:8px 10px; border-radius:10px; border:1px solid var(--border);
+    background:var(--bg-sub); margin-bottom:8px;
+  }
+  .tick-verdict.sig-ignite { border-color:rgba(242,102,102,0.45); background:rgba(242,102,102,0.10); }
+  .tick-verdict.sig-bull { border-color:rgba(45,212,160,0.40); background:rgba(45,212,160,0.09); }
+  .tick-verdict.sig-dump { border-color:rgba(245,158,11,0.50); background:rgba(245,158,11,0.11); }
+  .tick-verdict.sig-weak { border-color:rgba(52,211,153,0.40); background:rgba(16,185,129,0.08); }
+  .tick-verdict-lbl { font-size:13px; font-weight:800; color:var(--text-strong); line-height:1.3; }
+  .tick-verdict-rsn { font-size:11.5px; color:var(--text-sub); line-height:1.45; margin-top:2px; }
+  .tick-kpi-grid { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:6px; margin-bottom:8px; }
+  @media (max-width:640px) { .tick-kpi-grid { grid-template-columns:repeat(2,minmax(0,1fr)); } }
+  .tick-kpi {
+    padding:7px 8px; border-radius:9px; background:var(--bg-sub); border:1px solid var(--border);
+    display:flex; flex-direction:column; gap:2px; min-width:0;
+  }
+  .tick-kpi-l { font-size:10px; color:var(--text-muted); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .tick-kpi-v { font-size:13.5px; font-weight:800; font-family:var(--font-mono); color:var(--text-strong); line-height:1.25; }
+  .tick-kpi-s { font-size:10px; color:var(--text-sub); font-family:var(--font-mono); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .tick-bar-wrap { display:flex; align-items:center; gap:6px; margin-bottom:8px; font-size:10.5px; font-family:var(--font-mono); }
+  .tick-bar-track { flex:1; height:7px; border-radius:999px; overflow:hidden; display:flex; background:var(--bg-sub); }
+  .tick-bar-buy { background:var(--up-text); height:100%; transition:width .25s ease; }
+  .tick-bar-sell { background:var(--down-text); height:100%; transition:width .25s ease; }
+  .tick-split { display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-top:8px; }
+  @media (max-width:640px) { .tick-split { grid-template-columns:1fr; } }
+  .tick-subbox { padding:8px; border-radius:9px; background:var(--bg-sub); border:1px solid var(--border); min-width:0; }
+  .tick-subbox-h { display:flex; align-items:center; justify-content:space-between; gap:4px; font-size:11px; font-weight:700; color:var(--text-strong); margin-bottom:5px; }
+  .b5-tbl, .big-tbl { width:100%; border-collapse:collapse; font-size:11px; font-family:var(--font-mono); }
+  .b5-tbl th, .b5-tbl td, .big-tbl th, .big-tbl td { padding:2.5px 3px; border-bottom:1px solid var(--border); }
+  .b5-tbl tr:last-child td, .big-tbl tr:last-child td { border-bottom:none; }
+  .b5-bar-cell { position:relative; }
+  .b5-bg { position:absolute; top:1px; bottom:1px; border-radius:3px; opacity:0.16; pointer-events:none; }
+
 </style>
 </head>
 <body>
@@ -4093,6 +4131,8 @@
         <div id="tvOfficialMount" style="width:100%;height:100%;"></div>
         <button class="tv-full-exit" id="btnTvOfficialExitFull">✕ 結束全螢幕</button>
       </div>
+
+      <div class="info-card tick-card" id="dLiveTickCard" style="padding:11px;margin-bottom:11px;display:none;"></div>
 
       <div class="info-card" style="padding:11px;">
         <h3>
@@ -10822,6 +10862,353 @@
     openDetail(nextId, true);
   }
 
+  // =========================================================================
+  // v9.11: 群益 API 逐筆 Tick 主力訊號 × 即時五檔（隨點即查 ＋ 一鍵複製給 AI 判讀）
+  // =========================================================================
+  const detailTickState = {
+    stockId: "",
+    timer: null,
+    fetching: false,
+    cache: new Map(), // stockId -> { data, ts }
+    expanded: true,
+    lastErr: "",
+    needUpgrade: false,
+  };
+
+  function stopDetailTickPolling() {
+    if (detailTickState.timer) {
+      clearInterval(detailTickState.timer);
+      detailTickState.timer = null;
+    }
+    detailTickState.stockId = "";
+    detailTickState.fetching = false;
+  }
+
+  function fmtTickWan(v) {
+    const n = Number(v) || 0;
+    const abs = Math.abs(n);
+    const sign = n > 0 ? "+" : (n < 0 ? "-" : "");
+    if (abs >= 10000) return `${sign}${(abs / 10000).toFixed(2)}億`;
+    return `${sign}${Math.round(abs).toLocaleString()}萬`;
+  }
+
+  function renderDetailTickCard(stockId) {
+    const card = document.getElementById("dLiveTickCard");
+    if (!card) return;
+    const sid = stockId || cfg.detailId || "";
+    const hasCapCfg = !!((LIVE_CFG.capitalUrl || "").trim() || ((LIVE_CFG.capitalToken || "").trim().length >= 4 && (LIVE_CFG.workerUrl || "").trim()));
+    if (!sid || !hasCapCfg) {
+      card.style.display = "none";
+      return;
+    }
+    card.style.display = "block";
+    const cached = detailTickState.cache.get(sid);
+    const d = cached ? cached.data : null;
+
+    if (detailTickState.needUpgrade) {
+      card.innerHTML = `
+        <div class="tick-head-row" style="margin-bottom:0;">
+          <strong style="font-size:12.5px;color:var(--text-strong);">⚡ 群益逐筆 Tick 訊號 × 五檔</strong>
+          <div class="tick-head-actions">
+            <span class="pill-tag t-gold">需升級本機橋接 v9.11</span>
+            <button class="btn" id="btnTickRefresh" style="padding:3px 8px;font-size:11px;">🔄 重試</button>
+          </div>
+        </div>
+        <div style="font-size:11.5px;color:var(--text-sub);margin-top:6px;line-height:1.5;">
+          目前電腦跑的是舊版 <code>capital_bridge.py</code>，更新至 <strong>v9.11</strong> 並重啟後，點任何一檔都會即時顯示 VWAP、內外盤大單與即時五檔。
+        </div>
+      `;
+      return;
+    }
+
+    if (!d) {
+      const errTxt = detailTickState.lastErr;
+      card.innerHTML = `
+        <div class="tick-head-row" style="margin-bottom:0;">
+          <strong style="font-size:12.5px;color:var(--text-strong);">⚡ 群益逐筆 Tick 訊號 × 五檔</strong>
+          <div class="tick-head-actions">
+            <span class="pill-tag ${errTxt ? "t-warn" : "t-blue"}">${errTxt ? "未連線" : "訂閱回補中..."}</span>
+            <button class="btn" id="btnTickRefresh" style="padding:3px 8px;font-size:11px;">🔄 刷新</button>
+          </div>
+        </div>
+        ${errTxt ? `<div style="font-size:11px;color:var(--text-muted);margin-top:5px;">${errTxt}（確認電腦群益橋接正在背景執行，點「刷新」即可重試）</div>` : ""}
+      `;
+      return;
+    }
+
+    const sig = d.signal || { code: "neutral", label: "🟡 多空拉鋸觀望", reason: "" };
+    const sigCls = `sig-${sig.code || "neutral"}`;
+    const w5 = (d.windows && d.windows["5m"]) || { outRatio: 50, bigBuyCnt: 0, bigSellCnt: 0, bigNetLots: 0, lots: 0 };
+    const w1 = (d.windows && d.windows["1m"]) || { outRatio: 50, bigNetLots: 0, lots: 0 };
+    const outRat = Math.max(0, Math.min(100, Number(d.outRatio) || 50));
+    const inRat = +(100 - outRat).toFixed(1);
+    const vwapDiff = Number(d.vwapDiffPct) || 0;
+    const bigNetWan = Number(d.bigNetValWan) || 0;
+    const b5 = d.best5 || null;
+    const bigRows = Array.isArray(d.recentBig) ? d.recentBig.slice(0, 6) : [];
+    const liveBadge = isTwMarketOpenNow() ? `🟢 即時 ${d.time || ""}` : `🕒 最後成交 ${d.time || ""}`;
+
+    let b5Html = `<div style="font-size:11px;color:var(--text-muted);padding:6px 0;">等待五檔掛單回傳...</div>`;
+    if (b5 && ((b5.bids && b5.bids.length) || (b5.asks && b5.asks.length))) {
+      const maxQ = Math.max(
+        1,
+        ...(b5.bids || []).map(x => Number(x[1]) || 0),
+        ...(b5.asks || []).map(x => Number(x[1]) || 0)
+      );
+      const rows = [0, 1, 2, 3, 4].map(i => {
+        const bd = (b5.bids || [])[i];
+        const ak = (b5.asks || [])[i];
+        const bq = bd ? Number(bd[1]) || 0 : 0;
+        const aq = ak ? Number(ak[1]) || 0 : 0;
+        const bw = Math.round((bq / maxQ) * 100);
+        const aw = Math.round((aq / maxQ) * 100);
+        return `
+          <tr>
+            <td class="r b5-bar-cell c-up"><span class="b5-bg" style="right:0;width:${bw}%;background:var(--up-text);"></span>${bd ? bq.toLocaleString() : "-"}</td>
+            <td class="r c-up"><strong>${bd ? fmtTwPx(bd[0]) : "-"}</strong></td>
+            <td class="r c-down"><strong>${ak ? fmtTwPx(ak[0]) : "-"}</strong></td>
+            <td class="r b5-bar-cell c-down"><span class="b5-bg" style="left:0;width:${aw}%;background:var(--down-text);"></span>${ak ? aq.toLocaleString() : "-"}</td>
+          </tr>
+        `;
+      }).join("");
+      b5Html = `
+        <table class="b5-tbl">
+          <thead><tr><th class="r">買量</th><th class="r">委買價</th><th class="r">委賣價</th><th class="r">賣量</th></tr></thead>
+          <tbody>${rows}</tbody>
+        </table>
+        <div style="font-size:10.5px;color:var(--text-sub);margin-top:5px;display:flex;justify-content:space-between;gap:4px;flex-wrap:wrap;">
+          <span>買總 <strong class="c-up">${(b5.bidTotal || 0).toLocaleString()}</strong> / 賣總 <strong class="c-down">${(b5.askTotal || 0).toLocaleString()}</strong></span>
+          <span style="color:var(--gold);">${b5.wallHint || ""}</span>
+        </div>
+      `;
+    }
+
+    const bigHtml = bigRows.length ? `
+      <table class="big-tbl">
+        <thead><tr><th>時間</th><th class="r">價位</th><th class="r">張數</th><th class="r">內外</th><th class="r">金額</th></tr></thead>
+        <tbody>
+          ${bigRows.map(r => {
+            const isB = r[3] === "B";
+            const isS = r[3] === "S";
+            const cls = isB ? "c-up" : (isS ? "c-down" : "");
+            return `
+              <tr>
+                <td style="color:var(--text-muted);">${r[0]}</td>
+                <td class="r"><strong>${fmtTwPx(r[1])}</strong></td>
+                <td class="r ${cls}"><strong>${Number(r[2]).toLocaleString()}</strong></td>
+                <td class="r ${cls}">${isB ? "外買" : (isS ? "內賣" : "中")}</td>
+                <td class="r ${cls}">${Math.round(Number(r[4]) || 0).toLocaleString()}萬</td>
+              </tr>
+            `;
+          }).join("")}
+        </tbody>
+      </table>
+    ` : `<div style="font-size:11px;color:var(--text-muted);padding:6px 0;">今日尚無符合門檻（${d.bigThreshold || "≥500萬或≥50張"}）之主力大單。</div>`;
+
+    card.innerHTML = `
+      <div class="tick-head-row">
+        <strong style="font-size:12.5px;color:var(--text-strong);">⚡ 群益即時 Tick 訊號 × 五檔</strong>
+        <div class="tick-head-actions">
+          <span class="pill-tag t-blue" style="font-family:var(--font-mono);">${liveBadge}</span>
+          <button class="btn" id="btnTickRefresh" style="padding:3px 7px;font-size:11px;">🔄</button>
+          <button class="btn btn-gold" id="btnCopyTickAi" style="padding:3px 8px;font-size:11px;">📋 複製給 AI 判讀</button>
+          <button class="btn" id="btnTickToggleDetail" style="padding:3px 7px;font-size:11px;">${detailTickState.expanded ? "▲" : "▼"}</button>
+        </div>
+      </div>
+
+      <div class="tick-verdict ${sigCls}">
+        <div style="min-width:0;flex:1;">
+          <div class="tick-verdict-lbl">${sig.label}</div>
+          <div class="tick-verdict-rsn">${sig.reason || ""}</div>
+        </div>
+        <span style="font-size:10.5px;color:var(--text-muted);font-family:var(--font-mono);white-space:nowrap;">${(d.tickCount || 0).toLocaleString()} 筆</span>
+      </div>
+
+      <div class="tick-kpi-grid">
+        <div class="tick-kpi">
+          <span class="tick-kpi-l">VWAP 均價線</span>
+          <span class="tick-kpi-v">${d.vwap > 0 ? fmtTwPx(d.vwap) : "-"}</span>
+          <span class="tick-kpi-s ${vwapDiff >= 0 ? "c-up" : "c-down"}">${d.vwap > 0 ? `${vwapDiff >= 0 ? "+" : ""}${vwapDiff.toFixed(2)}% ${vwapDiff >= 0 ? "站上" : "跌破"}` : "待成交"}</span>
+        </div>
+        <div class="tick-kpi">
+          <span class="tick-kpi-l">全日外盤主動比</span>
+          <span class="tick-kpi-v ${outRat >= 55 ? "c-up" : (outRat <= 45 ? "c-down" : "")}">${outRat.toFixed(1)}%</span>
+          <span class="tick-kpi-s">外${(d.outLots || 0).toLocaleString()} / 內${(d.inLots || 0).toLocaleString()}</span>
+        </div>
+        <div class="tick-kpi">
+          <span class="tick-kpi-l">主力大單淨額</span>
+          <span class="tick-kpi-v ${bigNetWan > 0 ? "c-up" : (bigNetWan < 0 ? "c-down" : "")}">${fmtTickWan(bigNetWan)}</span>
+          <span class="tick-kpi-s">買${d.bigBuyCnt || 0}筆 / 賣${d.bigSellCnt || 0}筆</span>
+        </div>
+        <div class="tick-kpi">
+          <span class="tick-kpi-l">近 5 分鐘動能</span>
+          <span class="tick-kpi-v ${w5.outRatio >= 58 ? "c-up" : (w5.outRatio <= 42 ? "c-down" : "")}">外 ${Number(w5.outRatio || 50).toFixed(0)}%</span>
+          <span class="tick-kpi-s">大單淨 ${w5.bigNetLots >= 0 ? "+" : ""}${w5.bigNetLots || 0}張 (1分${w1.lots || 0}張)</span>
+        </div>
+      </div>
+
+      <div class="tick-bar-wrap">
+        <span class="c-up">外盤 ${outRat.toFixed(1)}%</span>
+        <div class="tick-bar-track">
+          <div class="tick-bar-buy" style="width:${outRat}%;"></div>
+          <div class="tick-bar-sell" style="width:${inRat}%;"></div>
+        </div>
+        <span class="c-down">內盤 ${inRat.toFixed(1)}%</span>
+      </div>
+
+      ${detailTickState.expanded ? `
+        <div class="tick-split">
+          <div class="tick-subbox">
+            <div class="tick-subbox-h">
+              <span>📊 即時五檔掛單</span>
+              <span style="font-size:10px;color:var(--text-muted);font-weight:500;">${b5 ? `買盤佔 ${b5.imbalancePct}%` : ""}</span>
+            </div>
+            ${b5Html}
+          </div>
+          <div class="tick-subbox">
+            <div class="tick-subbox-h">
+              <span>🐋 最新主力大單</span>
+              <span style="font-size:10px;color:var(--text-muted);font-weight:500;">${d.bigThreshold || "≥500萬/≥50張"}</span>
+            </div>
+            ${bigHtml}
+          </div>
+        </div>
+      ` : ""}
+    `;
+  }
+
+  async function fetchDetailTickOnce(stockId, isInitial = false) {
+    const sid = String(stockId || cfg.detailId || "").trim().toUpperCase();
+    if (!sid || detailTickState.fetching) return;
+    let base = (LIVE_CFG.capitalUrl || "").trim().replace(/\/+$/, "");
+    if (!base && (LIVE_CFG.capitalToken || "").trim().length >= 4 && (LIVE_CFG.workerUrl || "").trim()) {
+      base = await discoverCapitalBridgeUrl(isInitial);
+    }
+    if (!base) {
+      detailTickState.lastErr = "尚未取得群益本機通道網址";
+      renderDetailTickCard(sid);
+      return;
+    }
+
+    detailTickState.fetching = true;
+    try {
+      const ctrl = new AbortController();
+      const timer = setTimeout(() => ctrl.abort(), 3800);
+      const resp = await fetch(buildCapitalBridgeUrl(base, `ticks=${encodeURIComponent(sid)}`), {
+        cache: "no-store",
+        signal: ctrl.signal,
+      });
+      clearTimeout(timer);
+      const data = await resp.json().catch(() => null);
+      if (sid !== cfg.detailId) return;
+      if (!resp.ok || !data || !data.ok) {
+        detailTickState.lastErr = (data && data.error) || `HTTP ${resp.status}`;
+        renderDetailTickCard(sid);
+        return;
+      }
+      // 偵測舊版 capital_bridge.py（v9.8 未實作 ?ticks= 時會回傳 quotes 而沒有 signal）
+      if (!data.signal && data.quotes) {
+        detailTickState.needUpgrade = true;
+        renderDetailTickCard(sid);
+        return;
+      }
+      detailTickState.needUpgrade = false;
+      detailTickState.lastErr = "";
+      detailTickState.cache.set(sid, { data, ts: Date.now() });
+      renderDetailTickCard(sid);
+    } catch (err) {
+      if (sid !== cfg.detailId) return;
+      // 網址可能已換 -> 初次失敗自動從 Worker KV 重抓一次
+      if (isInitial && (LIVE_CFG.capitalToken || "").trim().length >= 4 && (LIVE_CFG.workerUrl || "").trim()) {
+        const refreshed = await discoverCapitalBridgeUrl(true);
+        if (refreshed && refreshed !== base) {
+          detailTickState.fetching = false;
+          return fetchDetailTickOnce(sid, false);
+        }
+      }
+      detailTickState.lastErr = (err && err.name === "AbortError") ? "連線逾時" : ((err && err.message) || "連線失敗");
+      renderDetailTickCard(sid);
+    } finally {
+      detailTickState.fetching = false;
+    }
+  }
+
+  function startDetailTickPolling(stockId) {
+    stopDetailTickPolling();
+    const sid = String(stockId || "").trim().toUpperCase();
+    if (!sid) return;
+    const hasCapCfg = !!((LIVE_CFG.capitalUrl || "").trim() || ((LIVE_CFG.capitalToken || "").trim().length >= 4 && (LIVE_CFG.workerUrl || "").trim()));
+    if (!hasCapCfg) {
+      const card = document.getElementById("dLiveTickCard");
+      if (card) card.style.display = "none";
+      return;
+    }
+    detailTickState.stockId = sid;
+    detailTickState.lastErr = "";
+    renderDetailTickCard(sid);
+    fetchDetailTickOnce(sid, true);
+    detailTickState.timer = setInterval(() => {
+      if (!document.getElementById("detailSheet").classList.contains("open") || cfg.detailId !== sid) {
+        stopDetailTickPolling();
+        return;
+      }
+      if (detailTickState.needUpgrade) return;
+      if (!isTwMarketOpenNow() && !LIVE_CFG.forceOutsideHours) return;
+      fetchDetailTickOnce(sid, false);
+    }, 2500);
+  }
+
+  function copyDetailTickForAi() {
+    const st = findAnyStock(cfg.detailId);
+    const sid = st ? st.id : cfg.detailId;
+    const cached = detailTickState.cache.get(sid);
+    const d = cached ? cached.data : null;
+    if (!d) {
+      showToast("尚未取得逐筆 Tick 資料，請先點刷新");
+      return;
+    }
+    const w1 = (d.windows && d.windows["1m"]) || {};
+    const w3 = (d.windows && d.windows["3m"]) || {};
+    const w5 = (d.windows && d.windows["5m"]) || {};
+    const b5 = d.best5 || null;
+    const tp = st && st.tradePlan;
+    const lines = [
+      `【群益即時 Tick 訊號｜${sid} ${st ? st.name : (d.name || "")}】(${d.date || ""} ${d.time || ""})`,
+      `現價：${d.price} (${d.chgPct >= 0 ? "+" : ""}${d.chgPct}%)${st ? `｜評分：${st.grade} ${st.score}分｜買點：${st.buyTag}` : ""}`,
+      tp ? `作戰區間：進場 ${fmtTwPx(tp.entryLow)}~${fmtTwPx(tp.entryHigh)}｜防守 ${fmtTwPx(tp.stopLoss)}｜T1 ${fmtTwPx(tp.t1)}` : "",
+      `Tick 判讀：${d.signal?.label || ""} — ${d.signal?.reason || ""}`,
+      `均價線 VWAP：${d.vwap}（偏離 ${d.vwapDiffPct >= 0 ? "+" : ""}${d.vwapDiffPct}%）｜總量 ${(d.totalLots || 0).toLocaleString()} 張`,
+      `全日內外盤：外盤 ${d.outRatio}%（外${d.outLots}張 / 內${d.inLots}張）`,
+      `主力大單（${d.bigThreshold || "≥500萬/≥50張"}）：淨額 ${fmtTickWan(d.bigNetValWan)}（買${d.bigBuyCnt}筆 ${fmtTickWan(d.bigBuyValWan)} / 賣${d.bigSellCnt}筆 ${fmtTickWan(-d.bigSellValWan)}）`,
+      `短線節奏：1分外盤 ${w1.outRatio ?? "-"}%(淨大單${w1.bigNetLots ?? 0}張)｜3分外盤 ${w3.outRatio ?? "-"}%(淨大單${w3.bigNetLots ?? 0}張)｜5分外盤 ${w5.outRatio ?? "-"}%(淨大單${w5.bigNetLots ?? 0}張)`,
+      b5 ? `即時五檔：買總 ${b5.bidTotal} 張 vs 賣總 ${b5.askTotal} 張（買佔 ${b5.imbalancePct}% · ${b5.wallHint}）` : "",
+      (d.recentBig && d.recentBig.length)
+        ? `最新主力大單：${d.recentBig.slice(0, 5).map(r => `${r[0]} ${r[3] === "B" ? "外買" : (r[3] === "S" ? "內賣" : "中")}${r[2]}張@${r[1]}(${Math.round(r[4])}萬)`).join("；")}`
+        : "",
+      `請結合我的交易紀律與盤勢幫我判讀：這檔現在該進、等回測還是避開？`
+    ].filter(Boolean);
+    const txt = lines.join("\n");
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(txt)
+        .then(() => showToast("已複製即時 Tick 訊號！直接貼給 AI 就能秒判讀"))
+        .catch(() => {
+          const ta = document.createElement("textarea");
+          ta.value = txt; ta.style.position = "fixed"; ta.style.opacity = "0";
+          document.body.appendChild(ta); ta.select();
+          try { document.execCommand("copy"); showToast("已複製即時 Tick 訊號！直接貼給 AI 就能秒判讀"); }
+          catch (_) { showToast("複製失敗，請手動選取"); }
+          document.body.removeChild(ta);
+        });
+    } else {
+      const ta = document.createElement("textarea");
+      ta.value = txt; ta.style.position = "fixed"; ta.style.opacity = "0";
+      document.body.appendChild(ta); ta.select();
+      try { document.execCommand("copy"); showToast("已複製即時 Tick 訊號！直接貼給 AI 就能秒判讀"); }
+      catch (_) { showToast("複製失敗，請手動選取"); }
+      document.body.removeChild(ta);
+    }
+  }
+
   function openDetail(stockId, keepNavList = false) {
     const st = findAnyStock(stockId);
     if (!st) return;
@@ -10846,6 +11233,7 @@
     renderTvFavBar();
     updateTvToolbarUi();
     renderDetailContent();
+    startDetailTickPolling(stockId);
   }
 
   function renderDetailContent() {
@@ -13020,6 +13408,7 @@ if condition_big and (condition_buyA or condition_buyC) then ret = 1;`;
 
   // Detail Sheet
   function closeDetailSheetClean() {
+    stopDetailTickPolling();
     document.getElementById("detailSheet").classList.remove("open");
     if (window._pendingBgRender) { window._pendingBgRender = false; renderApp(); }
   }
@@ -13036,6 +13425,22 @@ if condition_big and (condition_buyA or condition_buyC) then ret = 1;`;
   document.getElementById("detailSheet").onclick = e => { if (e.target.id === "detailSheet") closeDetailSheetClean(); };
   document.getElementById("detailSheet").addEventListener("click", e => {
     if (window.RiskCoach && window.RiskCoach.handleUiClick(e, getRcCtx())) return;
+    if (e.target.closest("#btnTickRefresh")) {
+      detailTickState.needUpgrade = false;
+      detailTickState.lastErr = "";
+      renderDetailTickCard(cfg.detailId);
+      fetchDetailTickOnce(cfg.detailId, true);
+      return;
+    }
+    if (e.target.closest("#btnTickToggleDetail")) {
+      detailTickState.expanded = !detailTickState.expanded;
+      renderDetailTickCard(cfg.detailId);
+      return;
+    }
+    if (e.target.closest("#btnCopyTickAi")) {
+      copyDetailTickForAi();
+      return;
+    }
     const kbDaysBtn = e.target.closest("[data-kb-days]");
     if (kbDaysBtn) {
       cfg.kbDays = Number(kbDaysBtn.dataset.kbDays) || 1;
