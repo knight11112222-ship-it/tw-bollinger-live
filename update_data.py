@@ -1383,56 +1383,55 @@ def update_rolling_warrant(prev_rec: dict | None, latest_w: dict | None, market_
 # ==============================================================================
 # 3B. 期交所官方免費 OpenAPI：個股期貨（股期）日成交口數、未平倉 OI 與價差
 # ==============================================================================
-# 常見熱門個股期貨備援對照表（當期交所 stockLists HTML 暫時無法連線時自動啟用）
+# 常見熱門個股期貨備援對照表（依期交所官方 stockLists 校正；僅在 stockLists 無法連線時啟用）
 BUILTIN_STF_MAP: dict[str, tuple[str, int]] = {
-    "CDF": ("2330", 2000), "QDF": ("2330", 100),
-    "DHF": ("2454", 2000), "QLF": ("2454", 100),
-    "CLF": ("2317", 2000), "QEF": ("2317", 100),
-    "CEF": ("2308", 2000), "CMF": ("2303", 2000), "CNF": ("2301", 2000),
-    "DNF": ("2382", 2000), "DXF": ("3231", 2000), "GZF": ("3017", 2000),
-    "GXF": ("3324", 2000), "HBF": ("2376", 2000), "DOF": ("2356", 2000),
-    "QVF": ("6669", 100),  "OWF": ("3653", 2000), "QWF": ("3653", 100),
-    "IIF": ("2408", 2000), "DKF": ("2344", 2000), "FQF": ("2337", 2000),
-    "OJF": ("8299", 2000), "QRF": ("8299", 100),  "NLF": ("3260", 2000),
-    "QFF": ("2383", 2000), "RBF": ("6274", 2000), "FRF": ("3037", 2000),
-    "IPF": ("8046", 2000), "IXF": ("3189", 2000), "DUF": ("2313", 2000),
-    "DGF": ("2368", 2000), "GLF": ("4958", 2000), "LMF": ("3044", 2000),
-    "IOF": ("2345", 2000), "QZF": ("3163", 2000), "OYF": ("4979", 2000),
-    "NVF": ("3081", 2000), "QTF": ("3081", 100),  "NEF": ("3105", 2000),
-    "LWF": ("2455", 2000), "PAF": ("8086", 2000), "PBF": ("3491", 2000),
-    "IYF": ("5388", 2000), "KBF": ("6285", 2000), "DLF": ("3034", 2000),
-    "DSF": ("2379", 2000), "IJF": ("3443", 2000), "QUF": ("3443", 100),
-    "NUF": ("3661", 2000), "QSF": ("3661", 100),  "OKF": ("3529", 2000),
-    "OLF": ("5269", 2000), "IRF": ("3711", 2000), "DTF": ("2449", 2000),
-    "NWF": ("3131", 2000), "PFF": ("3583", 2000), "DBF": ("1519", 2000),
-    "OAF": ("1513", 2000), "CAF": ("1503", 2000), "PEF": ("1514", 2000),
-    "CFF": ("1605", 2000), "CZF": ("2603", 2000), "DFF": ("2609", 2000),
-    "DIF": ("2615", 2000), "HSF": ("2618", 2000), "DDF": ("2610", 2000),
-    "FOF": ("2049", 2000), "OHF": ("1590", 2000), "QPF": ("1590", 100),
-    "DQF": ("2354", 2000), "LGF": ("3019", 2000), "GSF": ("2634", 2000),
-    "CKF": ("2881", 2000), "CQF": ("2882", 2000), "FAF": ("2891", 2000),
-    "EHF": ("2886", 2000), "FBF": ("2884", 2000), "FHF": ("2885", 2000),
-    "CBF": ("1301", 2000), "CCF": ("1303", 2000), "CWF": ("2002", 2000),
+    "CDF": ("2330", 2000), "QFF": ("2330", 100),
+    "DVF": ("2454", 2000), "PUF": ("2454", 100),
+    "DHF": ("2317", 2000), "FRF": ("2308", 2000), "RVF": ("2308", 100),
+    "CCF": ("2303", 2000), "FQF": ("2301", 2000), "DKF": ("2382", 2000),
+    "DXF": ("3231", 2000), "RAF": ("3017", 2000), "UHF": ("3017", 100),
+    "PTF": ("3324", 2000), "ULF": ("3324", 100), "GHF": ("2376", 2000),
+    "SLF": ("2376", 100),  "LQF": ("2356", 2000), "PVF": ("6669", 2000),
+    "PWF": ("6669", 100),  "JMF": ("3653", 2000), "RGF": ("3653", 100),
+    "CYF": ("2408", 2000), "FZF": ("2344", 2000), "DIF": ("2337", 2000),
+    "NWF": ("8299", 2000), "QNF": ("8299", 100),  "NDF": ("3260", 2000),
+    "PJF": ("2383", 2000), "SFF": ("2383", 100),  "OVF": ("6274", 2000),
+    "IRF": ("3037", 2000), "LYF": ("8046", 2000), "QSF": ("8046", 100),
+    "IXF": ("3189", 2000), "FTF": ("2313", 2000), "RKF": ("2368", 2000),
+    "VGF": ("2368", 100),  "LUF": ("4958", 2000), "VVF": ("4958", 100),
+    "LBF": ("3044", 2000), "OPF": ("2345", 2000), "SEF": ("2345", 100),
+    "OTF": ("3081", 2000), "NAF": ("3105", 2000), "QIF": ("3105", 100),
+    "GUF": ("2455", 2000), "PRF": ("8086", 2000), "RBF": ("5388", 2000),
+    "KGF": ("6285", 2000), "IOF": ("3034", 2000), "QHF": ("3034", 100),
+    "GJF": ("2379", 2000), "QGF": ("2379", 100),  "JBF": ("3443", 2000),
+    "RWF": ("3443", 100),  "UMF": ("3661", 2000), "UOF": ("3661", 100),
+    "PIF": ("3529", 2000), "RSF": ("3529", 100),  "PHF": ("5269", 2000),
+    "PNF": ("5269", 100),  "OZF": ("3711", 2000), "VPF": ("3711", 100),
+    "GRF": ("2449", 2000), "VOF": ("2449", 100),  "VMF": ("1519", 2000),
+    "VNF": ("1519", 100),  "SDF": ("1513", 2000), "UAF": ("1503", 2000),
+    "CSF": ("1605", 2000), "CZF": ("2603", 2000), "DAF": ("2609", 2000),
+    "QXF": ("2615", 2000), "HSF": ("2618", 2000), "DBF": ("2610", 2000),
+    "FFF": ("2049", 2000), "QMF": ("2049", 100),  "EPF": ("1590", 2000),
+    "GCF": ("2354", 2000), "IMF": ("3019", 2000), "RCF": ("2634", 2000),
+    "OWF": ("6488", 2000), "PBF": ("6488", 100),  "NOF": ("5483", 2000),
+    "CEF": ("2881", 2000), "CKF": ("2882", 2000), "CNF": ("2891", 2000),
+    "CLF": ("2886", 2000), "DNF": ("2884", 2000), "DOF": ("2885", 2000),
+    "CFF": ("1301", 2000), "CAF": ("1303", 2000), "CBF": ("2002", 2000),
 }
 
 
 def fetch_taifex_stf_contract_map(prev_map: dict | None = None) -> dict[str, tuple[str, int]]:
     """
     從期交所 stockLists 取得所有個股期貨契約代碼 -> (標的股票代號, 契約乘數 2000或100) 對照表。
-    自動相容標準股期 (2,000股) 與小型股期 (100股)。
+    精準解析「標準型證券股數/受益權單位」欄位（100 / 2,000），避免小型股期被誤判為 2,000 股，
+    且官方表解析成功時直接以官方為準，不混入過期舊快取造成錯配。
     """
-    mapping: dict[str, tuple[str, int]] = dict(BUILTIN_STF_MAP)
-    if isinstance(prev_map, dict):
-        for k, v in prev_map.items():
-            if isinstance(v, (list, tuple)) and len(v) >= 2:
-                mapping[str(k).strip().upper()] = (str(v[0]).strip(), int(v[1]))
-
     headers = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)"}
     try:
         resp = requests.get(CONFIG["TAIFEX_STOCK_LIST_URL"], headers=headers, timeout=22)
         resp.raise_for_status()
         html = resp.text
-        parsed_cnt = 0
+        fresh_mapping: dict[str, tuple[str, int]] = {}
         for tr_html in re.findall(r"<tr[^>]*>(.*?)</tr>", html, re.I | re.S):
             tds = [
                 re.sub(r"\s+", " ", re.sub(r"<[^>]+>", "", td)).strip()
@@ -1442,23 +1441,39 @@ def fetch_taifex_stf_contract_map(prev_map: dict | None = None) -> dict[str, tup
                 continue
             root_code = ""
             stock_id = ""
-            is_mini = any("小型" in c for c in tds)
             for cell in tds[:6]:
                 c_up = cell.strip().upper()
                 if not root_code and re.match(r"^[A-Z]{2,3}$", c_up):
                     root_code = c_up
                 elif not stock_id and ORDINARY_STOCK_RE.match(c_up):
                     stock_id = c_up
-            if root_code and stock_id:
-                fut_code = root_code if (len(root_code) == 3 and root_code.endswith("F")) else f"{root_code}F"
-                mult = 100 if is_mini else 2000
-                mapping[fut_code] = (stock_id, mult)
-                parsed_cnt += 1
-        if parsed_cnt > 0:
-            print(f"📈 解析期交所個股期貨標的對照表: {parsed_cnt} 檔 (累計 {len(mapping)} 組契約)")
-    except Exception as e:
-        print(f"⚠️ 期交所 stockLists 讀取異常 ({e})，使用內建＋快取個股期貨對照表 ({len(mapping)} 組)")
+            if not (root_code and stock_id):
+                continue
+            # 依期交所表格「標準型證券股數/受益權單位」欄位判定乘數（100=小型、2,000=標準）
+            mult = 2000
+            for cell in tds[4:]:
+                norm_num = cell.replace(",", "").strip()
+                if norm_num in ("100", "1000", "2000", "10000"):
+                    mult = int(norm_num)
+                    break
+            else:
+                if any("小型" in c for c in tds):
+                    mult = 100
+            fut_code = root_code if (len(root_code) == 3 and root_code.endswith("F")) else f"{root_code}F"
+            fresh_mapping[fut_code] = (stock_id, mult)
 
+        if len(fresh_mapping) >= 50:
+            mini_cnt = sum(1 for _, m in fresh_mapping.values() if m == 100)
+            print(f"📈 解析期交所個股期貨標的對照表: {len(fresh_mapping)} 組契約（其中小型100股 {mini_cnt} 組）")
+            return fresh_mapping
+    except Exception as e:
+        print(f"⚠️ 期交所 stockLists 讀取異常 ({e})，退回內建＋快取個股期貨對照表")
+
+    mapping: dict[str, tuple[str, int]] = dict(BUILTIN_STF_MAP)
+    if isinstance(prev_map, dict):
+        for k, v in prev_map.items():
+            if isinstance(v, (list, tuple)) and len(v) >= 2:
+                mapping[str(k).strip().upper()] = (str(v[0]).strip(), int(v[1]))
     return mapping
 
 
@@ -1577,17 +1592,14 @@ def fetch_official_stock_futures(
         )
 
         sid, mult = stf_map[contract]
+        spot_px_chk = float(spot_prices.get(sid, 0.0))
+        # 25% 期現價差防呆護欄：若期貨價與現股價偏離 >25% 視為錯配契約並略過
+        if spot_px_chk > 0 and px_c > 0 and abs(px_c - spot_px_chk) / spot_px_chk > 0.25:
+            continue
+
         bucket = by_stock.setdefault(sid, {
-            "primaryCode": contract,
-            "primaryMult": mult,
-            "volContracts": 0,
-            "oiContracts": 0,
             "eqSpotLots": 0.0,
             "eqOiLots": 0.0,
-            "nearMonth": "",
-            "nearClose": 0.0,
-            "nearChgPct": 0.0,
-            "bestRank": (-1, -1, ""),
             "contracts": {},
         })
 
@@ -1596,31 +1608,38 @@ def fetch_official_stock_futures(
         bucket["eqSpotLots"] += vol_c * lot_factor
         bucket["eqOiLots"] += oi_c * lot_factor
 
-        # 標準契約 (mult=2000) 優先作為主顯示契約，其次比總口數
-        c_rec = bucket["contracts"].setdefault(contract, {"code": contract, "mult": mult, "vol": 0, "oi": 0})
+        # 逐契約追蹤成交口數、未平倉與該契約近月收盤價
+        c_rec = bucket["contracts"].setdefault(
+            contract,
+            {
+                "code": contract, "mult": mult, "vol": 0, "oi": 0,
+                "nearMonth": "", "nearClose": 0.0, "nearChgPct": 0.0, "bestRank": (-1, ""),
+            },
+        )
         c_rec["vol"] += vol_c
         c_rec["oi"] += oi_c
 
-        # 挑選主近月價格（標準契約優先、當月成交口數最大、到期月最近）
-        rank_key = (1 if mult == 2000 else 0, vol_c, -len(month_str))
-        if px_c > 0 and rank_key > bucket["bestRank"]:
-            bucket["bestRank"] = rank_key
-            bucket["primaryCode"] = contract
-            bucket["primaryMult"] = mult
-            bucket["nearMonth"] = month_str
-            bucket["nearClose"] = round(float(px_c), 2)
-            bucket["nearChgPct"] = 0.0 if np.isnan(chg_pct_v) else round(float(chg_pct_v), 2)
+        c_rank = (vol_c, -len(month_str))
+        if px_c > 0 and c_rank > c_rec["bestRank"]:
+            c_rec["bestRank"] = c_rank
+            c_rec["nearMonth"] = month_str
+            c_rec["nearClose"] = round(float(px_c), 2)
+            c_rec["nearChgPct"] = 0.0 if np.isnan(chg_pct_v) else round(float(chg_pct_v), 2)
 
     out: dict[str, dict] = {}
     for sid, b in by_stock.items():
-        # 主契約口數（若有標準與小型同時掛牌，優先取標準契約口數，並保留折合總張數）
-        std_contracts = [c for c in b["contracts"].values() if c["mult"] == 2000]
-        main_list = std_contracts if std_contracts else list(b["contracts"].values())
-        main_list.sort(key=lambda x: x["vol"], reverse=True)
+        # 主契約挑選：依實際折合股數流動性 (vol * mult) 為主，平手時優先標準契約 (2000股) 與未平倉
+        main_list = list(b["contracts"].values())
+        main_list.sort(
+            key=lambda x: (x["vol"] * x["mult"], 1 if x["mult"] == 2000 else 0, x["oi"] * x["mult"]),
+            reverse=True,
+        )
         main_c = main_list[0]
 
         spot_px = float(spot_prices.get(sid, 0.0))
-        near_px = float(b["nearClose"] or spot_px)
+        near_px = float(main_c["nearClose"] or spot_px)
+        if spot_px > 0 and near_px > 0 and abs(near_px - spot_px) / spot_px > 0.25:
+            continue
         basis = round(near_px - spot_px, 2) if (spot_px > 0 and near_px > 0) else 0.0
         basis_pct = round(((near_px / spot_px) - 1.0) * 100.0, 2) if (spot_px > 0 and near_px > 0) else 0.0
 
@@ -1631,9 +1650,9 @@ def fetch_official_stock_futures(
         out[sid] = {
             "code": main_c["code"],
             "mult": main_c["mult"],
-            "nearMonth": b["nearMonth"],
+            "nearMonth": main_c["nearMonth"],
             "nearClose": near_px,
-            "nearChgPct": b["nearChgPct"],
+            "nearChgPct": main_c["nearChgPct"],
             "basis": basis,
             "basisPct": basis_pct,
             "volContracts": int(main_c["vol"]),
@@ -1661,9 +1680,14 @@ def update_rolling_futures(prev_rec: dict | None, latest_f: dict | None, market_
             "eqSpotLots": 0.0, "toSpotPct": 0.0, "volRatio": 0.0, "avg5dVol": 0, "hist": [],
         }
 
+    # 若主契約代碼切換（例如標準股期 2000股 <-> 小型股期 100股），重置 5 日均量紀錄避免不同口數基準混算
+    code_changed = bool(prev_f.get("code")) and str(prev_f.get("code")).strip().upper() != str(latest_f["code"]).strip().upper()
+    if code_changed:
+        prev_hist = []
+
     f_date = market_date or ""
     hist = [h for h in prev_hist if h and h[0] != f_date]
-    prev_oi = hist[-1][2] if (hist and len(hist[-1]) >= 3) else int(prev_f.get("oiContracts") or latest_f["oiContracts"])
+    prev_oi = hist[-1][2] if (hist and len(hist[-1]) >= 3) else (int(latest_f["oiContracts"]) if code_changed else int(prev_f.get("oiContracts") or latest_f["oiContracts"]))
     hist.append([f_date, int(latest_f["volContracts"]), int(latest_f["oiContracts"])])
     hist = hist[-5:]
 

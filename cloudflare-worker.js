@@ -741,11 +741,14 @@ async function runScheduledTasks(env) {
     const ft = s.futures || {};
     if (futuresSource === "taifex_mis" && ft.code && futures[ft.code] && !futures[ft.code].isDailyFallback) {
       const fq = futures[ft.code];
-      estFutVol = Math.round(Math.max(0, fq.v) * mult);
-      const avg5dVol = ft.avg5dVol || (ft.volContracts > 0 && ft.volRatio > 0 ? Math.round(ft.volContracts / ft.volRatio) : 150);
-      fRatio = avg5dVol > 0 ? +(estFutVol / avg5dVol).toFixed(2) : 0;
-      basis = fq.p > 0 ? +(fq.p - q.p).toFixed(2) : 0;
-      if (estFutVol >= 220 && fRatio >= alertMult) fSurge = true;
+      const futPriceSane = !(fq.p > 0 && q.p > 0 && Math.abs(fq.p - q.p) / q.p > 0.25);
+      if (futPriceSane) {
+        estFutVol = Math.round(Math.max(0, fq.v) * mult);
+        const avg5dVol = ft.avg5dVol || (ft.volContracts > 0 && ft.volRatio > 0 ? Math.round(ft.volContracts / ft.volRatio) : 0);
+        fRatio = avg5dVol > 0 ? +(estFutVol / avg5dVol).toFixed(2) : 0;
+        basis = fq.p > 0 ? +(fq.p - q.p).toFixed(2) : 0;
+        if (avg5dVol > 0 && estFutVol >= 220 && fRatio >= alertMult) fSurge = true;
+      }
     }
 
     if (!wSurge && !fSurge) continue;

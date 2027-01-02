@@ -5269,21 +5269,7 @@
     return { dates: targetDates, snapshots };
   }
 
-  const BUILTIN_STF_BY_SID = {
-    "2330":"CDF","2454":"DHF","2317":"CLF","2308":"CEF","2303":"CMF","2301":"CNF",
-    "2382":"DNF","3231":"DXF","3017":"GZF","3324":"GXF","2376":"HBF","2356":"DOF",
-    "6669":"QVF","3653":"OWF","2408":"IIF","2344":"DKF","2337":"FQF","8299":"OJF",
-    "3260":"NLF","2383":"QFF","6274":"RBF","3037":"FRF","8046":"IPF","3189":"IXF",
-    "2313":"DUF","2368":"DGF","4958":"GLF","3044":"LMF","2345":"IOF","3163":"QZF",
-    "4979":"OYF","3081":"NVF","3105":"NEF","2455":"LWF","8086":"PAF","3491":"PBF",
-    "5388":"IYF","6285":"KBF","3034":"DLF","2379":"DSF","3443":"IJF","3661":"NUF",
-    "3529":"OKF","5269":"OLF","3711":"IRF","2449":"DTF","3131":"NWF","3583":"PFF",
-    "1519":"DBF","1513":"OAF","1503":"CAF","1514":"PEF","1605":"CFF","2603":"CZF",
-    "2609":"DFF","2615":"DIF","2618":"HSF","2610":"DDF","2049":"FOF","1590":"OHF",
-    "2354":"DQF","3019":"LGF","2634":"GSF","2881":"CKF","2882":"CQF","2891":"FAF",
-    "2886":"EHF","2884":"FBF","2885":"FHF","1301":"CBF","1303":"CCF","2002":"CWF"
-  };
-
+  // 個股期貨契約代碼完全以 data.json 內由期交所官方 stockLists 同步之欄位為準，不再硬編過期對照表避免錯配（如 3491 誤配 PBF）
   const _onDemandStockCache = new Map();
 
   function normalizeSingleStock(st) {
@@ -5386,9 +5372,8 @@
       },
       futures: (() => {
         const fRaw = st.futures || {};
-        const fallbackCode = BUILTIN_STF_BY_SID[String(st.id || "")] || "";
-        const fCode = String(fRaw.code || fallbackCode || "").trim();
-        const fMult = Number(fRaw.mult) || (fCode.startsWith("Q") && ["QDF","QLF","QEF","QVF","QWF","QRF","QTF","QUF","QSF","QPF"].includes(fCode) ? 100 : 2000);
+        const fCode = String(fRaw.code || "").trim();
+        const fMult = Number(fRaw.mult) || 2000;
         const fVol = Number(fRaw.volContracts) || 0;
         const fAvg = Number(fRaw.avg5dVol) || (fVol > 0 && Number(fRaw.volRatio) > 0 ? Math.round(fVol / Number(fRaw.volRatio)) : fVol);
         return {
@@ -5738,7 +5723,7 @@
   function pushIntradayAbnormalAlert(alertObj) {
     // 同一檔個股一天最多提醒 2 次（早盤/午盤各最多 1 次，且間隔 >= 30 分鐘；並帶固定 Bark id 與 Worker 同步去重）
     const twClk = getTwClockNow();
-    const twMins = (twClk.hour || 0) * 60 + (twClk.minute || 0);
+    const twMins = Number.isFinite(twClk.totalMin) ? twClk.totalMin : ((twClk.hh || 0) * 60 + (twClk.mm || 0));
     const slot = twMins < 675 ? 1 : 2;
     const dateCompact = String(twClk.dateStr || "").replace(/-/g, "");
     const notifId = alertObj.isSim ? "" : `tw_${dateCompact}_${alertObj.id}_s${slot}`;
@@ -5747,11 +5732,14 @@
       liveState.cooldownMap = loadAlertCooldownMap();
       const coolKey = String(alertObj.id || "").trim();
       const nowMs = Date.now();
-      const rec = liveState.cooldownMap[coolKey] || { lastMs: 0, count: 0 };
+      const rec = liveState.cooldownMap[coolKey] || { lastMs: 0, count: 0, slots: {} };
+      const recSlots = (rec.slots && typeof rec.slots === "object") ? rec.slots : {};
+      if (recSlots[slot]) return false;
       if (rec.count >= ALERT_DAILY_MAX_PER_STOCK) return false;
       if (rec.lastMs > 0 && (nowMs - rec.lastMs) < ALERT_COOLDOWN_MS) return false;
       const nextCount = rec.count + 1;
-      liveState.cooldownMap[coolKey] = { lastMs: nowMs, count: nextCount };
+      recSlots[slot] = true;
+      liveState.cooldownMap[coolKey] = { lastMs: nowMs, count: nextCount, slots: recSlots };
       saveAlertCooldownMap();
       alertObj = Object.assign({}, alertObj, {
         badge: `${alertObj.badge} (${slot === 1 ? "早盤 1/2" : "午盤 2/2"})`
@@ -6002,13 +5990,16 @@
       let hadPrevFLive = false;
       if (st.futures && st.futures.code && futMapResp[st.futures.code]) {
         const fq = futMapResp[st.futures.code];
+        const fqPx = Number(fq.p) || 0;
+        // 25% 期現價差防呆護欄：避免錯配契約（例如不同股票價格相差數百元）汙染畫面或誤報爆量
+        const futPriceSane = !(fqPx > 0 && resolvedP > 0 && Math.abs(fqPx - resolvedP) / resolvedP > 0.25);
         const isLiveFut = !respIsDailyFut && !fq.isDailyFallback;
         const skipOverwriteLive = !isLiveFut && st.futures.isLive && st.futures._liveDate === liveDate;
-        if (!skipOverwriteLive) {
-          if (Number(fq.p) > 0) {
-            st.futures.nearClose = Number(fq.p);
-            st.futures.basis = +(Number(fq.p) - resolvedP).toFixed(2);
-            st.futures.basisPct = resolvedP > 0 ? +(((Number(fq.p) / resolvedP) - 1) * 100).toFixed(2) : 0;
+        if (futPriceSane && !skipOverwriteLive) {
+          if (fqPx > 0) {
+            st.futures.nearClose = fqPx;
+            st.futures.basis = +(fqPx - resolvedP).toFixed(2);
+            st.futures.basisPct = resolvedP > 0 ? +(((fqPx / resolvedP) - 1) * 100).toFixed(2) : 0;
           }
           const actualFutVol = Math.max(0, Number(fq.v) || 0);
           const estFutVol = (isLiveFut && proj.isIntraday) ? Math.round(actualFutVol * proj.mult) : actualFutVol;
@@ -6026,8 +6017,8 @@
           st.futures.isDailyFallback = !isLiveFut;
           st.futures.volContracts = estFutVol;
           if (Number(fq.oi) > 0) st.futures.oiContracts = Number(fq.oi);
-          const avgF = st.futures.avg5dVol || 100;
-          st.futures.volRatio = avgF > 0 ? +(estFutVol / avgF).toFixed(2) : 1.0;
+          const avgF = Number(st.futures.avg5dVol) || 0;
+          st.futures.volRatio = avgF > 0 ? +(estFutVol / avgF).toFixed(2) : 0;
           st.futures.eqSpotLots = +(estFutVol * ((st.futures.mult || 2000) / 1000)).toFixed(1);
           const spotLotsEst = resolvedP > 0 ? (st.valYi * 1e8) / (resolvedP * 1000) : 0;
           st.futures.toSpotPct = spotLotsEst > 0 ? +((st.futures.eqSpotLots / spotLotsEst) * 100).toFixed(1) : 0;
@@ -6045,7 +6036,7 @@
           (st.warrant.totalWan >= 300 && st.warrant.volRatio >= multTh) ||
           (hadPrevWLive && st.warrant.deltaLiveWan >= 250 && st.warrant.volRatio >= Math.max(1.2, multTh * 0.6))
         );
-        const fSurge = st.futures && st.futures.isLive && (
+        const fSurge = st.futures && st.futures.isLive && Number(st.futures.avg5dVol) > 0 && Math.abs(st.futures.basisPct || 0) <= 25 && (
           (st.futures.volContracts >= 200 && st.futures.volRatio >= multTh) ||
           (hadPrevFLive && st.futures.deltaLiveVol >= 200 && st.futures.volRatio >= Math.max(1.2, multTh * 0.6))
         );
